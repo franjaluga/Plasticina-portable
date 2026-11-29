@@ -42,10 +42,12 @@ export function AppShell() {
         </svg>
       </button>
 
-      <footer className="fixed bottom-0 left-0 right-0 z-20 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-t border-slate-200 bg-white px-4 py-2 text-center text-[11px] leading-tight text-slate-500 shadow-top">
-        Plasticina {snapshot ? `· Ejercicio ${snapshot.settings.workingYear}` : ''} · Contacto:
-        soporte@plasticina.local
-      </footer>
+      {!isHome && (
+        <footer className="fixed bottom-0 left-0 right-0 z-20 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-t border-slate-200 bg-white px-4 py-2 text-center text-[11px] leading-tight text-slate-500 shadow-top">
+          Plasticina {snapshot ? `· Ejercicio ${snapshot.settings.workingYear}` : ''} · Contacto:
+          soporte@plasticina.local
+        </footer>
+      )}
 
       <Modal open={helpOpen} title="Guía rápida" onClose={() => setHelpOpen(false)}>
         <ol className="space-y-4 text-xs leading-relaxed text-slate-600">

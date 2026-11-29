@@ -131,6 +131,28 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(await screen.findByText(/No existe una cuenta contable que coincida/)).toBeTruthy();
   });
 
+  it('muestra el index con la estética de 0.1.0 y la versión 0.2.0', async () => {
+    const { container } = renderizar('/');
+
+    await waitFor(() => expect(container.textContent).toContain('1. Ingreso Manual'));
+    expect(screen.getByRole('heading', { name: 'Sistema Contable' })).toBeTruthy();
+    expect(container.textContent).toContain('2. Importador');
+    expect(container.textContent).toContain('3. Reportes y Análisis');
+    expect(container.textContent).toContain('Sistema Contable v0.2.0');
+    expect(container.textContent).toContain('Versión 0.2.0');
+    expect(container.textContent).toContain('sistemas@tributacion-nacional.cl');
+    expect(screen.getByRole('link', { name: /Menú Ingreso Manual/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /\+ Nuevo Asiento Directo/ })).toBeTruthy();
+  });
+
+  it('no muestra el footer del index en otras vistas', async () => {
+    const { container } = renderizar('/vc-documents/pendientes');
+
+    await waitFor(() => expect(container.textContent).not.toContain('Cargando…'));
+    expect(container.textContent).not.toContain('sistemas@tributacion-nacional.cl');
+    expect(container.textContent).toContain('soporte@plasticina.local');
+  });
+
   it.each(rutas)('renderiza la vista %s sin lanzar errores', async (ruta) => {
     let contenedor!: HTMLElement;
     expect(() => {
