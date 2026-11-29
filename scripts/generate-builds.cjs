@@ -1,0 +1,212 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const root = path.resolve(__dirname, '..');
+const builderCli = require.resolve('electron-builder/cli.js');
+const platforms = {
+  linux: { flag: '--linux', label: 'Linux', artifact: /\.AppImage$/ },
+  windows: { flag: '--win', label: 'Windows', artifact: /\.zip$/ },
+};
+
+function npmCommand() {
+  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
+}
+
+function parseArgs(argv) {
+  const options = {
+    platform: 'all',
+    arch: 'x64',
+    clean: false,
+    dryRun: false,
+    help: false,
+  };
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+
+    if (arg === '--clean') {
+      options.clean = true;
+      continue;
+    }
+
+    if (arg === '--dry-run') {
+      options.dryRun = true;
+      continue;
+    }
+
+    if (arg === '--help' || arg === '-h') {
+      options.help = true;
+      continue;
+    }
+
+    if (arg === '--platform' || arg === '--arch') {
+      const value = argv[index + 1];
+      if (!value || value.startsWith('--')) throw new Error(`Falta valor para ${arg}`);
+      options[arg.slice(2)] = value.toLowerCase();
+      index += 1;
+      continue;
+    }
+
+    throw new Error(`Opción desconocida: ${arg}`);
+  }
+
+  if (!['all', 'linux', 'windows'].includes(options.platform)) {
+    throw new Error(`Plataforma no soportada: ${options.platform}`);
+  }
+
+  if (options.arch !== 'x64') {
+    throw new Error(`Arquitectura no soportada: ${options.arch}; se genera solo x64`);
+  }
+
+  return options;
+}
+
+function selectedPlatforms(platform) {
+  return platform === 'all' ? ['linux', 'windows'] : [platform];
+}
+
+function plan(options) {
+  const steps = [];
+
+  if (options.clean) {
+    steps.push({ name: 'Limpieza de dist/ y packages/', kind: 'clean' });
+  }
+
+  steps.push({
+    name: 'Recompilar better-sqlite3 para Electron',
+    command: npmCommand(),
+    args: ['run', 'rebuild:electron'],
+  });
+  steps.push({
+    name: 'Generar renderer',
+    command: npmCommand(),
+    args: ['run', 'build'],
+  });
+
+  for (const key of selectedPlatforms(options.platform)) {
+    steps.push({
+      name: `Empaquetar ${platforms[key].label}`,
+      command: process.execPath,
+      args: [builderCli, platforms[key].flag, `--${options.arch}`, '--publish', 'never'],
+      platform: key,
+    });
+  }
+
+  return steps;
+}
+
+function formatCommand(step) {
+  if (step.kind === 'clean') return 'node: limpieza de dist/ y packages/';
+  return [step.command, ...step.args]
+    .map((part) => (/\s/.test(part) ? `"${part}"` : part))
+    .join(' ');
+}
+
+function clean() {
+  for (const directory of ['dist', 'packages']) {
+    fs.rmSync(path.join(root, directory), { recursive: true, force: true });
+    console.log(`Eliminado ${directory}/`);
+  }
+}
+
+function runStep(step, dryRun) {
+  console.log(`\n== ${step.name} ==`);
+  console.log(formatCommand(step));
+
+  if (dryRun) return 0;
+  if (step.kind === 'clean') {
+    clean();
+    return 0;
+  }
+
+  const result = spawnSync(step.command, step.args, {
+    cwd: root,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+
+  if (result.error) {
+    console.error(`Error al ejecutar ${step.name}: ${result.error.message}`);
+    return 1;
+  }
+
+  return result.status === null ? 1 : result.status;
+}
+
+function sizeLabel(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.ceil(bytes / 1024)} KB`;
+}
+
+function artifactsFor(key) {
+  const directory = path.join(root, 'packages');
+  if (!fs.existsSync(directory)) return [];
+
+  return fs
+    .readdirSync(directory)
+    .filter((file) => platforms[key].artifact.test(file))
+    .map((file) => {
+      const fullPath = path.join(directory, file);
+      const size = fs.statSync(fullPath).size;
+      return `  ${path.relative(root, fullPath)} (${sizeLabel(size)})`;
+    });
+}
+
+function printHelp() {
+  console.log('Uso: node scripts/generate-builds.cjs [opciones]');
+  console.log('');
+  console.log('Opciones:');
+  console.log('  --platform all|linux|windows  Plataforma a generar (por defecto all)');
+  console.log('  --arch x64                    Arquitectura (por defecto x64)');
+  console.log('  --clean                       Elimina dist/ y packages/ antes de empezar');
+  console.log('  --dry-run                     Muestra los comandos sin ejecutarlos');
+  console.log('  --help, -h                    Muestra esta ayuda');
+}
+
+function run(argv) {
+  let options;
+  try {
+    options = parseArgs(argv);
+  } catch (error) {
+    console.error(error.message);
+    return 1;
+  }
+
+  if (options.help) {
+    printHelp();
+    return 0;
+  }
+
+  const steps = plan(options);
+  console.log(`Generando builds para: ${selectedPlatforms(options.platform).map((key) => platforms[key].label).join(', ')}`);
+  if (options.dryRun) console.log('Modo simulación: no se ejecuta ningún comando');
+
+  for (const step of steps) {
+    const status = runStep(step, options.dryRun);
+    if (status !== 0) return status;
+  }
+
+  if (options.dryRun) return 0;
+
+  let failed = false;
+  for (const key of selectedPlatforms(options.platform)) {
+    const artifacts = artifactsFor(key);
+    console.log(`\nArtefactos ${platforms[key].label}:`);
+    if (artifacts.length === 0) {
+      console.log('  No se encontraron artefactos');
+      failed = true;
+    } else {
+      console.log(artifacts.join('\n'));
+    }
+  }
+
+  console.log(failed ? '\nGeneración incompleta.' : '\nGeneración completada.');
+  return failed ? 1 : 0;
+}
+
+module.exports = { parseArgs, plan, selectedPlatforms, run };
+
+if (require.main === module) {
+  process.exit(run(process.argv.slice(2)));
+}

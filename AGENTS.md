@@ -22,7 +22,8 @@
 - Instalar: `npm install` (ejecuta `postinstall` → rebuild para Node).
 - Desarrollo UI: `npm run dev`; app completa: `npm start` (rebuild Electron + build + Electron).
 - Verificación: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
-- Empaquetar: `npm run dist` (staging `packages/`), `npm run build:linux` (AppImage x64), `npm run build:windows` (ZIP x64).
+- Empaquetar: `npm run dist`/`npm run build:all` (Linux + Windows), `npm run build:linux` (AppImage x64), `npm run build:windows` (ZIP x64). Los artefactos van a `packages/`: `Plasticina-<version>-linux-x86_64.AppImage` y `Plasticina-<version>-win-x64.zip`.
+- Generador: `node scripts/generate-builds.cjs --platform all|linux|windows [--clean] [--dry-run]`; recompila Electron, genera el renderer, empaqueta y valida artefactos.
 - Un test: `npx vitest run tests/database.test.ts`; un spec de UI se filtra por ruta con `npx vitest run tests/app-smoke.test.tsx`.
 
 ## Convenciones y trampas
