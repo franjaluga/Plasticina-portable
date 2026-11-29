@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build && node scripts/prepare-file-protocol.cjs",
     "preview": "vite preview",
     "rebuild:node": "node scripts/rebuild-node.cjs",
-    "rebuild:electron": "electron-rebuild -f -w better-sqlite3 -v 33.4.11",
+    "rebuild:electron": "electron-rebuild -w better-sqlite3 -v 33.4.11",
     "postinstall": "npm run rebuild:node",
     "start": "npm run rebuild:electron && npm run build && electron .",
     "dist": "node scripts/generate-builds.cjs --platform all",

@@ -74,11 +74,6 @@ function plan(options) {
   }
 
   steps.push({
-    name: 'Recompilar better-sqlite3 para Electron',
-    command: npmCommand(),
-    args: ['run', 'rebuild:electron'],
-  });
-  steps.push({
     name: 'Generar renderer',
     command: npmCommand(),
     args: ['run', 'build'],

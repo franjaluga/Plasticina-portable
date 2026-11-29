@@ -14,7 +14,7 @@
 - `electron/db/` es granular: `schema.cjs`, `connection.cjs`, `repositories/*`, `utils.cjs`, `service.cjs`. Las escrituras van en transacciones; `Service` devuelve un `Snapshot` completo.
 - `electron/main.cjs` guarda `plasticina.sqlite` en `app.getPath('userData')`. El renderer se carga desde `dist/index.html` con `loadFile`.
 - Vite genera un bundle IIFE y `scripts/prepare-file-protocol.cjs` cambia `type="module"` por `defer`; sin eso `file://` rompe. No eliminar ese postbuild.
-- `better-sqlite3` es nativo: `npm run rebuild:node` para tests, `npm run rebuild:electron` para ejecutar Electron. `npm test` y `npm start` ya lo hacen.
+- `better-sqlite3` es nativo: `npm run rebuild:node` para tests, `npm run rebuild:electron` para Electron. `npm test` y `npm start` ya lo hacen; electron-builder recompila al empaquetar, así que el generador no añade otro paso.
 
 ## Comandos
 

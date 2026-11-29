@@ -52,7 +52,7 @@ describe('generador de builds', () => {
     const result = invoke(['--platform', 'all', '--clean', '--dry-run']);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Limpieza de dist/ y packages/');
-    expect(result.stdout).toContain('Recompilar better-sqlite3 para Electron');
+    expect(result.stdout).not.toContain('Recompilar better-sqlite3 para Electron');
     expect(result.stdout).toContain('Generar renderer');
     expect(result.stdout).toContain('--linux');
     expect(result.stdout).toContain('--win');
