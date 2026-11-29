@@ -1,11 +1,12 @@
 import { createRequire } from 'node:module';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Children, isValidElement } from 'react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Navigate, Route } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/app/routes';
 import { AppProvider } from '../src/state/AppContext';
+import type { Snapshot } from '../src/types/api';
 
 type Servicio = {
   [nombre: string]: (payload?: any) => any;
@@ -75,6 +76,60 @@ describe('recorrido de vistas de la aplicación', () => {
       </MemoryRouter>,
     );
   }
+
+  function crearDocumentoPendiente(): number {
+    const anio = servicio.getSnapshot().settings.workingYear;
+    servicio.createDocument({
+      monthRegister: 12,
+      yearRegister: anio,
+      typeVc: 'V',
+      rut: '11111111-1',
+      entityName: 'Cliente Prueba',
+      documentTypeId: 33,
+      folio: 1,
+      date: `${anio}-12-01`,
+      net: 100000,
+      exempt: 0,
+      vatRec: 19000,
+      vatNoRec: 0,
+      plusOthTax: 0,
+      minusOthTax: 0,
+      total: 119000,
+    });
+    return (servicio.getSnapshot() as Snapshot).documents[0].id;
+  }
+
+  it('muestra coincidencias por código o nombre en la cuenta del Neto', async () => {
+    const id = crearDocumentoPendiente();
+    const { container } = renderizar('/vc-documents/pendientes');
+
+    await waitFor(() => expect(container.textContent).toContain('Cliente Prueba'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar documento 1' }));
+
+    const entrada = screen.getByRole('combobox') as HTMLInputElement;
+    fireEvent.change(entrada, { target: { value: 'Ventas' } });
+    fireEvent.keyDown(entrada, { key: 'ArrowDown' });
+
+    const opcion = await screen.findByRole('option', { name: /4010110.*VENTAS Y SERVICIOS AFECTOS/i });
+    fireEvent.mouseDown(opcion);
+
+    expect(entrada.value).toBe('4010110');
+    expect((container.querySelector(`input[name="custom_net_account[${id}][code]"]`) as HTMLInputElement).value).toBe('4010110');
+  });
+
+  it('avisa cuando la cuenta escrita en pendientes no coincide', async () => {
+    crearDocumentoPendiente();
+    const { container } = renderizar('/vc-documents/pendientes');
+
+    await waitFor(() => expect(container.textContent).toContain('Cliente Prueba'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar documento 1' }));
+
+    const entrada = screen.getByRole('combobox') as HTMLInputElement;
+    fireEvent.change(entrada, { target: { value: 'Cuenta inexistente' } });
+    fireEvent.submit(entrada.closest('form')!);
+
+    expect(await screen.findByText(/No existe una cuenta contable que coincida/)).toBeTruthy();
+  });
 
   it.each(rutas)('renderiza la vista %s sin lanzar errores', async (ruta) => {
     let contenedor!: HTMLElement;

@@ -219,8 +219,8 @@ export function DocumentPendingPage() {
                       value={netAccounts[row.id] ?? ''}
                       accounts={snapshot.accounts}
                       ownerId={row.ownerId}
-                      codeOnly
-                      placeholder="Código de cuenta"
+                      placeholder="Código o nombre de cuenta"
+                      onError={(mensaje) => flash('error', mensaje)}
                       onValueChange={(value) =>
                         setNetAccounts((current) => ({ ...current, [row.id]: value }))
                       }
