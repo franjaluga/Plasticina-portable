@@ -149,15 +149,15 @@
   });
 
   T.test('Store expone el correlativo propuesto por owner y año sin reservarlo', function () {
-    resetWithStart(1, year);
-    T.assertEqual(Store.nextEntryNumber(1, year), 1);
+    const owner = resetWithStart(1, year);
+    T.assertEqual(Store.nextEntryNumber(owner.id, year), 1);
     const id = Store.registerManualJournal(year, 3, year + '-03-05', 'Asiento manual', [
       { account_code: '1010101', debit: 100, credit: 0, component_name: 'manual' },
       { account_code: '4010101', debit: 0, credit: 100, component_name: 'manual' }
     ]);
     T.assertEqual(Store.journal(id).entry_number, 1);
-    T.assertEqual(Store.nextEntryNumber(1, year), 2);
-    T.assertEqual(Store.nextEntryNumber(1, year + 1), 1);
+    T.assertEqual(Store.nextEntryNumber(owner.id, year), 2);
+    T.assertEqual(Store.nextEntryNumber(owner.id, year + 1), 1);
   });
 
   T.test('Escrituras concurrentes recalculan el correlativo bajo lock', async function () {
@@ -448,17 +448,19 @@
     return cells.join(delimiter === undefined ? ',' : delimiter);
   }
 
-  T.test('Store usa el libro indicado para el CSV de compras y lo guarda en SQLite', function () {
+  T.test('Store usa el libro indicado para el CSV de compras y lo guarda en SQLite', async function () {
     T.resetStore();
     resetWithStart(1, year - 1);
-    const payload = Store.parsePurchases(Store.PURCHASE_HEADERS.join(',') + '\n' + purchaseRow({}));
+    const payload = Store.parsePurchases(Store.PURCHASE_HEADERS.join(',') + '\n' + purchaseRow({
+      7: '03/11/' + (year - 1) + ' 09:41:06'
+    }));
     payload.month_register = 2;
     payload.year_register = year - 1;
     payload.type_vc = 'C';
     T.assertEqual(payload.headers.length, 27);
     T.assertEqual(payload.rows.length, 1);
     T.assertEqual(payload.rows[0].derived.month_register, 11);
-    T.assertEqual(payload.rows[0].derived.year_register, year);
+    T.assertEqual(payload.rows[0].derived.year_register, year - 1);
     const validation = Store.validatePurchases(payload);
     T.assertEqual(validation.ok, true, JSON.stringify(validation.rowIssues[0].cells));
     const data = Store.mapPurchaseRow(payload, payload.rows[0]);
@@ -467,7 +469,7 @@
     T.assertEqual(data.type_vc, 'C');
     T.assertEqual(data.rut, '55555555-5');
     T.assertEqual(data.date, year + '-10-29');
-    T.assertEqual(data.date_centralize, year + '-11-03');
+    T.assertEqual(data.date_centralize, (year - 1) + '-11-03');
     T.assertEqual(data.document_type_name, 'Factura Electrónica');
 
     const invalid = Object.assign({}, payload, { month_register: 13 });
@@ -476,6 +478,7 @@
     T.assert(invalidValidation.periodErrors.length > 0);
     T.assertThrows(function () { Store.importPurchases(invalid); });
 
+    await Store.setWorkingYear(year - 1);
     T.assertEqual(Store.importPurchases(payload), 1);
     T.assertEqual(Store.documents().length, 1);
     T.assertEqual(Store.documents()[0].folio, 4720170);
@@ -487,7 +490,9 @@
   T.test('Store detecta automáticamente el separador en el CSV de compras', function () {
     T.resetStore();
     resetWithStart(1, year - 1);
-    const payload = Store.parsePurchases(Store.PURCHASE_HEADERS.join(';') + '\n' + purchaseRow({}, ';'));
+    const payload = Store.parsePurchases(Store.PURCHASE_HEADERS.join(';') + '\n' + purchaseRow({
+      7: '03/11/' + (year - 1) + ' 09:41:06'
+    }, ';'));
     payload.month_register = 2;
     payload.year_register = year - 1;
     T.assertEqual(payload.headers.length, 27);
@@ -739,7 +744,7 @@
     const raw = backup.journals.find(function (item) { return Number(item.id) === Number(journalId); });
     raw.year = year - 1;
     raw.date = year + '-01-10';
-    Store.replaceState(JSON.stringify(backup));
+    Store.importJson(JSON.stringify(backup));
     const book = Store.systemJournals(year, {});
     T.assertEqual(book.length, 1);
     T.assertEqual(Number(book[0].id), Number(journalId));

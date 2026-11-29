@@ -102,12 +102,15 @@
     T.resetStore();
     sessionStorage.removeItem('plasticina_flash');
     const year = Store.workingYear();
+    const start = Store.ownerStartPeriod();
+    const month = year <= start.year ? start.month : 3;
+    const day = Math.min(5, new Date(year, month, 0).getDate());
     const before = Store.journals({ year: year }).length;
     window.location.hash = UI.route('accounting.manual_journals.create');
     await window.Actions['manualJournal.store'](form({
       year: year,
-      month: 3,
-      date: year + '-03-05',
+      month: month,
+      date: year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0'),
       glosa: 'Asiento de prueba',
       'entries[0][account_code]': '1010101',
       'entries[0][debit]': 100,

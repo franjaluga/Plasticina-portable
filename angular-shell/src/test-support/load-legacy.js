@@ -113,11 +113,11 @@
     'app/events.js',
     'app/bootstrap.js',
     'tests/harness.js',
-    'tests/core.test.js',
-    'tests/store.test.js',
-    'tests/views.test.js',
-    'tests/app.test.js',
-    'tests/actions.test.js',
+    'tests/suites/core.test.js',
+    'tests/suites/store.test.js',
+    'tests/suites/views.test.js',
+    'tests/suites/app.test.js',
+    'tests/suites/actions.test.js',
     'specific-test/owners/owners.test.js',
     'specific-test/period/period.test.js'
   ];

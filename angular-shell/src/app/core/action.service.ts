@@ -153,7 +153,7 @@ export class ActionService {
         });
       case 'imports.purchases_cancel': {
         const dataset = this.datasetOf(source);
-        const period = dataset.monthRegister === undefined ? undefined : this.periodFrom(dataset);
+        const period = dataset.month_register === undefined ? undefined : this.periodFrom(dataset);
         window.sessionStorage.removeItem('plasticina_old');
         this.goTo('ingress.import.purchases', period);
         return undefined;
@@ -261,7 +261,7 @@ export class ActionService {
         });
       case 'imports.sales_cancel': {
         const dataset = this.datasetOf(source);
-        const period = dataset.monthRegister === undefined ? {} : this.periodFrom(dataset);
+        const period = dataset.month_register === undefined ? {} : this.periodFrom(dataset);
         window.sessionStorage.removeItem('plasticina_old');
         this.goTo('ingress.import.sales', Object.assign({ sale_format: dataset.saleFormat || 'factura' }, period));
         return undefined;
@@ -477,11 +477,19 @@ export class ActionService {
   }
 
   private datasetOf(source?: unknown): Record<string, string> {
+    let dataset: Record<string, string> = {};
     if (source && typeof source === 'object' && 'dataset' in source) {
-      const dataset = (source as { dataset?: Record<string, string> }).dataset;
-      if (dataset) return dataset;
+      const value = (source as { dataset?: Record<string, string> }).dataset;
+      if (value) dataset = value;
     }
-    return {};
+    const normalized: Record<string, string> = { ...dataset };
+    if (normalized.month_register === undefined && normalized.monthRegister !== undefined) {
+      normalized.month_register = normalized.monthRegister;
+    }
+    if (normalized.year_register === undefined && normalized.yearRegister !== undefined) {
+      normalized.year_register = normalized.yearRegister;
+    }
+    return normalized;
   }
 
   private periodFrom(values: Values): Period {

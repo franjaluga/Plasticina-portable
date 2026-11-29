@@ -263,7 +263,7 @@
 
     const match = matchRoute(parsed.path);
     const flash = UI.takeFlash();
-    const viewName = match ? match.view : 'welcome';
+    const viewName = match ? match.view : 'notFound';
     const context = renderContext(parsed, match);
     document.body.className = config.bodyClasses[viewName] || config.bodyClasses.welcome;
     window.scrollTo(0, 0);

@@ -29,7 +29,7 @@
       { view: 'welcome', params: {} });
   });
 
-  T.test('Owners: el botón Guardar crea owner con RUT, nombre y plan de cuentas', function () {
+  T.test('Owners: el botón Guardar crea owner con RUT, nombre y plan de cuentas', async function () {
     T.resetStore();
     const html = window.Views.ownersIndex(ctx);
     const createForm = html.split('<form data-action="owners.store">')[1].split('</form>')[0];
@@ -42,7 +42,7 @@
     T.assertIncludes(createForm, 'Guardar');
 
     const before = Store.owners().length;
-    window.Actions['owners.store'](form({
+    await window.Actions['owners.store'](form({
       rut: rut, name: name, account_plan_type: plan, start_month: startMonth, start_year: startYear
     }, 'owners.store'));
 

@@ -23,6 +23,14 @@
     };
   }
 
+  function datasetPeriod(dataset) {
+    const source = dataset || {};
+    return {
+      month_register: source.monthRegister === undefined ? source.month_register : source.monthRegister,
+      year_register: source.yearRegister === undefined ? source.year_register : source.yearRegister
+    };
+  }
+
   function periodError(period) {
     const status = Store.reportPeriodStatus(period.year_register, period.month_register);
     if (status.allowed) return null;
@@ -154,7 +162,8 @@
 
   window.Actions['imports.purchases_cancel'] = function (source) {
     const dataset = source && source.dataset ? source.dataset : {};
-    const period = dataset.monthRegister === undefined ? undefined : periodFrom(dataset);
+    const normalized = datasetPeriod(dataset);
+    const period = normalized.month_register === undefined ? undefined : periodFrom(normalized);
     sessionStorage.removeItem('plasticina_old');
     goTo('ingress.import.purchases', period);
   };
@@ -265,7 +274,8 @@
 
   window.Actions['imports.sales_cancel'] = function (source) {
     const dataset = source && source.dataset ? source.dataset : {};
-    const period = dataset.monthRegister === undefined ? {} : periodFrom(dataset);
+    const normalized = datasetPeriod(dataset);
+    const period = normalized.month_register === undefined ? {} : periodFrom(normalized);
     sessionStorage.removeItem('plasticina_old');
     goTo('ingress.import.sales', Object.assign({ sale_format: dataset.saleFormat || 'factura' }, period));
   };

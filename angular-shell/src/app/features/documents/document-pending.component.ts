@@ -44,9 +44,12 @@ export class DocumentPendingComponent extends ViewBaseComponent implements OnIni
   public accounts: Array<Record<string, any>> = [];
   public documentTypeOptions: SelectOption[] = [{ value: '', label: 'Todos los tipos' }];
   public selectedIds: string[] = [];
+  public isLoading = true;
 
   private previous: Record<string, unknown> = {};
   private readonly subscription = new Subscription();
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryCount = 0;
 
   constructor(app: PlasticinaService, state: ViewStateService, actions: ActionService) {
     super(app, state, actions);
@@ -54,9 +57,12 @@ export class DocumentPendingComponent extends ViewBaseComponent implements OnIni
 
   public ngOnInit(): void {
     this.subscription.add(this.state.state$.subscribe(() => this.load()));
+    this.subscription.add(this.app.refresh$.subscribe(() => this.load()));
+    this.subscription.add(this.app.externalChange$.subscribe(() => this.load()));
   }
 
   public ngOnDestroy(): void {
+    this.clearRetry();
     this.subscription.unsubscribe();
   }
 
@@ -120,6 +126,20 @@ export class DocumentPendingComponent extends ViewBaseComponent implements OnIni
   }
 
   private load(): void {
+    this.accounts = this.asAccounts(this.state.resource<unknown>('catalogs.accounts', null));
+    if (!this.accounts.length && this.store.activeOwnerAccounts) {
+      this.accounts = this.asAccounts(this.store.activeOwnerAccounts());
+    }
+
+    if (!this.accounts.length && this.retryCount < 8) {
+      this.isLoading = true;
+      this.scheduleRetry();
+      return;
+    }
+
+    this.clearRetry();
+    this.isLoading = false;
+
     const query = this.ctx.query || {};
     const stored = this.app.ui.old();
     this.previous = stored && typeof stored === 'object' ? stored as Record<string, unknown> : {};
@@ -139,11 +159,6 @@ export class DocumentPendingComponent extends ViewBaseComponent implements OnIni
       const doctype = String(row.doctype ?? '');
       return { value: doctype, label: doctype + ' - ' + String(row.name ?? '') };
     }));
-
-    this.accounts = this.asAccounts(this.state.resource<unknown>('catalogs.accounts', null));
-    if (!this.accounts.length && this.store.activeOwnerAccounts) {
-      this.accounts = this.asAccounts(this.store.activeOwnerAccounts());
-    }
 
     this.documents = this.state.resource<unknown[]>('documents.pending', []).map((item: unknown) => {
       const doc = item && typeof item === 'object' ? item as Record<string, any> : {};
@@ -167,6 +182,22 @@ export class DocumentPendingComponent extends ViewBaseComponent implements OnIni
 
     const available = this.documents.map((row) => row.id);
     this.selectedIds = this.selectedIds.filter((id) => available.includes(id));
+  }
+
+  private scheduleRetry(): void {
+    if (this.retryTimer !== null) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.retryCount += 1;
+      Promise.resolve(this.store.load()).then(() => this.load(), () => this.load());
+    }, 350);
+  }
+
+  private clearRetry(): void {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
   }
 
   private accountCode(id: string): string {

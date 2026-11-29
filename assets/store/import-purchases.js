@@ -264,9 +264,10 @@
       }
 
       const centralizeIso = parseDate(data.date_centralize);
-      if (centralizeIso && Number(centralizeIso.slice(0, 4)) !== workingYear()) {
+      const expectedYear = Number(periodValue(period, 'year_register', workingYear()));
+      if (centralizeIso && Number(centralizeIso.slice(0, 4)) !== expectedYear) {
         addIssue(cells, cellKey(source, 'Fecha Recepcion'),
-          'El año de recepción (' + centralizeIso.slice(0, 4) + ') no corresponde al año de trabajo activo (' + workingYear() + ').');
+          'El año de recepción (' + centralizeIso.slice(0, 4) + ') no corresponde al año del libro (' + expectedYear + ').');
       }
 
       const key = [String(data.rut).toLowerCase(), String(data.doctype), String(data.folio)].join('|');

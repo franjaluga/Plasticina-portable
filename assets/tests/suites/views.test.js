@@ -125,7 +125,7 @@
     T.assertIncludes(book, 'Glosa del documento');
     T.assertIncludes(book, '11111111-1');
     T.assertIncludes(book, monthEndIso(3, year));
-    T.assertIncludes(book, UI.route('accounting.system_journals.export_csv', bookQuery));
+    T.assertIncludes(book, UI.h(UI.route('accounting.system_journals.export_csv', bookQuery)));
     T.assert(book.indexOf('Cambiar Rango') === -1, 'El flujo de rango eliminado no debe aparecer en el reporte');
   });
 
@@ -355,14 +355,14 @@
     const html = window.Views.taxBalance({ params: {}, query: { month: '9', year: String(year) } });
     T.assertIncludes(html, '01/01/' + year + ' al 30/09/' + year);
     T.assertIncludes(html, 'href="javascript:history.back()"');
-    T.assert(html.indexOf(UI.route('welcome')) === -1, 'El balance no debe volver al inicio');
+    T.assert(html.indexOf('href="' + UI.route('welcome') + '"') === -1, 'El balance no debe volver al inicio');
   });
 
   T.test('El balance tributario ofrece exportar CSV con el mes y año del reporte', function () {
     T.resetStore();
     const year = Store.workingYear();
     const html = window.Views.taxBalance({ params: {}, query: { month: '9', year: String(year) } });
-    T.assertIncludes(html, 'href="' + UI.route('vc_documents.tax_balance.export_csv', { month: '9', year: String(year) }) + '"');
+    T.assertIncludes(html, 'href="' + UI.h(UI.route('vc_documents.tax_balance.export_csv', { month: '9', year: String(year) })) + '"');
     T.assertIncludes(html, 'Exportar CSV');
     T.assertIncludes(html, 'bg-green-600 text-white');
   });
@@ -516,7 +516,7 @@
     T.assertIncludes(html, 'aria-expanded="false"');
     T.assertIncludes(html, 'aria-controls="templates-panel"');
     T.assertIncludes(html, '[+] ver asientos prefabricados');
-    T.assertIncludes(html, 'id="templates-panel" class="hidden"');
+    T.assert(/id="templates-panel"[^>]*class="[^"]*\bhidden\b/.test(html), 'El acordeón debe empezar cerrado');
     T.assertIncludes(html, "[−] ocultar asientos prefabricados");
     T.assertIncludes(html, 'type="number" id="template-amount-input" min="1" value="1"');
     T.assert(html.indexOf('window.prompt') === -1, 'Las plantillas rápidas no deben abrir un diálogo nativo');
@@ -753,7 +753,7 @@
     const html = window.Views.ingressImport(ctx);
     T.assertIncludes(html, 'Importar compras');
     T.assertIncludes(html, 'Importar ventas');
-    T.assertIncludes(html, UI.route('ingress.import.purchases'));
+    T.assertIncludes(html, 'data-action="imports.purchases_start"');
     T.assertIncludes(html, 'data-action="imports.sales_start"');
     T.assert(html.indexOf('Próximamente') === -1, 'El importador de ventas ya no debe estar deshabilitado');
     T.assertIncludes(html, 'text-indigo-600');
