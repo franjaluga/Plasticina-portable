@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '..');
 const builderCli = require.resolve('electron-builder/cli.js');
 const platforms = {
   linux: { flag: '--linux', label: 'Linux', artifact: /\.AppImage$/ },
-  windows: { flag: '--win', label: 'Windows', artifact: /\.zip$/ },
+  windows: { flag: '--win', label: 'Windows', artifact: /\.(zip|exe)$/ },
 };
 
 function npmCommand() {
