@@ -1,52 +1,66 @@
 # Plasticina Portable
 
-Port de escritorio del programa [Plasticina](https://www.github.com/franjaluga/plasticina), construido únicamente con HTML, CSS y JavaScript.
+Aplicación de escritorio construida con React 19, Electron y SQLite nativa (`better-sqlite3`).
 
-Este proyecto es una adaptación del programa original y se distribuye bajo la misma licencia [AGPLv3](LICENCE.md).
+## Requisitos
 
-- `plasticina-master/` es la aplicación Laravel/MariaDB original y la referencia visual/funcional.
-- La raíz contiene el port estático: `index.html`, `assets/` y `desktop/main.js`.
-- No se usa PHP ni servidor local: los datos se guardan en un archivo SQLite real (`plasticina.sqlite`) con el motor sql.js/asm.js empaquetado en `assets/vendor/`.
-- La UI conserva las clases y textos originales; `assets/styles/app.css` reproduce la identidad visual de Tailwind sin dependencias externas.
+- Node.js >= 18. Si no está en `PATH`, usar el incluido:
+  ```bash
+  export PATH="$PWD/builds/.node/node/bin:$PATH"
+  ```
+- Python no es necesario.
 
-## Estructura de `assets/`
-
-- `core/namespace.js`: espacios de nombre compartidos (`window.Plasticina`).
-- `core/db/`: capa SQLite granular: `schema/` (DDL por tabla), `queries/` (SQL por entidad), `repositories/` (mapeo y escrituras transaccionales) y `adapters/` (Electron/IndexedDB).
-- `core/ui/`: rutas, formato, sesión, formularios y descargas; compone `window.UI`.
-- `data/`: plan de cuentas y plantillas de asientos sembradas.
-- `store/`: proyección en memoria hidratada desde SQLite, maestros, documentos, asientos, contabilidad, CSV y fachada `window.Store`.
-- `views/`: una vista por archivo, agrupada por contexto (inicio, ingreso, reportes, documentos, contabilidad, owners, maestros, sistema).
-- `actions/`: helpers de formulario y un módulo por grupo de acciones; registros en `window.Actions`.
-- `app/`: configuración de rutas, router, eventos, exportación CSV y arranque.
-- `builds/`: artefactos y scripts de empaquetado. `linux_builds/` contiene el AppImage comprimido en `.tar`; `windows_builds/` contiene el ZIP autocontenido. La build excluye `plasticina-master/`, `builds/`, `test/` y `node_modules/`.
-- `tests/`: página y suites de pruebas ejecutables en el navegador.
-
-## Ejecutar
+## Instalar y ejecutar
 
 ```bash
 npm install
+npm run dev
+```
+
+`npm run dev` abre Vite para trabajar la interfaz. Para ejecutar la aplicación completa:
+
+```bash
 npm start
 ```
 
-Para generar los paquetes autocontenidos:
+`npm start` recompila `better-sqlite3` para Electron, genera `dist/` y abre Electron. La ventana carga `dist/index.html` con `file://`; no se levanta servidor.
+
+## Arquitectura
+
+- `src/`: interfaz React (vistas, componentes compartidos, estado y selectores).
+- `electron/`: ventana Electron, preload y capa SQLite.
+- `tests/`: pruebas Vitest de base de datos, selectores, componentes, API y humo de rutas.
+- `dist/`: renderer generado; `packages/`: artefactos de empaquetado.
+
+El renderer no abre SQLite. Llama a `window.plasticina.call(method, payload)`; el main valida el método en `electron/ipc/router.cjs` y ejecuta la lógica en `electron/db/service.cjs`.
+
+La base se guarda en `plasticina.sqlite` dentro del directorio `userData` de Electron. Al iniciar por primera vez se crea el esquema y se siembra una empresa de prueba con 161 cuentas.
+
+## Comandos
 
 ```bash
-npm run build:linux
-npm run build:windows
+npm test              # rebuild Node + Vitest
+npm run typecheck
+npm run lint
+npm run build
 ```
 
-El build de Linux deja `builds/linux_builds/Plasticina-<version>-linux-x64.tar` con el AppImage dentro. El de Windows deja `builds/windows_builds/Plasticina-<version>-win-x64.zip` con la aplicación y Electron incluidos.
-
-También se puede abrir `index.html` directamente en un navegador moderno; en ese caso el archivo SQLite se persiste en IndexedDB.
-
-En Electron, `plasticina.sqlite` vive en el directorio `userData` de la aplicación. Desde **Configuración General del Sistema** se puede descargar y restaurar ese archivo SQLite.
-
-## Pruebas
+Empaquetado:
 
 ```bash
-npm test          # requiere Node; carga los mismos scripts que index.html en un DOM simulado
-npm run test:static  # comprobaciones de estructura y sintaxis sin dependencias
+npm run dist          # artefactos en packages/
+npm run build:linux   # AppImage x64
+npm run build:windows # ZIP x64
 ```
 
-También se puede abrir `assets/tests/index.html` en el navegador para ver el resultado de cada caso.
+`better-sqlite3` es un módulo nativo: las pruebas usan la ABI de Node y Electron usa la suya. Los scripts `npm test` y `npm start` hacen el rebuild correspondiente.
+
+## Datos
+
+La lógica contable y las validaciones están en `electron/db/service.cjs`: cuadratura de asientos, cuentas por componente, períodos, pagos, importación CSV y reportes. React solo renderiza el `Snapshot` que devuelve el servicio.
+
+Se puede exportar/importar la base SQLite y el JSON desde **Configuración General del Sistema**.
+
+## Licencia
+
+AGPLv3. Ver `LICENCE.md`.

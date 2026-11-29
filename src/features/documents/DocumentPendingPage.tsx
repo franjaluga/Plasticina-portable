@@ -1,0 +1,256 @@
+import { useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  AccountPicker,
+  Card,
+  CardBody,
+  CardHeader,
+  DataTable,
+  Field,
+  FormActions,
+  PageHeader,
+  inputClass,
+} from '../../components';
+import type { DataTableColumn } from '../../components';
+import { date, money } from '../../lib/format';
+import { filterDocuments, pendingDocuments } from '../../lib/selectors';
+import type { DocumentRow } from '../../lib/selectors';
+import { useApp } from '../../state/AppContext';
+
+interface Filters {
+  rut: string;
+  documentTypeId: string;
+  date: string;
+  folio: string;
+}
+
+export function DocumentPendingPage() {
+  const { snapshot, run, busy, flash } = useApp();
+  const navigate = useNavigate();
+  const [filters, setFilters] = useState<Filters>({ rut: '', documentTypeId: '', date: '', folio: '' });
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [netAccounts, setNetAccounts] = useState<Record<number, string>>({});
+  const [description, setDescription] = useState('');
+  const rows = useMemo(
+    () => (snapshot ? filterDocuments(pendingDocuments(snapshot), filters) : []),
+    [snapshot, filters],
+  );
+
+  if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
+
+  const selectedRows = rows.filter((row) => selectedIds.includes(row.id));
+  const allSelected = rows.length > 0 && rows.every((row) => selectedIds.includes(row.id));
+
+  const updateFilter = (key: keyof Filters, value: string) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+  };
+
+  const toggleAll = () => {
+    setSelectedIds(allSelected ? [] : rows.map((row) => row.id));
+  };
+
+  const toggleRow = (id: number) => {
+    setSelectedIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (selectedIds.length === 0) {
+      flash('warning', 'Seleccione al menos un documento para contabilizar.');
+      return;
+    }
+    const ids = [...selectedIds];
+    const accounts: Record<number, string> = {};
+    ids.forEach((id) => {
+      accounts[id] = String(netAccounts[id] ?? '').trim();
+    });
+    if (ids.some((id) => accounts[id] === '')) {
+      flash('error', 'Debe indicar la cuenta contable del Neto en cada documento seleccionado.');
+      return;
+    }
+    void run('batchPostDocuments', { ids, netAccounts: accounts, description })
+      .then(({ result }) => {
+        sessionStorage.setItem('plasticina.batchProcessed', String(result.processed.length));
+        if (result.errors.length > 0) {
+          flash('warning', `${result.processed.length} documentos contabilizados y ${result.errors.length} con errores.`);
+        } else {
+          flash('success', `${result.processed.length} documentos contabilizados correctamente.`);
+        }
+        navigate(`/vc-documents/contabilizados?processed=${result.processed.length}`);
+      })
+      .catch(() => {});
+  };
+
+  const columns: DataTableColumn<DocumentRow>[] = [
+    {
+      key: 'select',
+      label: '',
+      render: (row) => (
+        <input
+          type="checkbox"
+          name={`selected[${row.id}]`}
+          aria-label={`Seleccionar documento ${row.folio}`}
+          checked={selectedIds.includes(row.id)}
+          onChange={() => toggleRow(row.id)}
+        />
+      ),
+    },
+    { key: 'id', label: 'ID' },
+    { key: 'entityRut', label: 'RUT' },
+    { key: 'entityName', label: 'Razón social' },
+    { key: 'documentTypeName', label: 'Tipo' },
+    { key: 'folio', label: 'Folio' },
+    { key: 'date', label: 'Fecha', render: (row) => date(row.date) },
+    { key: 'total', label: 'Total', className: 'text-right', render: (row) => money(row.total) },
+  ];
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <PageHeader
+        title="Documentos pendientes"
+        subtitle="Contabilización en lote de documentos registrados"
+        actions={
+          <Link
+            to="/vc-documents/create"
+            className="px-3 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
+          >
+            Nuevo documento
+          </Link>
+        }
+      />
+
+      <Card className="mb-4">
+        <CardHeader title="Filtros" />
+        <CardBody>
+          <form
+            onSubmit={(event) => event.preventDefault()}
+            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <Field label="RUT" htmlFor="filterRut">
+              <input
+                id="filterRut"
+                name="rut"
+                type="text"
+                value={filters.rut}
+                onChange={(event) => updateFilter('rut', event.currentTarget.value)}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Tipo de documento" htmlFor="filterDocumentTypeId">
+              <input
+                id="filterDocumentTypeId"
+                name="documentTypeId"
+                type="number"
+                value={filters.documentTypeId}
+                onChange={(event) => updateFilter('documentTypeId', event.currentTarget.value)}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Fecha" htmlFor="filterDate">
+              <input
+                id="filterDate"
+                name="date"
+                type="date"
+                value={filters.date}
+                onChange={(event) => updateFilter('date', event.currentTarget.value)}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Folio" htmlFor="filterFolio">
+              <input
+                id="filterFolio"
+                name="folio"
+                type="number"
+                value={filters.folio}
+                onChange={(event) => updateFilter('folio', event.currentTarget.value)}
+                className={inputClass}
+              />
+            </Field>
+          </form>
+        </CardBody>
+      </Card>
+
+      <form onSubmit={handleSubmit}>
+        <Card className="mb-4">
+          <CardHeader
+            title="Documentos por contabilizar"
+            actions={
+              <label className="flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  name="selectAll"
+                  aria-label="Seleccionar todos los documentos"
+                  checked={allSelected}
+                  disabled={rows.length === 0}
+                  onChange={toggleAll}
+                />
+                Seleccionar todo
+              </label>
+            }
+          />
+          <CardBody>
+            <DataTable
+              columns={columns}
+              rows={rows}
+              keyOf={(row) => row.id}
+              emptyMessage="No hay documentos pendientes para el periodo activo."
+            />
+          </CardBody>
+        </Card>
+
+        {selectedRows.length > 0 && (
+          <Card className="mb-4">
+            <CardHeader title="Cuentas contables del Neto" />
+            <CardBody>
+              <div className="space-y-3">
+                {selectedRows.map((row) => (
+                  <div key={row.id} className="grid items-center gap-2 sm:grid-cols-[1fr,minmax(0,2fr)]">
+                    <p className="text-xs text-slate-700">
+                      <span className="font-semibold">{row.entityName || 'Sin razón social'}</span>
+                      <span className="block text-slate-500">
+                        {row.documentTypeName} · Folio {row.folio} · {money(row.total)}
+                      </span>
+                    </p>
+                    <AccountPicker
+                      name={`custom_net_account[${row.id}][code]`}
+                      value={netAccounts[row.id] ?? ''}
+                      accounts={snapshot.accounts}
+                      ownerId={row.ownerId}
+                      codeOnly
+                      placeholder="Código de cuenta"
+                      onValueChange={(value) =>
+                        setNetAccounts((current) => ({ ...current, [row.id]: value }))
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+              <Field label="Glosa" htmlFor="description" className="mt-4">
+                <input
+                  id="description"
+                  name="description"
+                  type="text"
+                  value={description}
+                  onChange={(event) => setDescription(event.currentTarget.value)}
+                  placeholder="Glosa para los asientos contables"
+                  className={inputClass}
+                />
+              </Field>
+            </CardBody>
+          </Card>
+        )}
+
+        <FormActions
+          saving={busy}
+          disabled={selectedRows.length === 0}
+          saveLabel="Contabilizar seleccionados"
+          cancelLabel="Volver"
+          onCancel={() => navigate('/vc-documents/create')}
+        />
+      </form>
+    </div>
+  );
+}

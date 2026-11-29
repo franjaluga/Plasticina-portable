@@ -1,6 +1,7 @@
 node_modules/
 dist/
-builds/.cache/
-plasticina.sqlite
-*.log
+packages/
 builds/
+*.log
+*.tsbuildinfo
+plasticina.sqlite

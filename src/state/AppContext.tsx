@@ -1,0 +1,90 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { api } from '../api/client';
+import type { FlashMessage } from '../components';
+import type { PlasticinaApi, Snapshot } from '../types/api';
+
+interface AppContextValue {
+  snapshot: Snapshot | null;
+  messages: FlashMessage[];
+  busy: boolean;
+  refresh: () => Promise<Snapshot>;
+  flash: (type: string, text: string) => void;
+  dismiss: (index: number) => void;
+  run: <K extends keyof PlasticinaApi>(
+    method: K,
+    ...args: Parameters<PlasticinaApi[K]>
+  ) => Promise<Awaited<ReturnType<PlasticinaApi[K]>>>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function isSnapshot(value: unknown): value is Snapshot {
+  return Boolean(value && typeof value === 'object' && 'settings' in value && 'owners' in value);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [messages, setMessages] = useState<FlashMessage[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const flash = useCallback((type: string, text: string) => {
+    setMessages((current) => [...current.slice(-3), { type, text }]);
+  }, []);
+
+  const dismiss = useCallback((index: number) => {
+    setMessages((current) => current.filter((_message, position) => position !== index));
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const next = await api.getSnapshot();
+    setSnapshot(next);
+    return next;
+  }, []);
+
+  useEffect(() => {
+    refresh().catch((error) => flash('error', errorMessage(error)));
+  }, [refresh, flash]);
+
+  const run = useCallback(
+    async <K extends keyof PlasticinaApi>(
+      method: K,
+      ...args: Parameters<PlasticinaApi[K]>
+    ): Promise<Awaited<ReturnType<PlasticinaApi[K]>>> => {
+      setBusy(true);
+      try {
+        const result = (await (api[method] as (...params: unknown[]) => Promise<unknown>)(
+          ...args,
+        )) as Awaited<ReturnType<PlasticinaApi[K]>>;
+        if (isSnapshot(result)) setSnapshot(result);
+        else if (result && typeof result === 'object' && 'snapshot' in result && isSnapshot(result.snapshot)) {
+          setSnapshot(result.snapshot);
+        }
+        return result;
+      } catch (error) {
+        flash('error', errorMessage(error));
+        throw error;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [flash],
+  );
+
+  const value = useMemo<AppContextValue>(
+    () => ({ snapshot, messages, busy, refresh, flash, dismiss, run }),
+    [snapshot, messages, busy, refresh, flash, dismiss, run],
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const context = useContext(AppContext);
+  if (!context) throw new Error('useApp debe usarse dentro de AppProvider');
+  return context;
+}

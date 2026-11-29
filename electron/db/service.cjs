@@ -1,0 +1,1329 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const utils = require('./utils.cjs');
+const systemRepo = require('./repositories/system.cjs');
+const ownersRepo = require('./repositories/owners.cjs');
+const accountsRepo = require('./repositories/accounts.cjs');
+const mastersRepo = require('./repositories/masters.cjs');
+const documentsRepo = require('./repositories/documents.cjs');
+const journalsRepo = require('./repositories/journals.cjs');
+const templatesRepo = require('./repositories/templates.cjs');
+const settingsRepo = require('./repositories/settings.cjs');
+
+const CATEGORIES = new Set(accountsRepo.CATEGORIES);
+const MAX_IMPORT_ROWS = 2000;
+const GENERIC_CUSTOMER_RUT = '66666666-6';
+const GENERIC_CUSTOMER_NAME = 'cliente con boletas';
+const DOCTYPE_NAMES = {
+  33: 'Factura Electrónica',
+  34: 'Factura Exenta',
+  39: 'Boleta Electrónica',
+  41: 'Boleta Exenta',
+  52: 'Guía de Despacho',
+  56: 'Nota de Crédito',
+  61: 'Nota de Débito',
+  110: 'Factura de Exportación',
+  111: 'Nota de Crédito de Exportación',
+};
+const REQUIRED_HEADERS = {
+  purchases: ['Tipo Doc', 'RUT Proveedor', 'Razon Social', 'Folio', 'Fecha Docto', 'Monto Total'],
+  'sales-invoice': ['Tipo Doc', 'Rut cliente', 'Razon Social', 'Folio', 'Fecha Docto', 'Monto Exento', 'Monto Neto', 'Monto IVA', 'Monto total'],
+  'sales-boleta': ['Tipo Doc', 'RUT Receptor', 'Folio', 'Fecha Docto', 'Monto Exento', 'Monto Neto', 'Monto IVA', 'Monto Total'],
+};
+const FIELD_ALIASES = {
+  monthRegister: ['mesregistro', 'monthregister', 'month_register', 'mes'],
+  yearRegister: ['anoregistro', 'yearregister', 'year_register', 'ano'],
+  typeVc: ['tipovc', 'typevc', 'type_vc', 'tipo'],
+  rut: ['rutproveedor', 'rutcliente', 'rutreceptor', 'rut'],
+  entityName: ['razonsocial', 'entityname', 'entity_name', 'nombre'],
+  documentTypeId: ['tipodoc', 'documenttypeid', 'document_type_id', 'documenttypeid', 'doctype'],
+  documentTypeName: ['nombredocumento', 'documenttypename', 'document_type_name'],
+  folio: ['folio', 'nro', 'numero'],
+  date: ['fechadocto', 'date', 'fecha'],
+  rutRef: ['rutref', 'rut_ref'],
+  folioRef: ['foliodoctoreferencia', 'folioref', 'folio_ref'],
+  tdRef: ['tipodocreferencia', 'tdref', 'td_ref'],
+  dateCentralize: ['fecharecepcion', 'datecentralize', 'date_centralize'],
+  net: ['montoneto', 'net'],
+  exempt: ['montoexento', 'exempt'],
+  vatRec: ['montoivarecuperable', 'montoiva', 'vatrec', 'vat_rec'],
+  vatNoRec: ['montoivanorecuperable', 'vatnorec', 'vat_no_rec'],
+  plusOthTax: ['valorotroimpuesto', 'valorotroimp', 'plusothtax', 'plus_oth_tax'],
+  minusOthTax: ['ivaretenidototal', 'minusothtax', 'minus_oth_tax'],
+  total: ['montototal', 'total'],
+};
+
+function createService(db) {
+  function snapshot() {
+    return systemRepo.getSnapshot(db);
+  }
+
+  function run(fn) {
+    return db.transaction(fn)();
+  }
+
+  function workingYear() {
+    return settingsRepo.getNumber(db, 'working_year', systemRepo.currentYear());
+  }
+
+  function requireActiveOwner() {
+    return utils.requireActiveOwner({ active: () => ownersRepo.active(db) });
+  }
+
+  function pickValue(source, names, fallback) {
+    for (const name of names) {
+      if (source[name] !== undefined && source[name] !== null) return source[name];
+    }
+    return fallback;
+  }
+
+  function readInteger(value, label, min, max, errors) {
+    if (!utils.isIntegerValue(value, min, max)) {
+      errors.push(`El campo ${label} debe ser un número entero válido.`);
+      return 0;
+    }
+    return Number(value);
+  }
+
+  function readText(value, label, max, errors, required) {
+    const text = String(value === null || value === undefined ? '' : value).trim();
+    if (text === '') {
+      if (required) errors.push(`El campo ${label} es obligatorio.`);
+      return '';
+    }
+    if (max && text.length > max) errors.push(`El campo ${label} no puede superar ${max} caracteres.`);
+    return text;
+  }
+
+  function readNumber(value, label, errors, required) {
+    if (value === null || value === undefined || String(value).trim() === '') {
+      if (required) errors.push(`El campo ${label} es obligatorio.`);
+      return 0;
+    }
+    const parsed = utils.parseAmount(value);
+    if (!Number.isFinite(parsed)) {
+      errors.push(`El campo ${label} debe ser numérico.`);
+      return 0;
+    }
+    return utils.round2(parsed);
+  }
+
+  function readDate(value, label, errors) {
+    const iso = utils.parseDate(value);
+    if (!iso) errors.push(`El campo ${label} debe ser una fecha válida.`);
+    return iso || '';
+  }
+
+  function parseDocumentPayload(payload, expectedYear, errors) {
+    const source = payload && typeof payload === 'object' ? payload : {};
+    const monthRegister = readInteger(pickValue(source, ['monthRegister', 'month_register', 'monthregister', 'mes'], null), 'Mes de registro', 1, 12, errors);
+    const yearRegister = readInteger(pickValue(source, ['yearRegister', 'year_register', 'yearregister', 'ano'], null), 'Año de registro', 2000, undefined, errors);
+    const typeVc = String(pickValue(source, ['typeVc', 'type_vc', 'typevc', 'tipo'], '')).trim().toUpperCase();
+    if (typeVc !== 'V' && typeVc !== 'C') errors.push('El tipo de documento debe ser V (venta) o C (compra).');
+    const rut = readText(pickValue(source, ['rut', 'RUT'], ''), 'RUT', 10, errors, true);
+    const entityName = readText(pickValue(source, ['entityName', 'entity_name', 'entityname', 'razonsocial'], ''), 'Razón social', 100, errors, true);
+    const documentTypeId = readInteger(pickValue(source, ['documentTypeId', 'document_type_id', 'documenttypeid', 'doctype'], null), 'Tipo de documento', 1, undefined, errors);
+    const folio = readInteger(pickValue(source, ['folio'], null), 'Folio', 1, undefined, errors);
+    const date = readDate(pickValue(source, ['date', 'fecha'], ''), 'Fecha', errors);
+    const net = readNumber(pickValue(source, ['net', 'neto'], 0), 'Monto Neto', errors, false);
+    const exempt = readNumber(pickValue(source, ['exempt', 'exento'], 0), 'Monto Exento', errors, false);
+    const vatRec = readNumber(pickValue(source, ['vatRec', 'vat_rec', 'vatrec'], 0), 'IVA recuperable', errors, false);
+    const vatNoRec = readNumber(pickValue(source, ['vatNoRec', 'vat_no_rec', 'vatnorec'], 0), 'IVA no recuperable', errors, false);
+    const plusOthTax = readNumber(pickValue(source, ['plusOthTax', 'plus_oth_tax', 'plusothtax'], 0), 'Otros impuestos', errors, false);
+    const minusOthTax = readNumber(pickValue(source, ['minusOthTax', 'minus_oth_tax', 'minusothtax'], 0), 'Impuestos retenidos', errors, false);
+    const total = readNumber(pickValue(source, ['total', 'montoTotal'], null), 'Monto Total', errors, true);
+    const components = utils.round2(net + exempt + vatRec + vatNoRec + plusOthTax - minusOthTax);
+    if (components !== utils.round2(total)) {
+      errors.push(`El total no cuadra con los componentes (diferencia: ${utils.round2(total - components)}).`);
+    }
+    const documentTypeName = String(pickValue(source, ['documentTypeName', 'document_type_name', 'documenttypename'], '')).trim()
+      || DOCTYPE_NAMES[documentTypeId]
+      || systemRepo.documentTypeName(documentTypeId);
+    const rutRef = utils.nullable(pickValue(source, ['rutRef', 'rut_ref', 'rutref'], null));
+    if (rutRef !== null && String(rutRef).trim().length > 10) errors.push('El campo RUT de referencia no puede superar 10 caracteres.');
+    const folioRefRaw = pickValue(source, ['folioRef', 'folio_ref', 'folioref'], null);
+    const folioRef = folioRefRaw === null || folioRefRaw === undefined || folioRefRaw === ''
+      ? null
+      : readInteger(folioRefRaw, 'Folio de referencia', 1, undefined, errors);
+    const tdRefRaw = pickValue(source, ['tdRef', 'td_ref', 'tdref'], null);
+    const tdRef = tdRefRaw === null || tdRefRaw === undefined || tdRefRaw === ''
+      ? null
+      : readInteger(tdRefRaw, 'Tipo de documento de referencia', 0, 99, errors);
+    let dateCentralize = null;
+    const centralizeRaw = utils.nullable(pickValue(source, ['dateCentralize', 'date_centralize', 'datecentralize'], null));
+    if (centralizeRaw) {
+      const parsed = utils.parseDate(centralizeRaw);
+      if (!parsed) {
+        errors.push('La fecha de centralización debe ser una fecha válida.');
+      } else {
+        dateCentralize = parsed;
+        const year = Number(parsed.slice(0, 4));
+        if (Number.isInteger(expectedYear) && year !== expectedYear) {
+          errors.push(`El año de centralización (${year}) no corresponde al año del libro (${expectedYear}).`);
+        }
+      }
+    }
+    return {
+      monthRegister,
+      yearRegister,
+      typeVc,
+      rut,
+      entityName,
+      documentTypeId,
+      documentTypeName,
+      folio,
+      date,
+      rutRef,
+      folioRef,
+      tdRef,
+      dateCentralize,
+      net: utils.round2(net),
+      exempt: utils.round2(exempt),
+      vatRec: utils.round2(vatRec),
+      vatNoRec: utils.round2(vatNoRec),
+      plusOthTax: utils.round2(plusOthTax),
+      minusOthTax: utils.round2(minusOthTax),
+      total: utils.round2(total),
+    };
+  }
+
+  function normalizeDocumentInput(payload, options) {
+    const settings = options || {};
+    const errors = [];
+    const document = parseDocumentPayload(payload, settings.centralizeYear === undefined ? workingYear() : settings.centralizeYear, errors);
+    if (errors.length) throw new Error(errors[0]);
+    return document;
+  }
+
+  function insertDocumentInternal(payload, options) {
+    const settings = options || {};
+    const document = settings.normalized
+      ? payload
+      : normalizeDocumentInput(payload, { centralizeYear: settings.centralizeYear });
+    const entity = mastersRepo.entities.findOrCreate(db, { rut: document.rut, name: document.entityName });
+    const type = mastersRepo.documentTypes.findOrCreate(db, {
+      doctype: document.documentTypeId,
+      name: document.documentTypeName || DOCTYPE_NAMES[document.documentTypeId],
+    });
+    if (documentsRepo.findByEntityTriple(db, entity.id, type.doctype, document.folio)) {
+      throw new Error('El documento con este RUT, tipo de documento y folio ya se encuentra registrado.');
+    }
+    const owner = requireActiveOwner();
+    return documentsRepo.create(db, Object.assign({}, document, {
+      ownerId: owner.id,
+      entityId: entity.id,
+      documentTypeId: type.doctype,
+    }));
+  }
+
+  function normalizeEntries(entries, fallback) {
+    const normalized = [];
+    let totalDebit = 0;
+    let totalCredit = 0;
+    (Array.isArray(entries) ? entries : []).forEach((entry) => {
+      const debit = entry && entry.debit !== null && entry.debit !== undefined && entry.debit !== ''
+        ? utils.num(entry.debit)
+        : 0;
+      const credit = entry && entry.credit !== null && entry.credit !== undefined && entry.credit !== ''
+        ? utils.num(entry.credit)
+        : 0;
+      if (entry && entry.debit !== undefined && entry.debit !== '' && !utils.isNumericValue(entry.debit)) {
+        throw new Error('Los montos del asiento deben ser numéricos.');
+      }
+      if (entry && entry.credit !== undefined && entry.credit !== '' && !utils.isNumericValue(entry.credit)) {
+        throw new Error('Los montos del asiento deben ser numéricos.');
+      }
+      utils.assert(debit >= 0 && credit >= 0, 'No se permiten montos negativos en Debe ni en Haber.');
+      utils.assert(!(debit > 0 && credit > 0), 'Cada fila del asiento debe registrar solo Debe o solo Haber.');
+      const accountCode = String(entry && entry.accountCode !== undefined && entry.accountCode !== null ? entry.accountCode : '').trim();
+      utils.assert(accountCode || (debit <= 0 && credit <= 0), 'Cada línea con monto debe tener una cuenta contable.');
+      if (debit <= 0 && credit <= 0) return;
+      const componentName = String(entry.componentName || entry.key || fallback).trim() || fallback;
+      normalized.push({
+        accountCode,
+        componentName,
+        debit: utils.round2(debit),
+        credit: utils.round2(credit),
+      });
+      totalDebit += utils.round2(debit);
+      totalCredit += utils.round2(credit);
+    });
+    utils.assert(utils.round2(totalDebit) === utils.round2(totalCredit),
+      `El asiento contable no está cuadrado. Total Debe: ${utils.round2(totalDebit)}, Total Haber: ${utils.round2(totalCredit)}.`);
+    return { entries: normalized, totalDebit: utils.round2(totalDebit), totalCredit: utils.round2(totalCredit) };
+  }
+
+  function insertJournalInternal(data, entries) {
+    const timestamp = new Date().toISOString();
+    const journal = journalsRepo.insert(db, data, timestamp);
+    entries.forEach((entry) => journalsRepo.entries.create(db, journal.id, entry, timestamp));
+    return journal;
+  }
+
+  function postDocumentInternal(id, netAccount, description) {
+    const documentId = Number(id);
+    const document = documentsRepo.find(db, documentId);
+    utils.assert(document, `Documento con ID ${documentId} no encontrado.`);
+    utils.assert(!journalsRepo.hasForDocument(db, document.id),
+      `El documento con ID ${documentId} ya ha sido contabilizado previamente.`);
+    const netCode = String(netAccount === undefined || netAccount === null ? '' : netAccount).trim();
+    utils.assert(netCode !== '', 'No se ha especificado la cuenta contable para el Neto.');
+    utils.assert(accountsRepo.byCode(db, document.ownerId, netCode),
+      `La cuenta contable ${netCode} no existe para la empresa del documento.`);
+    const owner = ownersRepo.find(db, document.ownerId);
+    utils.assert(owner, 'El documento no tiene una empresa asociada, no se puede generar el asiento.');
+    const closingDate = utils.monthEnd(document.yearRegister, document.monthRegister)
+      || (document.dateCentralize ? utils.monthEnd(document.dateCentralize) : null)
+      || utils.parseDate(document.date)
+      || null;
+    utils.assert(closingDate, 'El documento no tiene un periodo de cierre válido.');
+    const closingYear = Number(closingDate.slice(0, 4));
+    const closingMonth = Number(closingDate.slice(5, 7));
+    utils.assert(closingYear * 12 + closingMonth >= owner.startYear * 12 + owner.startMonth,
+      `El cierre de mes ${closingDate} es anterior al inicio de actividades de la empresa.`);
+    const sale = document.typeVc === 'V';
+    const opposite = sale ? 'credit' : 'debit';
+    const mapping = {
+      net: { accountCode: netCode, side: opposite },
+      exempt: { accountCode: '4010120', side: opposite },
+      vatRec: { accountCode: '1010802', side: opposite },
+      vatNoRec: { accountCode: '4011021', side: opposite },
+      plusOthTax: { accountCode: '1010804', side: opposite },
+      minusOthTax: { accountCode: '1010804', side: sale ? 'debit' : 'credit' },
+      total: { accountCode: sale ? '1010401' : '2010201', side: sale ? 'debit' : 'credit' },
+    };
+    const entries = [];
+    let totalDebit = 0;
+    let totalCredit = 0;
+    Object.keys(mapping).forEach((component) => {
+      const amount = utils.round2(document[component]);
+      if (amount === 0) return;
+      const debit = mapping[component].side === 'debit' ? Math.abs(amount) : 0;
+      const credit = mapping[component].side === 'credit' ? Math.abs(amount) : 0;
+      totalDebit += debit;
+      totalCredit += credit;
+      entries.push({
+        accountCode: mapping[component].accountCode,
+        componentName: component,
+        debit: utils.round2(debit),
+        credit: utils.round2(credit),
+      });
+    });
+    utils.assert(utils.round2(totalDebit) === utils.round2(totalCredit),
+      `El asiento contable no está cuadrado. Total Debe: ${utils.round2(totalDebit)}, Total Haber: ${utils.round2(totalCredit)}.`);
+    return insertJournalInternal({
+      ownerId: document.ownerId,
+      vcDocumentId: document.id,
+      refDocPayed: null,
+      year: closingYear,
+      entryNumber: journalsRepo.nextEntryNumber(db, document.ownerId, closingYear),
+      date: closingDate,
+      description: String(description || '').trim() || `Contabilización documento folio ${document.folio}`,
+      totalDebit: utils.round2(totalDebit),
+      totalCredit: utils.round2(totalCredit),
+      isBalanced: true,
+    }, entries);
+  }
+
+  function planItemsFor(accountPlanType) {
+    const template = templatesRepo.templates.bySlug(db, accountPlanType);
+    if (template) {
+      const items = templatesRepo.items.list(db, template.id);
+      if (items.length) return items.map((item) => ({ code: item.code, name: item.name, category: item.category }));
+    }
+    return systemRepo.seedAccountsData.map((item) => ({
+      code: String(item.code),
+      name: String(item.name),
+      category: String(item.category),
+    }));
+  }
+
+  function maxWorkingYear() {
+    return systemRepo.currentYear() + 1;
+  }
+
+  function clampWorkingYear(owner) {
+    const current = workingYear();
+    if (!owner) return;
+    if (current < owner.startYear) settingsRepo.set(db, 'working_year', owner.startYear);
+    else if (current > maxWorkingYear()) settingsRepo.set(db, 'working_year', maxWorkingYear());
+  }
+
+  function getSnapshot() {
+    return snapshot();
+  }
+
+  function setWorkingYear(payload) {
+    const errors = [];
+    const year = readInteger(payload && payload.year, 'Año de trabajo', 2000, maxWorkingYear(), errors);
+    if (errors.length) throw new Error(errors[0]);
+    const owner = requireActiveOwner();
+    if (year < owner.startYear) throw new Error(`El año de trabajo no puede ser anterior al inicio de actividades (${owner.startYear}).`);
+    run(() => settingsRepo.set(db, 'working_year', year));
+    return snapshot();
+  }
+
+  function createOwner(payload) {
+    const source = payload || {};
+    const errors = [];
+    const rut = readText(source.rut, 'RUT', 10, errors, true);
+    const name = readText(source.name, 'Nombre', 100, errors, true);
+    const startMonth = readInteger(source.startMonth, 'Mes de inicio', 1, 12, errors);
+    const startYear = readInteger(source.startYear, 'Año de inicio', 2000, maxWorkingYear(), errors);
+    if (errors.length) throw new Error(errors[0]);
+    if (ownersRepo.byRut(db, rut)) throw new Error('Ya existe una empresa con ese RUT.');
+    const accountPlanType = String(source.accountPlanType || 'standard_pyme').trim() || 'standard_pyme';
+    const plan = planItemsFor(accountPlanType);
+    run(() => {
+      const owner = ownersRepo.create(db, {
+        rut,
+        name,
+        isActive: false,
+        accountPlanType,
+        startMonth,
+        startYear,
+      });
+      plan.forEach((item) => accountsRepo.create(db, Object.assign({ ownerId: owner.id }, item)));
+    });
+    return snapshot();
+  }
+
+  function updateOwner(payload) {
+    const source = payload || {};
+    const owner = ownersRepo.find(db, source.id);
+    utils.assert(owner, 'Empresa no encontrada.');
+    const errors = [];
+    const rut = readText(source.rut, 'RUT', 10, errors, true);
+    const name = readText(source.name, 'Nombre', 100, errors, true);
+    if (errors.length) throw new Error(errors[0]);
+    const duplicate = ownersRepo.byRut(db, rut);
+    if (duplicate && duplicate.id !== owner.id) throw new Error('Ya existe una empresa con ese RUT.');
+    run(() => ownersRepo.update(db, owner.id, {
+      rut,
+      name,
+      accountPlanType: owner.accountPlanType,
+      startMonth: owner.startMonth,
+      startYear: owner.startYear,
+    }));
+    return snapshot();
+  }
+
+  function activateOwner(payload) {
+    const id = Number(payload && payload.id);
+    const owner = ownersRepo.find(db, id);
+    utils.assert(owner, 'Empresa no encontrada.');
+    run(() => {
+      ownersRepo.setActiveOnly(db, owner.id);
+      settingsRepo.set(db, 'active_owner_id', owner.id);
+      clampWorkingYear(owner);
+    });
+    return snapshot();
+  }
+
+  function deleteOwner(payload) {
+    const id = Number(payload && payload.id);
+    const owner = ownersRepo.find(db, id);
+    utils.assert(owner, 'Empresa no encontrada.');
+    if (ownersRepo.hasJournals(db, owner.id)) {
+      throw new Error('No se puede eliminar la empresa porque tiene asientos contables registrados.');
+    }
+    run(() => {
+      const wasActive = Number(settingsRepo.get(db, 'active_owner_id')) === owner.id || owner.isActive;
+      const next = ownersRepo.list(db).find((item) => item.id !== owner.id) || null;
+      ownersRepo.remove(db, owner.id);
+      if (wasActive && next) {
+        ownersRepo.setActiveOnly(db, next.id);
+        settingsRepo.set(db, 'active_owner_id', next.id);
+        clampWorkingYear(next);
+      } else if (wasActive) {
+        settingsRepo.set(db, 'active_owner_id', null);
+      }
+    });
+    return snapshot();
+  }
+
+  function requireCategory(value) {
+    const category = String(value === undefined || value === null ? '' : value).trim();
+    utils.assert(CATEGORIES.has(category), 'La categoría de la cuenta no es válida.');
+    return category;
+  }
+
+  function createAccount(payload) {
+    const source = payload || {};
+    const ownerId = Number(source.ownerId);
+    utils.assert(ownersRepo.find(db, ownerId), 'Seleccione una empresa válida.');
+    const errors = [];
+    const code = readText(source.code, 'Código', 30, errors, true);
+    const name = readText(source.name, 'Nombre', 100, errors, true);
+    if (errors.length) throw new Error(errors[0]);
+    const category = requireCategory(source.category);
+    if (accountsRepo.byCode(db, ownerId, code)) throw new Error('Ya existe esa cuenta para esta empresa.');
+    run(() => accountsRepo.create(db, { ownerId, code, name, category }));
+    return snapshot();
+  }
+
+  function updateAccount(payload) {
+    const source = payload || {};
+    const account = accountsRepo.find(db, source.id);
+    utils.assert(account, 'Cuenta no encontrada.');
+    const errors = [];
+    const code = readText(source.code, 'Código', 30, errors, true);
+    const name = readText(source.name, 'Nombre', 100, errors, true);
+    if (errors.length) throw new Error(errors[0]);
+    const category = requireCategory(source.category);
+    const duplicate = accountsRepo.byCode(db, account.ownerId, code);
+    if (duplicate && duplicate.id !== account.id) throw new Error('Ya existe esa cuenta para esta empresa.');
+    if (code !== account.code && accountsRepo.hasMovements(db, account.ownerId, account.code)) {
+      throw new Error('El código de la cuenta tiene movimientos y no puede modificarse.');
+    }
+    run(() => accountsRepo.update(db, account.id, { code, name, category }));
+    return snapshot();
+  }
+
+  function deleteAccount(payload) {
+    const account = accountsRepo.find(db, payload && payload.id);
+    utils.assert(account, 'Cuenta no encontrada.');
+    if (accountsRepo.hasMovements(db, account.ownerId, account.code)) {
+      throw new Error(`No se puede eliminar la cuenta "${account.code} - ${account.name}" porque tiene movimientos registrados.`);
+    }
+    run(() => accountsRepo.remove(db, account.id));
+    return snapshot();
+  }
+
+  function createDocument(payload) {
+    run(() => insertDocumentInternal(payload));
+    return snapshot();
+  }
+
+  function deleteDocument(payload) {
+    const id = Number(payload && payload.id);
+    utils.assert(documentsRepo.find(db, id), 'Documento no encontrado.');
+    run(() => {
+      const ids = journalsRepo.relatedIds(db, id);
+      journalsRepo.entries.removeMany(db, ids);
+      journalsRepo.removeMany(db, ids);
+      documentsRepo.remove(db, id);
+    });
+    return snapshot();
+  }
+
+  function postDocument(payload) {
+    const source = payload || {};
+    run(() => postDocumentInternal(source.id, source.netAccount, source.description));
+    return snapshot();
+  }
+
+  function batchPostDocuments(payload) {
+    const source = payload || {};
+    const ids = Array.isArray(source.ids) ? source.ids : [];
+    const netAccounts = source.netAccounts && typeof source.netAccounts === 'object' ? source.netAccounts : {};
+    const result = { processed: [], errors: [] };
+    run(() => {
+      ids.forEach((id) => {
+        try {
+          const account = netAccounts[String(id)] !== undefined ? netAccounts[String(id)] : netAccounts[id];
+          if (account === undefined || String(account).trim() === '') {
+            throw new Error('Debe indicar el código de la cuenta contable para el Neto en cada documento seleccionado.');
+          }
+          db.transaction(() => postDocumentInternal(id, account, source.description))();
+          result.processed.push(Number(id));
+        } catch (error) {
+          result.errors.push({ id: Number(id), error: error.message });
+        }
+      });
+    });
+    return { snapshot: snapshot(), result };
+  }
+
+  function createManualJournal(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const errors = [];
+    const date = readDate(source.date, 'Fecha', errors);
+    if (errors.length) throw new Error(errors[0]);
+    const description = String(source.description || '').trim() || 'Asiento manual';
+    const normalized = normalizeEntries(source.entries, 'manual');
+    const year = Number(date.slice(0, 4));
+    run(() => insertJournalInternal({
+      ownerId: owner.id,
+      vcDocumentId: null,
+      refDocPayed: null,
+      year,
+      entryNumber: journalsRepo.nextEntryNumber(db, owner.id, year),
+      date,
+      description,
+      totalDebit: normalized.totalDebit,
+      totalCredit: normalized.totalCredit,
+      isBalanced: true,
+    }, normalized.entries));
+    return snapshot();
+  }
+
+  function updateJournal(payload) {
+    const source = payload || {};
+    const journal = journalsRepo.find(db, source.id);
+    utils.assert(journal, 'Asiento no encontrado.');
+    utils.assert(journal.vcDocumentId, 'Este asiento es manual y no puede editarse desde documentos.');
+    const document = documentsRepo.find(db, journal.vcDocumentId);
+    utils.assert(document, 'Documento no encontrado.');
+    const errors = [];
+    const date = readDate(source.date, 'Fecha', errors);
+    if (errors.length) throw new Error(errors[0]);
+    const description = String(source.description || '').trim() || 'Asiento contable';
+    const normalized = normalizeEntries(source.entries, 'custom');
+    const sale = document.typeVc === 'V';
+    const totalEntry = normalized.entries.find((entry) => entry.componentName === 'total');
+    if (totalEntry) {
+      const amount = sale ? totalEntry.debit : totalEntry.credit;
+      utils.assert(utils.round2(amount) === utils.round2(document.total),
+        `La línea del devengo no puede modificar su monto total (${document.total}).`);
+    }
+    run(() => {
+      journalsRepo.entries.removeByJournal(db, journal.id);
+      normalized.entries.forEach((entry) => journalsRepo.entries.create(db, journal.id, entry, new Date().toISOString()));
+      journalsRepo.update(db, journal.id, {
+        date,
+        description,
+        totalDebit: normalized.totalDebit,
+        totalCredit: normalized.totalCredit,
+        isBalanced: true,
+      });
+    });
+    return snapshot();
+  }
+
+  function updateManualJournal(payload) {
+    const source = payload || {};
+    const journal = journalsRepo.find(db, source.id);
+    utils.assert(journal, 'Asiento no encontrado.');
+    utils.assert(!journal.vcDocumentId, 'Este asiento pertenece a un documento y no puede editarse como manual.');
+    const errors = [];
+    const date = readDate(source.date, 'Fecha', errors);
+    if (errors.length) throw new Error(errors[0]);
+    const description = String(source.description || '').trim() || 'Asiento manual';
+    const normalized = normalizeEntries(source.entries, 'manual');
+    run(() => {
+      journalsRepo.entries.removeByJournal(db, journal.id);
+      normalized.entries.forEach((entry) => journalsRepo.entries.create(db, journal.id, entry, new Date().toISOString()));
+      journalsRepo.update(db, journal.id, {
+        date,
+        description,
+        totalDebit: normalized.totalDebit,
+        totalCredit: normalized.totalCredit,
+        isBalanced: true,
+      });
+    });
+    return snapshot();
+  }
+
+  function deleteJournal(payload) {
+    const source = payload || {};
+    const journal = journalsRepo.find(db, source.id);
+    utils.assert(journal, 'Asiento no encontrado.');
+    run(() => {
+      if (source.withDocument && journal.vcDocumentId) {
+        const documentId = journal.vcDocumentId;
+        const ids = journalsRepo.relatedIds(db, documentId);
+        journalsRepo.entries.removeMany(db, ids);
+        journalsRepo.removeMany(db, ids);
+        documentsRepo.remove(db, documentId);
+        return;
+      }
+      journalsRepo.entries.removeByJournal(db, journal.id);
+      journalsRepo.remove(db, journal.id);
+    });
+    return snapshot();
+  }
+
+  function recordPayment(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const document = documentsRepo.find(db, source.documentId);
+    utils.assert(document, 'Documento no encontrado.');
+    utils.assert(document.ownerId === owner.id, 'El documento no pertenece a la empresa activa.');
+    const bankCode = String(source.bankAccountCode || '').trim();
+    utils.assert(bankCode !== '', 'Debe indicar una cuenta bancaria.');
+    utils.assert(accountsRepo.byCode(db, owner.id, bankCode), `La cuenta bancaria ${bankCode} no existe para la empresa activa.`);
+    const amount = readNumber(source.amount, 'Monto', [], true);
+    if (!Number.isFinite(amount) || amount <= 0) throw new Error('El monto del pago debe ser mayor que cero.');
+    const errors = [];
+    const date = readDate(source.date, 'Fecha', errors);
+    if (errors.length) throw new Error(errors[0]);
+    const sale = document.typeVc === 'V';
+    const clientAccount = sale ? '1010401' : '2010201';
+    const paidColumn = sale ? 'credit' : 'debit';
+    const year = Number(date.slice(0, 4));
+    run(() => {
+      const paid = journalsRepo.paidAmount(db, owner.id, document.id, clientAccount, paidColumn);
+      const balance = utils.round2(document.total - paid);
+      utils.assert(amount <= balance,
+        `El monto ingresado (${amount}) excede el saldo pendiente del documento (${balance}).`);
+      const entries = sale
+        ? [
+          { accountCode: bankCode, componentName: 'bank', debit: amount, credit: 0 },
+          { accountCode: clientAccount, componentName: 'total', debit: 0, credit: amount },
+        ]
+        : [
+          { accountCode: clientAccount, componentName: 'total', debit: amount, credit: 0 },
+          { accountCode: bankCode, componentName: 'bank', debit: 0, credit: amount },
+        ];
+      insertJournalInternal({
+        ownerId: owner.id,
+        vcDocumentId: null,
+        refDocPayed: document.id,
+        year,
+        entryNumber: journalsRepo.nextEntryNumber(db, owner.id, year),
+        date,
+        description: `Pago/Cobro documento folio ${document.folio}`,
+        totalDebit: amount,
+        totalCredit: amount,
+        isBalanced: true,
+      }, entries);
+    });
+    return snapshot();
+  }
+
+  function slugify(value) {
+    return String(value || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  }
+
+  function createTemplate(payload) {
+    const source = payload || {};
+    const errors = [];
+    const name = readText(source.name, 'Nombre', 100, errors, true);
+    const slug = readText(source.slug || slugify(name), 'Identificador', 60, errors, true);
+    if (errors.length) throw new Error(errors[0]);
+    if (templatesRepo.templates.bySlug(db, slug)) throw new Error('Ya existe un plan con ese identificador.');
+    run(() => templatesRepo.templates.create(db, {
+      slug,
+      name,
+      description: source.description === undefined || source.description === null ? null : String(source.description),
+    }));
+    return snapshot();
+  }
+
+  function validateTemplateItem(item) {
+    const errors = [];
+    const code = readText(item && item.code, 'Código', 30, errors, true);
+    const name = readText(item && item.name, 'Nombre', 100, errors, true);
+    if (errors.length) throw new Error(errors[0]);
+    return { code, name, category: requireCategory(item.category) };
+  }
+
+  function updateTemplate(payload) {
+    const source = payload || {};
+    const template = templatesRepo.templates.find(db, source.id);
+    utils.assert(template, 'Plan de cuentas no encontrado.');
+    const errors = [];
+    const name = readText(source.name, 'Nombre', 100, errors, true);
+    if (errors.length) throw new Error(errors[0]);
+    const incoming = Array.isArray(source.items) ? source.items : [];
+    const current = templatesRepo.items.list(db, template.id);
+    const updates = [];
+    const keep = [];
+    incoming.forEach((item) => {
+      const data = validateTemplateItem(item);
+      if (item.id !== undefined && item.id !== null) {
+        const existing = current.find((row) => row.id === Number(item.id));
+        utils.assert(existing, 'La cuenta de la plantilla no pertenece a este plan.');
+        keep.push(existing.id);
+        updates.push({ id: existing.id, data });
+      } else {
+        updates.push({ id: null, data });
+      }
+    });
+    run(() => {
+      templatesRepo.templates.update(db, template.id, {
+        name,
+        description: source.description === undefined || source.description === null ? null : String(source.description),
+      });
+      current.forEach((item) => {
+        if (!keep.includes(item.id)) templatesRepo.items.remove(db, item.id);
+      });
+      updates.forEach((item) => {
+        if (item.id !== null) templatesRepo.items.update(db, item.id, { code: `__tmp_${item.id}`, name: item.data.name, category: item.data.category });
+      });
+      updates.forEach((item) => {
+        if (item.id === null) templatesRepo.items.create(db, Object.assign({ templateId: template.id }, item.data));
+        else templatesRepo.items.update(db, item.id, item.data);
+      });
+    });
+    return snapshot();
+  }
+
+  function deleteTemplate(payload) {
+    const template = templatesRepo.templates.find(db, payload && payload.id);
+    utils.assert(template, 'Plan de cuentas no encontrado.');
+    run(() => templatesRepo.templates.remove(db, template.id));
+    return snapshot();
+  }
+
+  function headerIndex(headers) {
+    const index = {};
+    headers.forEach((header, position) => {
+      const key = utils.canonicalHeader(header);
+      if (key && index[key] === undefined) index[key] = position;
+    });
+    return index;
+  }
+
+  function cellsToRow(headers, cells, kind) {
+    const row = {};
+    headers.forEach((header, position) => {
+      row[utils.canonicalHeader(header)] = cells[position] === undefined ? '' : String(cells[position]).trim();
+    });
+    Object.keys(FIELD_ALIASES).forEach((field) => {
+      const candidates = [utils.canonicalHeader(field)].concat(FIELD_ALIASES[field]);
+      for (const alias of candidates) {
+        if (row[alias] !== undefined && String(row[alias]).trim() !== '') {
+          row[field] = row[alias];
+          break;
+        }
+      }
+    });
+    const doctype = Number(row.documentTypeId);
+    if (Number.isInteger(doctype) && doctype > 0) {
+      row.documentTypeName = DOCTYPE_NAMES[doctype] || `Documento ${doctype}`;
+    }
+    if (kind === 'sales-boleta' && String(row.entityName || '').trim() === '') row.entityName = GENERIC_CUSTOMER_NAME;
+    return row;
+  }
+
+  function issueKey(message) {
+    const patterns = [
+      ['RUT', 'rut'], ['Proveedor', 'rut'], ['cliente', 'rut'], ['Receptor', 'rut'],
+      ['Folio', 'folio'], ['Fecha', 'date'], ['Total', 'total'], ['Neto', 'net'],
+      ['Exento', 'exempt'], ['IVA', 'vatRec'], ['Razón social', 'entityName'],
+      ['Tipo de documento', 'documentTypeId'], ['Mes', 'monthRegister'], ['Año', 'yearRegister'],
+      ['centralización', 'dateCentralize'], ['documento duplicado', 'folio'],
+    ];
+    for (const [pattern, key] of patterns) {
+      if (message.toLowerCase().includes(pattern.toLowerCase())) return key;
+    }
+    return 'general';
+  }
+
+  function addIssue(issues, message) {
+    const key = issueKey(message);
+    if (!issues[key]) issues[key] = [];
+    if (!issues[key].includes(message)) issues[key].push(message);
+  }
+
+  function validateImportRows(kind, rows, month, year, missingHeaders) {
+    const issues = {};
+    const seen = {};
+    const prepared = [];
+    (missingHeaders || []).forEach((header) => addIssue(issues, `Falta la columna obligatoria: ${header}.`));
+    rows.forEach((row, index) => {
+      const source = Object.assign({}, row);
+      if (source.monthRegister === undefined || source.monthRegister === null || source.monthRegister === '') source.monthRegister = month;
+      if (source.yearRegister === undefined || source.yearRegister === null || source.yearRegister === '') source.yearRegister = year;
+      source.typeVc = kind === 'purchases' ? 'C' : 'V';
+      if (kind === 'sales-boleta' && String(source.entityName || '').trim() === '') source.entityName = GENERIC_CUSTOMER_NAME;
+      const errors = [];
+      const input = parseDocumentPayload(source, year, errors);
+      const key = [utils.normalizeText(input.rut), input.documentTypeId, input.folio].join('|');
+      if (input.rut && input.documentTypeId > 0 && input.folio > 0) {
+        if (seen[key] !== undefined) {
+          const message = `Documento duplicado en el CSV (fila ${seen[key] + 2}).`;
+          errors.push(message);
+          const previous = prepared[seen[key]];
+          if (previous) {
+            previous.errors.push(`Documento duplicado en el CSV (fila ${index + 2}).`);
+            previous.row.__errors = previous.errors.slice();
+          }
+        } else {
+          seen[key] = index;
+        }
+        if (documentsRepo.findByTriple(db, input.rut, input.documentTypeId, input.folio)) {
+          errors.push('El documento ya se encuentra registrado en la base de datos.');
+        }
+      }
+      const unique = errors.filter((message, position) => errors.indexOf(message) === position);
+      source.__errors = unique;
+      unique.forEach((message) => addIssue(issues, message));
+      prepared.push({ input, errors: unique, row: source });
+    });
+    const valid = !(missingHeaders && missingHeaders.length) && prepared.every((item) => item.errors.length === 0);
+    return { rows: prepared.map((item) => item.row), prepared, issues, valid };
+  }
+
+  function parseImportKind(kind) {
+    utils.assert(REQUIRED_HEADERS[kind], 'Formato de importación no soportado.');
+    return kind;
+  }
+
+  function previewImport(payload) {
+    const source = payload || {};
+    const kind = parseImportKind(source.kind);
+    const periodErrors = [];
+    const month = readInteger(source.month, 'Mes', 1, 12, periodErrors);
+    const year = readInteger(source.year, 'Año', 2000, undefined, periodErrors);
+    if (periodErrors.length) throw new Error(periodErrors[0]);
+    const parsed = utils.csvParse(source.text);
+    utils.assert(parsed.length > 0, 'El archivo CSV está vacío.');
+    const headers = parsed[0].map((header) => String(header).trim());
+    const dataRows = parsed.slice(1);
+    utils.assert(dataRows.length <= MAX_IMPORT_ROWS, `El CSV supera el límite de ${MAX_IMPORT_ROWS} filas por importación.`);
+    const index = headerIndex(headers);
+    const missingHeaders = REQUIRED_HEADERS[kind].filter((header) => index[utils.canonicalHeader(header)] === undefined);
+    const rows = dataRows.map((cells) => cellsToRow(headers, cells, kind));
+    const validation = validateImportRows(kind, rows, month, year, missingHeaders);
+    const normalizedRows = validation.prepared.map((item, index) => Object.assign({}, item.row, item.input, {
+      monthRegister: month,
+      yearRegister: year,
+      documentTypeName: DOCTYPE_NAMES[Number(item.input.documentTypeId)] || item.input.documentTypeName,
+      __line: index + 2,
+      __errors: item.errors,
+    }));
+    return {
+      headers,
+      rows: normalizedRows,
+      issues: validation.issues,
+      valid: validation.valid,
+    };
+  }
+
+  function confirmImport(payload) {
+    const source = payload || {};
+    const kind = parseImportKind(source.kind);
+    const periodErrors = [];
+    const month = readInteger(source.month, 'Mes', 1, 12, periodErrors);
+    const year = readInteger(source.year, 'Año', 2000, undefined, periodErrors);
+    if (periodErrors.length) throw new Error(periodErrors[0]);
+    const incoming = Array.isArray(source.rows) ? source.rows : [];
+    utils.assert(incoming.length > 0, 'No hay documentos para importar.');
+    const rows = incoming.map((row) => cellsToRow([], [], kind));
+    incoming.forEach((row, position) => {
+      Object.keys(row || {}).forEach((key) => {
+        rows[position][key] = row[key];
+        const canonicalField = utils.canonicalHeader(key);
+        if (rows[position][canonicalField] === undefined) rows[position][canonicalField] = row[key];
+      });
+    });
+    const validation = validateImportRows(kind, rows, month, year, []);
+    if (!validation.valid) {
+      const first = validation.prepared.find((item) => item.errors.length);
+      const detail = first ? `fila ${first.row.__line || (validation.prepared.indexOf(first) + 2)}: ${first.errors[0]}` : 'datos incompletos';
+      throw new Error(`Corrige los datos marcados antes de importar: ${detail}.`);
+    }
+    run(() => {
+      validation.prepared.forEach((item) => insertDocumentInternal(item.input, { normalized: true }));
+    });
+    return snapshot();
+  }
+
+  function importGenericCsv(payload) {
+    const parsed = utils.csvParse(payload && payload.text);
+    utils.assert(parsed.length > 0, 'El archivo CSV está vacío.');
+    const headers = parsed[0].map((header) => String(header).trim());
+    const dataRows = parsed.slice(1);
+    utils.assert(dataRows.length <= MAX_IMPORT_ROWS, `El CSV supera el límite de ${MAX_IMPORT_ROWS} filas por importación.`);
+    const errors = [];
+    const documents = [];
+    dataRows.forEach((cells, index) => {
+      const row = cellsToRow(headers, cells, null);
+      const rowErrors = [];
+      const document = parseDocumentPayload(row, workingYear(), rowErrors);
+      rowErrors.forEach((message) => errors.push(`Línea ${index + 2}: ${message}`));
+      documents.push(document);
+    });
+    if (errors.length) throw new Error(`Errores en el CSV: ${errors.join(' | ')}.`);
+    utils.assert(documents.length > 0, 'El archivo CSV no contiene filas de datos para procesar.');
+    run(() => {
+      documents.forEach((document) => insertDocumentInternal(document, { normalized: true }));
+    });
+    return snapshot();
+  }
+
+  function param(params, names, fallback) {
+    const source = params && typeof params === 'object' ? params : {};
+    for (const name of names) {
+      if (source[name] !== undefined && source[name] !== null && source[name] !== '') return source[name];
+    }
+    return fallback;
+  }
+
+  function toCsv(rows) {
+    return `\uFEFF${rows.map((row) => row.map(utils.csvEscape).join(';')).join('\r\n')}`;
+  }
+
+  function activeOwnerFrom(snap) {
+    const selected = snap.owners.find((owner) => owner.id === snap.settings.activeOwnerId);
+    return selected || snap.owners.find((owner) => owner.isActive) || snap.owners[0] || null;
+  }
+
+  function closingDate(journal, snap) {
+    if (!journal.vcDocumentId) return journal.date;
+    const document = snap.documents.find((item) => item.id === journal.vcDocumentId);
+    if (!document) return journal.date;
+    return utils.monthEnd(document.yearRegister, document.monthRegister)
+      || (document.dateCentralize ? utils.monthEnd(document.dateCentralize) : null)
+      || utils.parseDate(document.date)
+      || journal.date;
+  }
+
+  function filteredJournals(snap, params, year) {
+    const owner = activeOwnerFrom(snap);
+    if (!owner) return [];
+    const entryFrom = Number(param(params, ['entryFrom', 'entry_from'], -Infinity));
+    const entryTo = Number(param(params, ['entryTo', 'entry_to'], Infinity));
+    const dateFrom = String(param(params, ['dateFrom', 'date_from'], ''));
+    const dateTo = String(param(params, ['dateTo', 'date_to'], ''));
+    const folioFrom = Number(param(params, ['folioFrom', 'folio_from'], -Infinity));
+    const folioTo = Number(param(params, ['folioTo', 'folio_to'], Infinity));
+    const rut = String(param(params, ['rut'], '')).toLowerCase();
+    return snap.journals
+      .filter((journal) => journal.ownerId === owner.id)
+      .filter((journal) => Number.isInteger(year) ? journal.year === year : true)
+      .filter((journal) => journal.entryNumber >= entryFrom && journal.entryNumber <= entryTo)
+      .filter((journal) => {
+        const date = closingDate(journal, snap);
+        return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
+      })
+      .filter((journal) => {
+        const document = snap.documents.find((item) => item.id === journal.vcDocumentId);
+        if (!document) return true;
+        if (document.folio < folioFrom || document.folio > folioTo) return false;
+        if (!rut) return true;
+        const entity = snap.entities.find((item) => item.id === document.entityId);
+        return String(entity ? entity.rut : '').toLowerCase().includes(rut);
+      })
+      .sort((a, b) => closingDate(a, snap).localeCompare(closingDate(b, snap)) || a.entryNumber - b.entryNumber || a.id - b.id);
+  }
+
+  function accountName(snap, ownerId, code) {
+    const account = snap.accounts.find((item) => item.ownerId === ownerId && item.code === code);
+    return account ? account.name : 'Sin nombre';
+  }
+
+  function systemJournalRows(snap, params) {
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const journals = filteredJournals(snap, params, year);
+    const rows = [['Asiento ID', 'Fecha', 'Glosa', 'Doc V/C ID', 'Estado', 'Codigo Cuenta', 'Componente', 'Debe', 'Haber']];
+    journals.forEach((journal, index) => {
+      const entries = snap.journalEntries.filter((entry) => entry.journalId === journal.id);
+      entries.forEach((entry) => {
+        rows.push([
+          journal.id,
+          closingDate(journal, snap),
+          journal.description || 'Sin descripción',
+          journal.vcDocumentId || '',
+          journal.isBalanced ? 'Cuadrado' : 'Descuadrado',
+          entry.accountCode,
+          accountName(snap, journal.ownerId, entry.accountCode),
+          entry.debit,
+          entry.credit,
+        ]);
+      });
+      if (index < journals.length - 1) rows.push(['---', '---', '---', '---', '---', '---', '---', '---', '---']);
+    });
+    return rows;
+  }
+
+  function journalRows(snap, params) {
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const rows = [['Asiento ID', 'Fecha', 'Tipo', 'Número', 'Glosa', 'Total Debe', 'Total Haber', 'Estado', 'Documento V/C']];
+    filteredJournals(snap, params, year).forEach((journal) => {
+      rows.push([
+        journal.id,
+        closingDate(journal, snap),
+        journal.vcDocumentId ? 'Documento' : (journal.refDocPayed ? 'Pago' : 'Manual'),
+        journal.entryNumber,
+        journal.description || 'Sin descripción',
+        journal.totalDebit,
+        journal.totalCredit,
+        journal.isBalanced ? 'Cuadrado' : 'Descuadrado',
+        journal.vcDocumentId || journal.refDocPayed || '',
+      ]);
+    });
+    return rows;
+  }
+
+  function documentRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const rows = [['ID', 'Mes', 'Año', 'Tipo', 'RUT', 'Razón Social', 'Tipo Documento', 'Folio', 'Fecha', 'Fecha Centralización', 'Neto', 'Exento', 'IVA Rec.', 'IVA No Rec.', 'Otros Impuestos', 'Retenciones', 'Total', 'Contabilizado']];
+    if (!owner) return rows;
+    const month = param(params, ['month', 'mes'], null);
+    const year = param(params, ['year'], null);
+    const typeVc = param(params, ['typeVc', 'type_vc'], null);
+    snap.documents
+      .filter((document) => document.ownerId === owner.id)
+      .filter((document) => month === null || document.monthRegister === Number(month))
+      .filter((document) => year === null || document.yearRegister === Number(year))
+      .filter((document) => typeVc === null || document.typeVc === String(typeVc).toUpperCase())
+      .sort((a, b) => a.yearRegister - b.yearRegister || a.monthRegister - b.monthRegister || a.folio - b.folio)
+      .forEach((document) => {
+        const entity = snap.entities.find((item) => item.id === document.entityId);
+        const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
+        rows.push([
+          document.id,
+          utils.monthName(document.monthRegister),
+          document.yearRegister,
+          document.typeVc === 'V' ? 'Venta' : 'Compra',
+          entity ? entity.rut : '',
+          entity ? entity.name : '',
+          type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
+          document.folio,
+          utils.formatDate(document.date),
+          document.dateCentralize ? utils.formatDate(document.dateCentralize) : '',
+          document.net,
+          document.exempt,
+          document.vatRec,
+          document.vatNoRec,
+          document.plusOthTax,
+          document.minusOthTax,
+          document.total,
+          snap.journals.some((journal) => journal.vcDocumentId === document.id) ? 'Sí' : 'No',
+        ]);
+      });
+    return rows;
+  }
+
+  function ledgerRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const accountCode = String(param(params, ['accountCode', 'account_code', 'cuenta'], ''));
+    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const rows = [['Asiento ID', 'Fecha', 'Número', 'Glosa', 'Cuenta', 'Componente', 'Debe', 'Haber']];
+    if (!owner) return rows;
+    snap.journalEntries.forEach((entry) => {
+      const journal = snap.journals.find((item) => item.id === entry.journalId);
+      if (!journal || journal.ownerId !== owner.id) return;
+      if (accountCode && entry.accountCode !== accountCode) return;
+      const date = closingDate(journal, snap);
+      if (Number(date.slice(0, 4)) !== year || Number(date.slice(5, 7)) !== month) return;
+      rows.push([
+        journal.id,
+        date,
+        journal.entryNumber,
+        journal.description || 'Sin descripción',
+        entry.accountCode,
+        entry.componentName,
+        entry.debit,
+        entry.credit,
+      ]);
+    });
+    return rows;
+  }
+
+  function taxBalanceRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const dateFrom = `${year}-01-01`;
+    const dateTo = utils.monthEnd(year, month) || `${year}-12-31`;
+    const totals = {};
+    if (owner) {
+      snap.journalEntries.forEach((entry) => {
+        const journal = snap.journals.find((item) => item.id === entry.journalId);
+        if (!journal || journal.ownerId !== owner.id || journal.year !== year) return;
+        const date = closingDate(journal, snap);
+        if (date < dateFrom || date > dateTo) return;
+        const row = totals[entry.accountCode] || {
+          code: entry.accountCode,
+          name: accountName(snap, owner.id, entry.accountCode),
+          sumDebit: 0,
+          sumCredit: 0,
+        };
+        row.sumDebit += entry.debit;
+        row.sumCredit += entry.credit;
+        totals[entry.accountCode] = row;
+      });
+    }
+    const figures = {
+      sumSd: 0, sumSc: 0, sumBd: 0, sumBc: 0,
+      activo: 0, pasivo: 0, perdida: 0, ganancia: 0,
+    };
+    const dataRows = Object.keys(totals).sort().map((code) => {
+      const row = totals[code];
+      const account = snap.accounts.find((item) => item.ownerId === owner.id && item.code === code);
+      const category = account ? account.category : (code.startsWith('2') ? 'pasivo' : (code.startsWith('3') ? 'patrimonio' : (code.startsWith('4') ? 'ganancia' : 'activo')));
+      const difference = row.sumDebit - row.sumCredit;
+      const balanceDebit = difference > 0 ? difference : 0;
+      const balanceCredit = difference < 0 ? Math.abs(difference) : 0;
+      const values = { activo: 0, pasivo: 0, perdida: 0, ganancia: 0 };
+      if (category === 'activo') values.activo = balanceDebit - balanceCredit;
+      else if (category === 'pasivo' || category === 'patrimonio') values.pasivo = balanceCredit - balanceDebit;
+      else if (category === 'ganancia') values.ganancia = balanceCredit - balanceDebit;
+      else values.perdida = balanceDebit - balanceCredit;
+      Object.keys(values).forEach((key) => {
+        if (values[key] < 0) {
+          const other = key === 'activo' ? 'pasivo' : (key === 'pasivo' ? 'activo' : (key === 'ganancia' ? 'perdida' : 'ganancia'));
+          figures[other] += Math.abs(values[key]);
+          values[key] = 0;
+        }
+        figures[key] += values[key];
+      });
+      figures.sumSd += row.sumDebit;
+      figures.sumSc += row.sumCredit;
+      figures.sumBd += balanceDebit;
+      figures.sumBc += balanceCredit;
+      return [
+        code,
+        row.name,
+        utils.round2(row.sumDebit),
+        utils.round2(row.sumCredit),
+        utils.round2(balanceDebit),
+        utils.round2(balanceCredit),
+        utils.round2(values.activo),
+        utils.round2(values.pasivo),
+        utils.round2(values.perdida),
+        utils.round2(values.ganancia),
+      ];
+    });
+    const rows = [
+      ['Empresa', owner ? owner.name : 'Sin Empresa'],
+      ['RUT', owner ? owner.rut : 'N/A'],
+      ['Periodo Comercial', `01/01/${year} al ${dateTo.slice(8, 10)}/${String(month).padStart(2, '0')}/${year}`],
+      ['Código', 'Cuenta Contable', 'Sumas Débito', 'Sumas Crédito', 'Saldos Deudor', 'Saldos Acreedor', 'Inventario Activo', 'Inventario Pasivo', 'Resultados Pérdida', 'Resultados Ganancia'],
+    ];
+    dataRows.forEach((row) => rows.push(row));
+    if (dataRows.length) {
+      rows.push(['Sumas', '', utils.round2(figures.sumSd), utils.round2(figures.sumSc), utils.round2(figures.sumBd), utils.round2(figures.sumBc), utils.round2(figures.activo), utils.round2(figures.pasivo), utils.round2(figures.perdida), utils.round2(figures.ganancia)]);
+      rows.push(['Sumas Iguales', '', utils.round2(figures.sumSd), utils.round2(figures.sumSc), utils.round2(figures.sumBd), utils.round2(figures.sumBc), utils.round2(figures.activo + figures.perdida), utils.round2(figures.pasivo + figures.ganancia), utils.round2(figures.perdida + figures.ganancia), utils.round2(figures.activo + figures.pasivo)]);
+    }
+    rows.push(['Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.']);
+    return rows;
+  }
+
+  function exportCsv(payload) {
+    const source = payload || {};
+    const snap = snapshot();
+    let rows;
+    switch (source.kind) {
+      case 'system-journals':
+        rows = systemJournalRows(snap, source.params);
+        break;
+      case 'journals':
+        rows = journalRows(snap, source.params);
+        break;
+      case 'documents':
+        rows = documentRows(snap, source.params);
+        break;
+      case 'ledger':
+        rows = ledgerRows(snap, source.params);
+        break;
+      case 'tax-balance':
+        rows = taxBalanceRows(snap, source.params);
+        break;
+      default:
+        throw new Error(`Tipo de exportación no soportado: ${source.kind}.`);
+    }
+    return toCsv(rows);
+  }
+
+  function exportJson() {
+    return JSON.stringify(snapshot(), null, 2);
+  }
+
+  function importJson(payload) {
+    let parsed;
+    try {
+      parsed = JSON.parse(payload && payload.text);
+    } catch (error) {
+      throw new Error('El JSON ingresado no es válido.');
+    }
+    systemRepo.replace(db, parsed);
+    return snapshot();
+  }
+
+  function reset() {
+    systemRepo.reset(db);
+    return snapshot();
+  }
+
+  function exportDatabaseBytes() {
+    const tempPath = path.join(os.tmpdir(), `plasticina-export-${crypto.randomUUID()}.sqlite`);
+    try {
+      db.prepare('VACUUM INTO ?').run(tempPath);
+      return fs.readFileSync(tempPath);
+    } finally {
+      try {
+        fs.unlinkSync(tempPath);
+      } catch (error) {
+        void error;
+      }
+    }
+  }
+
+  function importDatabaseBytes(bytes) {
+    const buffer = Buffer.isBuffer(bytes)
+      ? bytes
+      : (bytes instanceof Uint8Array ? Buffer.from(bytes) : null);
+    utils.assert(buffer && buffer.length > 0, 'Los datos de la base de datos no son válidos.');
+    const tempPath = path.join(os.tmpdir(), `plasticina-${crypto.randomUUID()}.sqlite`);
+    fs.writeFileSync(tempPath, buffer);
+    try {
+      db.prepare('ATTACH DATABASE ? AS imported').run(tempPath);
+      const found = db.prepare("SELECT COUNT(*) AS count FROM imported.sqlite_master WHERE type = 'table' AND name = 'journals'").get();
+      utils.assert(found.count === 1, 'La base de datos importada no tiene el esquema de Plasticina.');
+      const deleteOrder = [
+        'journal_entries', 'journals', 'vc_documents', 'account_template_items', 'account_templates',
+        'accounts', 'document_types', 'entities', 'owners', 'settings',
+      ];
+      const insertOrder = [
+        'owners', 'entities', 'document_types', 'accounts', 'account_templates',
+        'account_template_items', 'vc_documents', 'journals', 'journal_entries', 'settings',
+      ];
+      run(() => {
+        deleteOrder.forEach((table) => db.exec(`DELETE FROM main.${table}`));
+        insertOrder.forEach((table) => db.exec(`INSERT INTO main.${table} SELECT * FROM imported.${table}`));
+        db.exec('DELETE FROM main.sqlite_sequence');
+      });
+    } catch (error) {
+      throw new Error(`No se pudo importar la base de datos: ${error.message}`);
+    } finally {
+      try {
+        db.exec('DETACH DATABASE imported');
+      } catch (error) {
+        void error;
+      }
+      try {
+        fs.unlinkSync(tempPath);
+      } catch (error) {
+        void error;
+      }
+    }
+    return snapshot();
+  }
+
+  return {
+    getSnapshot,
+    setWorkingYear,
+    createOwner,
+    updateOwner,
+    activateOwner,
+    deleteOwner,
+    createAccount,
+    updateAccount,
+    deleteAccount,
+    createDocument,
+    deleteDocument,
+    postDocument,
+    batchPostDocuments,
+    createManualJournal,
+    updateJournal,
+    updateManualJournal,
+    deleteJournal,
+    recordPayment,
+    createTemplate,
+    updateTemplate,
+    deleteTemplate,
+    previewImport,
+    confirmImport,
+    importGenericCsv,
+    exportCsv,
+    exportJson,
+    importJson,
+    reset,
+    exportDatabaseBytes,
+    importDatabaseBytes,
+  };
+}
+
+module.exports = { createService };

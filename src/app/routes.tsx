@@ -1,0 +1,89 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AppShell } from './AppShell';
+import { NotFoundPage } from '../features/home/NotFoundPage';
+import { WelcomePage } from '../features/home/WelcomePage';
+import { IngressManualPage } from '../features/ingress/IngressManualPage';
+import { IngressImportPage } from '../features/ingress/IngressImportPage';
+import { DocumentUploadPage } from '../features/ingress/DocumentUploadPage';
+import { ImportPurchasesPage } from '../features/ingress/ImportPurchasesPage';
+import { ImportPurchasesPreviewPage } from '../features/ingress/ImportPurchasesPreviewPage';
+import { ImportPurchasesImportedPage } from '../features/ingress/ImportPurchasesImportedPage';
+import { ImportSalesPage } from '../features/ingress/ImportSalesPage';
+import { ImportSalesPreviewPage } from '../features/ingress/ImportSalesPreviewPage';
+import { ImportSalesImportedPage } from '../features/ingress/ImportSalesImportedPage';
+import { AnalyticsHubPage } from '../features/reports/AnalyticsHubPage';
+import { BalanceContextPage } from '../features/reports/BalanceContextPage';
+import { LedgerContextPage } from '../features/reports/LedgerContextPage';
+import { SystemConfigPage } from '../features/system/SystemConfigPage';
+import { ExportPage } from '../features/system/ExportPage';
+import { OwnersIndexPage } from '../features/owners/OwnersIndexPage';
+import { OwnersShowPage } from '../features/owners/OwnersShowPage';
+import { OwnersAccountsPage } from '../features/owners/OwnersAccountsPage';
+import { DocumentCreatePage } from '../features/documents/DocumentCreatePage';
+import { DocumentPendingPage } from '../features/documents/DocumentPendingPage';
+import { DocumentBatchProcessedPage } from '../features/documents/DocumentBatchProcessedPage';
+import { TaxBalancePage } from '../features/documents/TaxBalancePage';
+import { DocumentQueryPage } from '../features/documents/DocumentQueryPage';
+import { DocumentDetailPage } from '../features/documents/DocumentDetailPage';
+import { AccountingAnalyticsPage } from '../features/accounting/AccountingAnalyticsPage';
+import { AuditIndexPage } from '../features/accounting/AuditIndexPage';
+import { SystemJournalsPage } from '../features/accounting/SystemJournalsPage';
+import { JournalDetailPage } from '../features/accounting/JournalDetailPage';
+import { JournalEditPage } from '../features/accounting/JournalEditPage';
+import { ManualJournalCreatePage } from '../features/accounting/ManualJournalCreatePage';
+import { ManualJournalCreatedPage } from '../features/accounting/ManualJournalCreatedPage';
+import { ManualJournalEditPage } from '../features/accounting/ManualJournalEditPage';
+import { PaymentsIndexPage } from '../features/accounting/PaymentsIndexPage';
+import { LedgerPage } from '../features/accounting/LedgerPage';
+import { TemplatesIndexPage } from '../features/masters/TemplatesIndexPage';
+import { TemplatesEditPage } from '../features/masters/TemplatesEditPage';
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/" element={<WelcomePage />} />
+        <Route path="/ingress/manual" element={<IngressManualPage />} />
+        <Route path="/ingress/import" element={<IngressImportPage />} />
+        <Route path="/ingress/import/generic" element={<DocumentUploadPage />} />
+        <Route path="/ingress/import/compras" element={<ImportPurchasesPage />} />
+        <Route path="/ingress/import/compras/preview" element={<ImportPurchasesPreviewPage />} />
+        <Route path="/ingress/import/compras/importado" element={<ImportPurchasesImportedPage />} />
+        <Route path="/ingress/import/ventas" element={<ImportSalesPage />} />
+        <Route path="/ingress/import/ventas/preview" element={<ImportSalesPreviewPage />} />
+        <Route path="/ingress/import/ventas/importado" element={<ImportSalesImportedPage />} />
+        <Route path="/reports/analytics" element={<AnalyticsHubPage />} />
+        <Route path="/reports/balance-context" element={<BalanceContextPage />} />
+        <Route path="/reports/ledger-context" element={<LedgerContextPage />} />
+        <Route path="/system/config" element={<SystemConfigPage />} />
+        <Route path="/system/database/export" element={<ExportPage />} />
+        <Route path="/accounting/system-journals/export-csv" element={<ExportPage />} />
+        <Route path="/vc-documents/balance-tributario/export-csv" element={<ExportPage />} />
+        <Route path="/owners" element={<OwnersIndexPage />} />
+        <Route path="/owners/:owner" element={<OwnersShowPage />} />
+        <Route path="/owners/:owner/accounts" element={<OwnersAccountsPage />} />
+        <Route path="/vc-documents/create" element={<DocumentCreatePage />} />
+        <Route path="/vc-documents/pendientes" element={<DocumentPendingPage />} />
+        <Route path="/vc-documents/contabilizados" element={<DocumentBatchProcessedPage />} />
+        <Route path="/vc-documents/balance-tributario" element={<TaxBalancePage />} />
+        <Route path="/accounting/documents/query" element={<DocumentQueryPage />} />
+        <Route path="/accounting/documents/:id" element={<DocumentDetailPage />} />
+        <Route path="/accounting/analytics" element={<AccountingAnalyticsPage />} />
+        <Route path="/accounting/reports" element={<Navigate replace to="/reports/analytics" />} />
+        <Route path="/accounting/reports/audit" element={<AuditIndexPage />} />
+        <Route path="/accounting/audit" element={<AuditIndexPage />} />
+        <Route path="/accounting/system-journals" element={<SystemJournalsPage />} />
+        <Route path="/accounting/journals/:id/detail" element={<JournalDetailPage />} />
+        <Route path="/accounting/journals/:id/edit" element={<JournalEditPage />} />
+        <Route path="/accounting/manual-journals/create" element={<ManualJournalCreatePage />} />
+        <Route path="/accounting/manual-journals/created" element={<ManualJournalCreatedPage />} />
+        <Route path="/accounting/manual-journals/:id/edit" element={<ManualJournalEditPage />} />
+        <Route path="/accounting/payments" element={<PaymentsIndexPage />} />
+        <Route path="/accounting/ledger" element={<LedgerPage />} />
+        <Route path="/masters/account-templates" element={<TemplatesIndexPage />} />
+        <Route path="/masters/account-templates/:accountTemplate/edit" element={<TemplatesEditPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
+  );
+}

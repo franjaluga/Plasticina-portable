@@ -1,0 +1,97 @@
+import { createRequire } from 'node:module';
+import { render, screen, waitFor } from '@testing-library/react';
+import { Children, isValidElement } from 'react';
+import type { ReactNode } from 'react';
+import { MemoryRouter, Navigate, Route } from 'react-router-dom';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { AppRoutes } from '../src/app/routes';
+import { AppProvider } from '../src/state/AppContext';
+
+type Servicio = {
+  [nombre: string]: (payload?: any) => any;
+};
+
+interface Vista {
+  ruta: string;
+  destino?: string;
+}
+
+const requireDesdeAqui = createRequire(import.meta.url);
+const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as {
+  createDatabase: (ruta?: string) => unknown;
+};
+const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
+  createService: (db: unknown) => Servicio;
+};
+
+function recogerVistas(nodos: ReactNode, vistas: Vista[]): void {
+  Children.forEach(nodos, (nodo) => {
+    if (!isValidElement(nodo)) return;
+    if (nodo.type === Route) {
+      const props = nodo.props as { path?: string; element?: ReactNode };
+      if (typeof props.path === 'string' && props.path !== '*') {
+        if (isValidElement(props.element) && props.element.type === Navigate) {
+          const destino = (props.element.props as { to: string }).to;
+          vistas.push({ ruta: props.path, destino });
+        } else {
+          vistas.push({ ruta: props.path });
+        }
+      }
+    }
+    recogerVistas((nodo.props as { children?: ReactNode }).children, vistas);
+  });
+}
+
+const vistas: Vista[] = [];
+recogerVistas(AppRoutes(), vistas);
+const rutas = vistas
+  .filter((vista) => vista.destino === undefined)
+  .map((vista) => vista.ruta.replace(/:([A-Za-z0-9_]+)/g, '1'));
+const redireccion = vistas.find((vista) => vista.destino !== undefined)!;
+
+describe('recorrido de vistas de la aplicación', () => {
+  let servicio: Servicio;
+
+  beforeEach(() => {
+    servicio = createService(createDatabase(':memory:'));
+    window.plasticina = {
+      call: async (method, payload) => {
+        if (method === 'getSnapshot') return servicio.getSnapshot();
+        if (method === 'saveDatabase' || method === 'loadDatabase') return servicio.getSnapshot();
+        if (method === 'exportJson') return servicio.exportJson();
+        if (method === 'exportCsv') return servicio.exportCsv(payload ?? {});
+        return servicio[method](payload ?? {});
+      },
+    };
+    sessionStorage.clear();
+  });
+
+  function renderizar(ruta: string) {
+    return render(
+      <MemoryRouter initialEntries={[ruta]}>
+        <AppProvider>
+          <AppRoutes />
+        </AppProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it.each(rutas)('renderiza la vista %s sin lanzar errores', async (ruta) => {
+    let contenedor!: HTMLElement;
+    expect(() => {
+      contenedor = renderizar(ruta).container;
+    }).not.toThrow();
+
+    expect(contenedor.textContent?.trim()).not.toBe('');
+    await waitFor(() => expect(contenedor.textContent).not.toContain('Cargando…'));
+    expect(contenedor.textContent?.trim()).not.toBe('');
+  });
+
+  it('redirige la ruta anterior de reportes al centro de análisis', async () => {
+    expect(redireccion.destino).toBe('/reports/analytics');
+    const { container } = renderizar(redireccion.ruta);
+
+    expect(await screen.findByRole('heading', { name: 'Centro de análisis' })).toBeTruthy();
+    expect(container.textContent).toContain('Balance tributario');
+  });
+});

@@ -1,0 +1,251 @@
+export type Category = 'activo' | 'pasivo' | 'patrimonio' | 'perdida' | 'ganancia';
+
+export interface Owner {
+  id: number;
+  rut: string;
+  name: string;
+  isActive: boolean;
+  accountPlanType: string;
+  startMonth: number;
+  startYear: number;
+}
+
+export interface Account {
+  id: number;
+  ownerId: number;
+  code: string;
+  name: string;
+  category: Category;
+}
+
+export interface Entity {
+  id: number;
+  rut: string;
+  name: string;
+}
+
+export interface DocumentType {
+  id: number;
+  doctype: number;
+  name: string;
+}
+
+export interface VcDocument {
+  id: number;
+  ownerId: number;
+  monthRegister: number;
+  yearRegister: number;
+  typeVc: 'V' | 'C';
+  entityId: number;
+  documentTypeId: number;
+  folio: number;
+  date: string;
+  rutRef: string | null;
+  folioRef: number | null;
+  tdRef: number | null;
+  dateCentralize: string | null;
+  net: number;
+  exempt: number;
+  vatRec: number;
+  vatNoRec: number;
+  plusOthTax: number;
+  minusOthTax: number;
+  total: number;
+}
+
+export interface Journal {
+  id: number;
+  ownerId: number;
+  vcDocumentId: number | null;
+  refDocPayed: number | null;
+  year: number;
+  entryNumber: number;
+  date: string;
+  description: string | null;
+  totalDebit: number;
+  totalCredit: number;
+  isBalanced: boolean;
+}
+
+export interface JournalEntry {
+  id: number;
+  journalId: number;
+  accountCode: string;
+  componentName: string;
+  debit: number;
+  credit: number;
+}
+
+export interface Template {
+  id: number;
+  slug: string;
+  name: string;
+  description: string | null;
+}
+
+export interface TemplateItem {
+  id: number;
+  templateId: number;
+  code: string;
+  name: string;
+  category: Category;
+}
+
+export interface Settings {
+  workingYear: number;
+  activeOwnerId: number | null;
+}
+
+export interface Snapshot {
+  owners: Owner[];
+  accounts: Account[];
+  entities: Entity[];
+  documentTypes: DocumentType[];
+  documents: VcDocument[];
+  journals: Journal[];
+  journalEntries: JournalEntry[];
+  templates: Template[];
+  templateItems: TemplateItem[];
+  settings: Settings;
+}
+
+export interface JournalLineInput {
+  key?: string;
+  accountCode: string;
+  componentName?: string;
+  debit: number;
+  credit: number;
+}
+
+export interface DocumentInput {
+  monthRegister: number;
+  yearRegister: number;
+  typeVc: 'V' | 'C';
+  rut: string;
+  entityName: string;
+  documentTypeId: number;
+  documentTypeName?: string;
+  folio: number;
+  date: string;
+  rutRef?: string | null;
+  folioRef?: number | null;
+  tdRef?: number | null;
+  dateCentralize?: string | null;
+  net: number;
+  exempt: number;
+  vatRec: number;
+  vatNoRec: number;
+  plusOthTax: number;
+  minusOthTax: number;
+  total: number;
+}
+
+export interface ImportPreview {
+  headers: string[];
+  rows: Array<Record<string, string | number | null>>;
+  issues: Record<string, string[]>;
+  valid: boolean;
+}
+
+export interface BatchResult {
+  processed: number[];
+  errors: Array<{ id: number; error: string }>;
+}
+
+export type CsvKind =
+  | 'system-journals'
+  | 'tax-balance'
+  | 'ledger'
+  | 'documents'
+  | 'journals';
+
+export interface PlasticinaApi {
+  getSnapshot(): Promise<Snapshot>;
+  setWorkingYear(payload: { year: number }): Promise<Snapshot>;
+  createOwner(payload: {
+    rut: string;
+    name: string;
+    accountPlanType?: string;
+    startMonth: number;
+    startYear: number;
+  }): Promise<Snapshot>;
+  updateOwner(payload: { id: number; rut: string; name: string }): Promise<Snapshot>;
+  activateOwner(payload: { id: number }): Promise<Snapshot>;
+  deleteOwner(payload: { id: number }): Promise<Snapshot>;
+  createAccount(payload: {
+    ownerId: number;
+    code: string;
+    name: string;
+    category: Category;
+  }): Promise<Snapshot>;
+  updateAccount(payload: {
+    id: number;
+    code: string;
+    name: string;
+    category: Category;
+  }): Promise<Snapshot>;
+  deleteAccount(payload: { id: number }): Promise<Snapshot>;
+  createDocument(payload: DocumentInput): Promise<Snapshot>;
+  deleteDocument(payload: { id: number }): Promise<Snapshot>;
+  postDocument(payload: { id: number; netAccount: string }): Promise<Snapshot>;
+  batchPostDocuments(payload: {
+    ids: number[];
+    netAccounts: Record<number, string>;
+    description: string;
+  }): Promise<{ snapshot: Snapshot; result: BatchResult }>;
+  createManualJournal(payload: {
+    date: string;
+    description: string;
+    entries: JournalLineInput[];
+  }): Promise<Snapshot>;
+  updateJournal(payload: {
+    id: number;
+    date: string;
+    description: string;
+    entries: JournalLineInput[];
+  }): Promise<Snapshot>;
+  updateManualJournal(payload: {
+    id: number;
+    date: string;
+    description: string;
+    entries: JournalLineInput[];
+  }): Promise<Snapshot>;
+  deleteJournal(payload: { id: number; withDocument?: boolean }): Promise<Snapshot>;
+  recordPayment(payload: {
+    documentId: number;
+    bankAccountCode: string;
+    amount: number;
+    date: string;
+  }): Promise<Snapshot>;
+  createTemplate(payload: {
+    slug: string;
+    name: string;
+    description?: string;
+  }): Promise<Snapshot>;
+  updateTemplate(payload: {
+    id: number;
+    name: string;
+    description?: string;
+    items: Array<{ id?: number; code: string; name: string; category: Category }>;
+  }): Promise<Snapshot>;
+  deleteTemplate(payload: { id: number }): Promise<Snapshot>;
+  previewImport(payload: {
+    kind: 'purchases' | 'sales-invoice' | 'sales-boleta';
+    text: string;
+    month: number;
+    year: number;
+  }): Promise<ImportPreview>;
+  confirmImport(payload: {
+    kind: 'purchases' | 'sales-invoice' | 'sales-boleta';
+    rows: Array<Record<string, string | number | null>>;
+    month: number;
+    year: number;
+  }): Promise<Snapshot>;
+  importGenericCsv(payload: { text: string }): Promise<Snapshot>;
+  exportCsv(payload: { kind: CsvKind; params?: Record<string, unknown> }): Promise<string>;
+  exportJson(): Promise<string>;
+  importJson(payload: { text: string }): Promise<Snapshot>;
+  reset(): Promise<Snapshot>;
+  saveDatabase(): Promise<string>;
+  loadDatabase(): Promise<Snapshot>;
+}

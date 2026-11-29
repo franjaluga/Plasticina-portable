@@ -1,0 +1,272 @@
+import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Snapshot } from '../src/types/api';
+
+type Servicio = {
+  [nombre: string]: (payload?: any) => any;
+};
+
+const requireDesdeAqui = createRequire(import.meta.url);
+const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as {
+  createDatabase: (ruta?: string) => unknown;
+};
+const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
+  createService: (db: unknown) => Servicio;
+};
+
+describe('servicio de base de datos', () => {
+  let servicio: Servicio;
+  let inicial: Snapshot;
+
+  beforeEach(() => {
+    servicio = createService(createDatabase(':memory:'));
+    inicial = servicio.getSnapshot() as Snapshot;
+  });
+
+  function documento(cambios: Record<string, unknown> = {}): Record<string, unknown> {
+    const anio = inicial.settings.workingYear;
+    return {
+      monthRegister: 12,
+      yearRegister: anio,
+      typeVc: 'V',
+      rut: '11111111-1',
+      entityName: 'Cliente Prueba',
+      documentTypeId: 33,
+      folio: 1,
+      date: `${anio}-12-01`,
+      net: 100000,
+      exempt: 0,
+      vatRec: 19000,
+      vatNoRec: 0,
+      plusOthTax: 0,
+      minusOthTax: 0,
+      total: 119000,
+      ...cambios,
+    };
+  }
+
+  it('siembra 161 cuentas y una empresa activa', () => {
+    expect(inicial.accounts).toHaveLength(161);
+    expect(inicial.templateItems).toHaveLength(161);
+    expect(inicial.owners).toHaveLength(1);
+    expect(inicial.owners[0]).toMatchObject({ rut: '55555555-5', name: 'Test', isActive: true });
+    expect(inicial.settings.activeOwnerId).toBe(inicial.owners[0].id);
+    expect(inicial.documents).toHaveLength(0);
+    expect(inicial.journals).toHaveLength(0);
+  });
+
+  it('crea una empresa con su plan de cuentas y valida los datos', () => {
+    const anio = inicial.settings.workingYear;
+    const conEmpresa = servicio.createOwner({
+      rut: '12345678-9',
+      name: 'Nueva Empresa',
+      startMonth: 1,
+      startYear: anio,
+    }) as Snapshot;
+    const nueva = conEmpresa.owners.find((owner) => owner.rut === '12345678-9')!;
+    expect(nueva).toMatchObject({ name: 'Nueva Empresa', isActive: false, startMonth: 1 });
+    expect(conEmpresa.accounts.filter((account) => account.ownerId === nueva.id)).toHaveLength(161);
+
+    expect(() => servicio.createOwner({
+      rut: '12345678-9', name: 'Otra', startMonth: 1, startYear: anio,
+    })).toThrow(/Ya existe una empresa con ese RUT/);
+    expect(() => servicio.createOwner({
+      rut: '99999999-9', name: '', startMonth: 1, startYear: anio,
+    })).toThrow(/campo Nombre es obligatorio/);
+    expect(() => servicio.createOwner({
+      rut: '99999999-9', name: 'Inválida', startMonth: 13, startYear: anio,
+    })).toThrow(/campo Mes de inicio/);
+
+    const activa = servicio.activateOwner({ id: nueva.id }) as Snapshot;
+    expect(activa.settings.activeOwnerId).toBe(nueva.id);
+    expect(activa.owners.filter((owner) => owner.isActive)).toHaveLength(1);
+  });
+
+  it('crea cuentas y rechaza datos inválidos o duplicados', () => {
+    const ownerId = inicial.owners[0].id;
+    const conCuenta = servicio.createAccount({
+      ownerId, code: '9999999', name: 'Cuenta de prueba', category: 'activo',
+    }) as Snapshot;
+    expect(conCuenta.accounts.some((account) => account.code === '9999999')).toBe(true);
+
+    expect(() => servicio.createAccount({
+      ownerId, code: '9999999', name: 'Duplicada', category: 'activo',
+    })).toThrow(/Ya existe esa cuenta/);
+    expect(() => servicio.createAccount({
+      ownerId, code: '8888888', name: 'Categoría inválida', category: 'otra',
+    })).toThrow(/categoría de la cuenta no es válida/);
+    expect(() => servicio.createAccount({
+      ownerId: 999, code: '7777777', name: 'Sin empresa', category: 'activo',
+    })).toThrow(/Seleccione una empresa válida/);
+  });
+
+  it('rechaza documentos descuadrados y duplicados', () => {
+    expect(() => servicio.createDocument(documento({ net: 1000, total: 2000 })))
+      .toThrow(/El total no cuadra con los componentes/);
+
+    const conDocumento = servicio.createDocument(documento()) as Snapshot;
+    expect(conDocumento.documents).toHaveLength(1);
+    expect(conDocumento.documents[0]).toMatchObject({ folio: 1, total: 119000, typeVc: 'V' });
+
+    expect(() => servicio.createDocument(documento()))
+      .toThrow(/ya se encuentra registrado/);
+  });
+
+  it('contabiliza un documento con cierre de mes y asiento cuadrado', () => {
+    servicio.createDocument(documento());
+    const id = (servicio.getSnapshot() as Snapshot).documents[0].id;
+    const anio = inicial.settings.workingYear;
+    const conAsiento = servicio.postDocument({
+      id, netAccount: '4010110', description: 'Venta de prueba',
+    }) as Snapshot;
+    const asiento = conAsiento.journals.find((journal) => journal.vcDocumentId === id)!;
+    const partidas = conAsiento.journalEntries.filter((entry) => entry.journalId === asiento.id);
+
+    expect(asiento).toMatchObject({
+      date: `${anio}-12-31`,
+      year: anio,
+      description: 'Venta de prueba',
+      isBalanced: true,
+      totalDebit: 119000,
+      totalCredit: 119000,
+    });
+    expect(partidas.map((entry) => [entry.componentName, entry.accountCode, entry.debit, entry.credit]))
+      .toEqual(expect.arrayContaining([
+        ['net', '4010110', 0, 100000],
+        ['vatRec', '1010802', 0, 19000],
+        ['total', '1010401', 119000, 0],
+      ]));
+    expect(() => servicio.postDocument({ id, netAccount: '4010110' }))
+      .toThrow(/ya ha sido contabilizado previamente/);
+  });
+
+  it('informa errores por fila al contabilizar documentos en lote', () => {
+    servicio.createDocument(documento({ folio: 1 }));
+    const conDocumentos = servicio.createDocument(documento({
+      folio: 2, rut: '22222222-2', entityName: 'Otro cliente',
+    })) as Snapshot;
+    const [primero, segundo] = conDocumentos.documents;
+    servicio.postDocument({ id: segundo.id, netAccount: '4010110' });
+
+    const { snapshot, result } = servicio.batchPostDocuments({
+      ids: [primero.id, segundo.id, 999],
+      netAccounts: { [primero.id]: '4010110', [segundo.id]: '4010110' },
+      description: 'Contabilización en lote',
+    });
+
+    expect(result.processed).toEqual([primero.id]);
+    expect(result.errors).toHaveLength(2);
+    expect(result.errors[0]).toMatchObject({ id: segundo.id });
+    expect(result.errors[0].error).toMatch(/ya ha sido contabilizado previamente/);
+    expect(result.errors[1]).toMatchObject({ id: 999 });
+    expect(result.errors[1].error).toMatch(/cuenta contable para el Neto/);
+    expect((snapshot as Snapshot).journals).toHaveLength(2);
+  });
+
+  it('aplica las reglas de cuadre a los asientos manuales', () => {
+    const anio = inicial.settings.workingYear;
+    const fecha = `${anio}-11-15`;
+    const entradaDebe = { accountCode: '1010101', debit: 500, credit: 0 };
+    const entradaHaber = { accountCode: '4010110', debit: 0, credit: 500 };
+    const entradas = [entradaDebe, entradaHaber];
+
+    expect(() => servicio.createManualJournal({ date: fecha, entries: [entradaDebe] }))
+      .toThrow(/no está cuadrado/);
+    expect(() => servicio.createManualJournal({
+      date: fecha,
+      entries: [
+        { accountCode: '1010101', debit: -5, credit: 0 },
+        { accountCode: '4010110', debit: 0, credit: -5 },
+      ],
+    })).toThrow(/No se permiten montos negativos/);
+    expect(() => servicio.createManualJournal({
+      date: fecha,
+      entries: [{ accountCode: '1010101', debit: 5, credit: 5 }],
+    })).toThrow(/solo Debe o solo Haber/);
+    expect(() => servicio.createManualJournal({
+      date: fecha,
+      entries: [{ debit: 5, credit: 0 }, { accountCode: '4010110', debit: 0, credit: 5 }],
+    })).toThrow(/Cada línea con monto debe tener una cuenta contable/);
+
+    const conAsiento = servicio.createManualJournal({
+      date: fecha, description: 'Asiento manual', entries: entradas,
+    }) as Snapshot;
+    const manual = conAsiento.journals.find((journal) => !journal.vcDocumentId && !journal.refDocPayed)!;
+    expect(manual).toMatchObject({
+      date: fecha, description: 'Asiento manual', isBalanced: true, totalDebit: 500, totalCredit: 500,
+    });
+    expect(conAsiento.journalEntries.filter((entry) => entry.journalId === manual.id)).toHaveLength(2);
+  });
+
+  it('reduce el saldo pendiente al registrar pagos', () => {
+    servicio.createDocument(documento());
+    const id = (servicio.getSnapshot() as Snapshot).documents[0].id;
+    const anio = inicial.settings.workingYear;
+    servicio.postDocument({ id, netAccount: '4010110' });
+
+    const conPago = servicio.recordPayment({
+      documentId: id, bankAccountCode: '1010101', amount: 19000, date: `${anio}-12-05`,
+    }) as Snapshot;
+    const pago = conPago.journals.find((journal) => journal.refDocPayed === id)!;
+    expect(pago).toMatchObject({ isBalanced: true, totalDebit: 19000, totalCredit: 19000 });
+    expect(conPago.journalEntries.filter((entry) => entry.journalId === pago.id))
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ accountCode: '1010101', componentName: 'bank', debit: 19000, credit: 0 }),
+        expect.objectContaining({ accountCode: '1010401', componentName: 'total', debit: 0, credit: 19000 }),
+      ]));
+
+    const conSegundoPago = servicio.recordPayment({
+      documentId: id, bankAccountCode: '1010101', amount: 100000, date: `${anio}-12-06`,
+    }) as Snapshot;
+    expect(conSegundoPago.journals.filter((journal) => journal.refDocPayed === id)).toHaveLength(2);
+
+    expect(() => servicio.recordPayment({
+      documentId: id, bankAccountCode: '1010101', amount: 1, date: `${anio}-12-07`,
+    })).toThrow(/excede el saldo pendiente/);
+  });
+
+  it('exporta documentos a CSV en formato texto', () => {
+    servicio.createDocument(documento());
+    const texto = servicio.exportCsv({
+      kind: 'documents', params: { month: 12, year: inicial.settings.workingYear },
+    }) as string;
+
+    expect(typeof texto).toBe('string');
+    expect(texto.startsWith('\uFEFF')).toBe(true);
+    expect(texto).toContain('Tipo Documento');
+    expect(texto).toContain('11111111-1');
+    expect(texto).toContain('119000');
+    expect(() => servicio.exportCsv({ kind: 'desconocido' })).toThrow(/Tipo de exportación no soportado/);
+  });
+
+  it('exporta e importa el estado JSON', () => {
+    servicio.createDocument(documento());
+    const texto = servicio.exportJson() as string;
+    expect(JSON.parse(texto).documents).toHaveLength(1);
+
+    servicio.reset();
+    expect((servicio.getSnapshot() as Snapshot).documents).toHaveLength(0);
+
+    const importado = servicio.importJson({ text: texto }) as Snapshot;
+    expect(importado.documents).toHaveLength(1);
+    expect(importado.documents[0]).toMatchObject({ folio: 1, total: 119000 });
+    expect(() => servicio.importJson({ text: '{' })).toThrow(/JSON ingresado no es válido/);
+  });
+
+  it('restaura la siembra inicial al reiniciar', () => {
+    servicio.createOwner({
+      rut: '12345678-9', name: 'Nueva Empresa',
+      startMonth: 1, startYear: inicial.settings.workingYear,
+    });
+    servicio.createDocument(documento());
+
+    const reiniciado = servicio.reset() as Snapshot;
+    expect(reiniciado.owners).toHaveLength(1);
+    expect(reiniciado.owners[0]).toMatchObject({ rut: '55555555-5', isActive: true });
+    expect(reiniciado.accounts).toHaveLength(161);
+    expect(reiniciado.documents).toHaveLength(0);
+    expect(reiniciado.journals).toHaveLength(0);
+    expect(reiniciado.journalEntries).toHaveLength(0);
+    expect(reiniciado.settings.activeOwnerId).toBe(reiniciado.owners[0].id);
+  });
+});
