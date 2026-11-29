@@ -138,18 +138,18 @@ export function TaxBalancePage() {
             emptyMessage="No hay movimientos contables para el periodo seleccionado."
           />
           {rows.length > 0 && (
-            <table className="mt-3 w-full text-xs font-semibold text-slate-800">
-              <tbody>
+            <table className="mt-3 w-full font-mono text-xs font-semibold text-slate-800">
+              <tfoot className="border-t border-slate-200 bg-slate-50">
                 <tr>
-                  <td className="px-3 py-2">Totales</td>
-                  <td className="px-3 py-2 text-right">{number(totals.debit, 2)}</td>
-                  <td className="px-3 py-2 text-right">{number(totals.credit, 2)}</td>
-                  <td className="px-3 py-2 text-right">{number(totals.asset, 2)}</td>
-                  <td className="px-3 py-2 text-right">{number(totals.liability, 2)}</td>
-                  <td className="px-3 py-2 text-right">{number(totals.profit, 2)}</td>
-                  <td className="px-3 py-2 text-right">{number(totals.loss, 2)}</td>
+                  <td className="px-4 py-3 font-bold text-indigo-600">Totales</td>
+                  <td className="px-4 py-3 text-right">{number(totals.debit, 2)}</td>
+                  <td className="px-4 py-3 text-right">{number(totals.credit, 2)}</td>
+                  <td className="px-4 py-3 text-right">{number(totals.asset, 2)}</td>
+                  <td className="px-4 py-3 text-right">{number(totals.liability, 2)}</td>
+                  <td className="px-4 py-3 text-right">{number(totals.profit, 2)}</td>
+                  <td className="px-4 py-3 text-right">{number(totals.loss, 2)}</td>
                 </tr>
-              </tbody>
+              </tfoot>
             </table>
           )}
         </CardBody>

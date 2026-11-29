@@ -28,9 +28,9 @@ export function StatCard({
   className = '',
 }: StatCardProps) {
   return (
-    <div className={`bg-white border border-gray-200 rounded-lg shadow-sm p-4 ${className}`.trim()}>
+    <div className={`bg-white border border-slate-200 rounded-xl shadow-sm p-5 ${className}`.trim()}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</span>
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">{label}</span>
         {icon !== undefined && <span className="text-slate-400">{icon}</span>}
       </div>
       <div className={`mt-2 text-2xl font-bold tracking-tight ${toneClass[tone]}`}>{value}</div>

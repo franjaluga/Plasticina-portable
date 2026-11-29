@@ -25,14 +25,14 @@ export function PageHeader({
         <a
           href={backHref}
           onClick={onBack}
-          className="inline-block mb-2 text-xs text-indigo-600 hover:text-indigo-800"
+          className="inline-block mb-3 text-xs font-semibold text-indigo-600 hover:underline"
         >
           ← {backLabel}
         </a>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-800">{title}</h1>
           {subtitle !== undefined && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
         </div>
         {actions !== undefined && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

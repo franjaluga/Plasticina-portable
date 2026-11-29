@@ -1,12 +1,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { rebuild } = require('@electron/rebuild');
 
 const root = path.resolve(__dirname, '..');
+const packageJson = require('../package.json');
 const builderCli = require.resolve('electron-builder/cli.js');
+const electronVersion = packageJson.devDependencies.electron;
+const nativeReleaseDir = path.join(root, 'node_modules', 'better-sqlite3', 'build', 'Release');
 const platforms = {
-  linux: { flag: '--linux', label: 'Linux', artifact: /\.AppImage$/ },
-  windows: { flag: '--win', label: 'Windows', artifact: /\.exe$/ },
+  linux: { flag: '--linux', label: 'Linux', artifact: /\.AppImage$/, rebuildPlatform: 'linux' },
+  windows: { flag: '--win', label: 'Windows', artifact: /\.exe$/, rebuildPlatform: 'win32' },
 };
 
 function npmCommand() {
@@ -81,6 +85,11 @@ function plan(options) {
 
   for (const key of selectedPlatforms(options.platform)) {
     steps.push({
+      name: `Recompilar better-sqlite3 para ${platforms[key].label}`,
+      kind: 'rebuild',
+      platform: key,
+    });
+    steps.push({
       name: `Empaquetar ${platforms[key].label}`,
       command: process.execPath,
       args: [builderCli, platforms[key].flag, `--${options.arch}`, '--publish', 'never'],
@@ -93,6 +102,9 @@ function plan(options) {
 
 function formatCommand(step) {
   if (step.kind === 'clean') return 'node: limpieza de dist/ y packages/';
+  if (step.kind === 'rebuild') {
+    return `node: rebuild better-sqlite3 (${platforms[step.platform].rebuildPlatform}, Electron ${electronVersion}, x64, force)`;
+  }
   return [step.command, ...step.args]
     .map((part) => (/\s/.test(part) ? `"${part}"` : part))
     .join(' ');
@@ -105,7 +117,20 @@ function clean() {
   }
 }
 
-function runStep(step, dryRun) {
+async function rebuildBetterSqlite3(platform) {
+  fs.rmSync(nativeReleaseDir, { recursive: true, force: true });
+  await rebuild({
+    buildPath: root,
+    electronVersion,
+    platform: platforms[platform].rebuildPlatform,
+    arch: 'x64',
+    force: true,
+    onlyModules: ['better-sqlite3'],
+    mode: 'sequential',
+  });
+}
+
+async function runStep(step, dryRun) {
   console.log(`\n== ${step.name} ==`);
   console.log(formatCommand(step));
 
@@ -113,6 +138,16 @@ function runStep(step, dryRun) {
   if (step.kind === 'clean') {
     clean();
     return 0;
+  }
+  if (step.kind === 'rebuild') {
+    try {
+      await rebuildBetterSqlite3(step.platform);
+      return 0;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Error al ejecutar ${step.name}: ${message}`);
+      return 1;
+    }
   }
 
   const result = spawnSync(step.command, step.args, {
@@ -159,7 +194,7 @@ function printHelp() {
   console.log('  --help, -h                    Muestra esta ayuda');
 }
 
-function run(argv) {
+async function run(argv) {
   let options;
   try {
     options = parseArgs(argv);
@@ -178,7 +213,7 @@ function run(argv) {
   if (options.dryRun) console.log('Modo simulación: no se ejecuta ningún comando');
 
   for (const step of steps) {
-    const status = runStep(step, options.dryRun);
+    const status = await runStep(step, options.dryRun);
     if (status !== 0) return status;
   }
 
@@ -203,5 +238,10 @@ function run(argv) {
 module.exports = { parseArgs, plan, selectedPlatforms, run };
 
 if (require.main === module) {
-  process.exit(run(process.argv.slice(2)));
+  run(process.argv.slice(2))
+    .then((code) => process.exit(code))
+    .catch((error) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exit(1);
+    });
 }

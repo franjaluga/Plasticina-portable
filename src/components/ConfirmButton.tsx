@@ -26,7 +26,7 @@ export function ConfirmButton({
       {...rest}
       type={type}
       disabled={disabled}
-      className={`px-3 py-2 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 ${className}`.trim()}
+        className={`px-3 py-2 text-xs font-semibold text-white bg-red-600 rounded-lg shadow-sm transition hover:bg-red-700 ${className}`.trim()}
       onClick={handleClick}
     >
       {children ?? 'Confirmar'}

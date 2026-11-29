@@ -17,7 +17,7 @@ export interface CardBodyProps extends ClassNameProps {
 
 export function Card({ children, className = '' }: CardProps) {
   return (
-    <section className={`bg-white border border-gray-200 rounded-lg shadow-sm ${className}`.trim()}>
+    <section className={`bg-white border border-slate-200 rounded-xl shadow-sm ${className}`.trim()}>
       {children}
     </section>
   );
@@ -25,16 +25,16 @@ export function Card({ children, className = '' }: CardProps) {
 
 export function CardHeader({ title, actions, children, className = '' }: CardHeaderProps) {
   return (
-    <header className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-gray-200 ${className}`.trim()}>
-      <div className="flex items-center gap-2">
-        {title !== undefined && <h2 className="text-sm font-semibold text-slate-900">{title}</h2>}
+    <header className={`flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 ${className}`.trim()}>
+      <div className="flex flex-wrap items-center gap-3">
+        {title !== undefined && <h2 className="text-sm font-bold text-slate-800">{title}</h2>}
         {children}
       </div>
-      {actions !== undefined && <div className="flex items-center gap-2">{actions}</div>}
+      {actions !== undefined && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
 }
 
 export function CardBody({ children, className = '' }: CardBodyProps) {
-  return <div className={`p-4 ${className}`.trim()}>{children}</div>;
+  return <div className={`p-5 ${className}`.trim()}>{children}</div>;
 }

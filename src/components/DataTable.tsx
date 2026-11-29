@@ -33,24 +33,24 @@ export function DataTable<T>({
   };
 
   return (
-    <div className={`overflow-x-auto border border-gray-200 rounded-lg bg-white ${className}`.trim()}>
-      <table className="table-auto min-w-full text-xs">
-        <thead className="bg-gray-50 text-slate-600">
+    <div className={`overflow-x-auto border border-slate-200 rounded-xl bg-white shadow-sm ${className}`.trim()}>
+      <table className="table-auto min-w-full divide-y divide-slate-200 text-left text-xs">
+        <thead className="bg-gray-800 text-[11px] font-bold uppercase tracking-wider text-white">
           <tr>
             {columns.map((column) => (
               <th
                 key={column.key}
-                className={`px-3 py-2 text-left font-semibold uppercase tracking-wide border-b border-gray-200 ${column.className ?? ''}`.trim()}
+                className={`px-4 py-3 text-left ${column.className ?? ''}`.trim()}
               >
                 {column.label}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100">
+        <tbody className="divide-y divide-slate-200 bg-white">
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length} className="px-4 py-6 text-center text-slate-500">
+              <td colSpan={columns.length} className="px-4 py-8 text-center text-sm text-slate-500">
                 {emptyMessage}
               </td>
             </tr>
@@ -58,7 +58,7 @@ export function DataTable<T>({
             rows.map((row, index) => (
               <tr
                 key={keyOf ? keyOf(row, index) : index}
-                className={onRowClick ? 'cursor-pointer hover:bg-slate-50' : ''}
+                className={onRowClick ? 'cursor-pointer hover:bg-gray-50' : ''}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row) : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
@@ -66,7 +66,7 @@ export function DataTable<T>({
                 {columns.map((column) => (
                   <td
                     key={column.key}
-                    className={`px-3 py-2 text-slate-700 ${column.className ?? ''}`.trim()}
+                    className={`px-4 py-3 text-slate-700 ${column.className ?? ''}`.trim()}
                   >
                     {renderCell(row, column)}
                   </td>

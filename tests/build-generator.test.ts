@@ -52,7 +52,8 @@ describe('generador de builds', () => {
     const result = invoke(['--platform', 'all', '--clean', '--dry-run']);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Limpieza de dist/ y packages/');
-    expect(result.stdout).not.toContain('Recompilar better-sqlite3 para Electron');
+    expect(result.stdout).toContain('Recompilar better-sqlite3 para Linux');
+    expect(result.stdout).toContain('Recompilar better-sqlite3 para Windows');
     expect(result.stdout).toContain('Generar renderer');
     expect(result.stdout).toContain('--linux');
     expect(result.stdout).toContain('--win');
@@ -73,6 +74,8 @@ describe('generador de builds', () => {
     expect(packageJson.scripts['build:windows']).toContain('--platform windows');
     expect(packageJson.scripts.dist).toContain('generate-builds.cjs');
     expect(packageJson.build.win.target[0].target).toBe('portable');
+    expect(packageJson.scripts['rebuild:electron']).toContain('-f');
+    expect(packageJson.build.npmRebuild).toBe(false);
   });
 });
 

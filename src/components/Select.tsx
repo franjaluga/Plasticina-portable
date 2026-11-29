@@ -6,7 +6,7 @@ import type {
 } from 'react';
 import type { SelectOption } from './types';
 
-const TRIGGER_CLASS = 'w-full text-xs border-slate-300 rounded-lg shadow-sm p-2 bg-white border';
+const TRIGGER_CLASS = 'w-full text-xs border border-slate-300 rounded-lg shadow-sm px-3 py-2 bg-white transition';
 const openSelects = new Set<() => void>();
 
 interface NormalizedOption {

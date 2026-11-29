@@ -33,7 +33,7 @@ export function Modal({ open, onClose, title, children, footer, className = '' }
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -44,15 +44,15 @@ export function Modal({ open, onClose, title, children, footer, className = '' }
         aria-modal="true"
         aria-labelledby={title !== undefined ? titleId : undefined}
         tabIndex={-1}
-        className={`w-full max-w-xl bg-white rounded-xl shadow-xl border border-gray-200 ${className}`.trim()}
+        className={`w-full max-w-2xl bg-white rounded-2xl shadow-xl border border-slate-200 ${className}`.trim()}
         onClick={(event) => event.stopPropagation()}
       >
         {title !== undefined && (
-          <div className="flex items-center justify-between gap-2 px-5 py-3 border-b border-gray-200">
-            <h2 id={titleId} className="text-base font-semibold text-slate-900">{title}</h2>
+          <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-slate-200">
+            <h2 id={titleId} className="text-base font-bold text-slate-900">{title}</h2>
             <button
               type="button"
-              className="text-slate-500 hover:text-slate-900"
+              className="text-2xl leading-none text-slate-400 hover:text-slate-600"
               aria-label="Cerrar"
               onClick={onClose}
             >
@@ -60,9 +60,9 @@ export function Modal({ open, onClose, title, children, footer, className = '' }
             </button>
           </div>
         )}
-        <div className="p-5">{children}</div>
+        <div className="p-6">{children}</div>
         {footer !== undefined && (
-          <div className="flex justify-end gap-2 px-5 py-3 border-t border-gray-200">{footer}</div>
+          <div className="flex justify-end gap-3 px-6 py-4 border-t border-slate-200">{footer}</div>
         )}
       </div>
     </div>,

@@ -52,15 +52,15 @@ Empaquetado:
 ```bash
 npm run dist          # Linux + Windows, artefactos en packages/
 npm run build:linux   # solo AppImage x64
-npm run build:windows # solo ZIP x64
+npm run build:windows # solo EXE portable x64
 ```
 
 Salidas:
 
 - `packages/Plasticina-<version>-linux-x86_64.AppImage`
-- `packages/Plasticina-<version>-win-x64.zip`
+- `packages/Plasticina-<version>-win-x64.exe`
 
-`dist` y `build:all` usan `scripts/generate-builds.cjs`: recompilan `better-sqlite3` para Electron, generan el renderer, empaquetan cada plataforma y validan los artefactos. Opciones útiles:
+`dist` y `build:all` usan `scripts/generate-builds.cjs`: recompilan `better-sqlite3` para Electron por plataforma (`npmRebuild: false`), generan el renderer, empaquetan y validan los artefactos. Opciones útiles:
 
 ```bash
 node scripts/generate-builds.cjs --platform all --clean --dry-run
@@ -68,7 +68,7 @@ node scripts/generate-builds.cjs --platform all --clean --dry-run
 
 `--clean` borra `dist/` y `packages/` antes de empezar; `--dry-run` solo muestra los comandos.
 
-`better-sqlite3` es un módulo nativo: las pruebas usan la ABI de Node y Electron usa la suya. Los scripts `npm test` y `npm start` hacen el rebuild correspondiente.
+`better-sqlite3` es un módulo nativo: las pruebas usan la ABI de Node y Electron usa la suya. Los scripts `npm test` y `npm start` hacen el rebuild correspondiente; empaquetar con `npm run dist` fuerza el rebuild de Electron para Linux y Windows antes de copiar cada `.node`.
 
 ## Datos
 
