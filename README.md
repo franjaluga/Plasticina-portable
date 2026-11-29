@@ -34,7 +34,9 @@ npm start
 
 El renderer no abre SQLite. Llama a `window.plasticina.call(method, payload)`; el main valida el método en `electron/ipc/router.cjs` y ejecuta la lógica en `electron/db/service.cjs`.
 
-La base se guarda en `plasticina.sqlite` dentro del directorio `userData` de Electron. Al iniciar por primera vez se crea el esquema y se siembra una empresa de prueba con 161 cuentas.
+La base se guarda en `plasticina.sqlite` dentro del directorio `userData` de Electron. Al iniciar por primera vez se crea el esquema y se siembra una empresa de prueba con 161 cuentas. Si hay una base con un esquema incompatible, se descarta y se crea una limpia; no hay migración de datos antiguos.
+
+`dist/index.html` no se abre suelto en el navegador: necesita el preload de Electron para acceder a SQLite. Usa `npm start` o uno de los artefactos generados.
 
 ## Comandos
 

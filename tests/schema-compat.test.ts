@@ -1,0 +1,67 @@
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const requireDesdeAqui = createRequire(import.meta.url);
+const Database = requireDesdeAqui('better-sqlite3');
+const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as {
+  createDatabase: (ruta?: string) => any;
+  isCompatible: (ruta: string) => boolean;
+};
+const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
+  createService: (db: unknown) => { getSnapshot: () => any; createOwner: (payload: any) => any };
+};
+
+describe('compatibilidad del esquema SQLite', () => {
+  let temporal: string;
+
+  beforeEach(() => {
+    temporal = fs.mkdtempSync(path.join(os.tmpdir(), 'plasticina-esquema-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(temporal, { recursive: true, force: true });
+  });
+
+  it('descarta una base con esquema antiguo y siembra una limpia', () => {
+    const archivo = path.join(temporal, 'antigua.sqlite');
+    const antigua = new Database(archivo);
+    antigua.exec(`
+      CREATE TABLE schema_meta (version INTEGER NOT NULL);
+      INSERT INTO schema_meta (version) VALUES (1);
+      CREATE TABLE account_template_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL
+      );
+    `);
+    antigua.close();
+
+    const db = createDatabase(archivo);
+    const instantanea = createService(db).getSnapshot();
+    expect(instantanea.accounts).toHaveLength(161);
+    expect(instantanea.templateItems).toHaveLength(161);
+    db.close();
+  });
+
+  it('conserva los datos de una base compatible', () => {
+    const archivo = path.join(temporal, 'compatible.sqlite');
+    const primera = createDatabase(archivo);
+    const servicio = createService(primera);
+    servicio.createOwner({
+      rut: '12345678-9',
+      name: 'Empresa Persistida',
+      startMonth: 1,
+      startYear: 2025,
+    });
+    primera.close();
+
+    const segunda = createDatabase(archivo);
+    const instantanea = createService(segunda).getSnapshot();
+    expect(instantanea.owners.some((owner: any) => owner.name === 'Empresa Persistida')).toBe(true);
+    segunda.close();
+  });
+});

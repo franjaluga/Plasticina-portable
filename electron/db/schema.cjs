@@ -111,12 +111,61 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_journal_entries_code ON journal_entries(account_code)',
 ];
 
+const EXPECTED_VERSION = 1;
+
+const REQUIRED_COLUMNS = {
+  schema_meta: ['version'],
+  settings: ['key', 'value'],
+  owners: ['id', 'rut', 'name', 'is_active', 'account_plan_type', 'start_month', 'start_year'],
+  entities: ['id', 'rut', 'name'],
+  document_types: ['id', 'doctype', 'name'],
+  accounts: ['id', 'owner_id', 'code', 'name', 'category'],
+  account_templates: ['id', 'slug', 'name', 'description'],
+  account_template_items: ['id', 'template_id', 'code', 'name', 'category'],
+  vc_documents: [
+    'id', 'owner_id', 'month_register', 'year_register', 'type_vc', 'entity_id',
+    'document_type_id', 'folio', 'date', 'rut_ref', 'folio_ref', 'td_ref',
+    'date_centralize', 'net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax',
+    'minus_oth_tax', 'total',
+  ],
+  journals: [
+    'id', 'owner_id', 'vc_document_id', 'ref_doc_payed', 'year', 'entry_number',
+    'date', 'description', 'total_debit', 'total_credit', 'is_balanced',
+    'created_at', 'updated_at',
+  ],
+  journal_entries: [
+    'id', 'journal_id', 'account_code', 'component_name', 'debit', 'credit',
+    'created_at', 'updated_at',
+  ],
+};
+
+function validateSchema(db) {
+  try {
+    const meta = db.prepare('SELECT version FROM schema_meta LIMIT 1').get();
+    if (!meta || Number(meta.version) !== EXPECTED_VERSION) return false;
+
+    const tables = new Set(
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name),
+    );
+
+    for (const [table, required] of Object.entries(REQUIRED_COLUMNS)) {
+      if (!tables.has(table)) return false;
+      const found = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name));
+      if (!required.every((column) => found.has(column))) return false;
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function applySchema(db) {
   db.pragma('foreign_keys = ON');
   STATEMENTS.forEach((statement) => db.exec(statement));
   const meta = db.prepare('SELECT COUNT(*) AS count FROM schema_meta').get();
-  if (!meta.count) db.prepare('INSERT INTO schema_meta (version) VALUES (?)').run(1);
+  if (!meta.count) db.prepare('INSERT INTO schema_meta (version) VALUES (?)').run(EXPECTED_VERSION);
   return db;
 }
 
-module.exports = { applySchema, STATEMENTS };
+module.exports = { applySchema, validateSchema, EXPECTED_VERSION, STATEMENTS, REQUIRED_COLUMNS };

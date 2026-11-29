@@ -4,7 +4,7 @@
 
 - App de escritorio React 19 + Electron + SQLite nativa (`better-sqlite3`). No Angular, PHP ni sql.js/asm.js.
 - El renderer nunca accede a SQLite: solo llama al main por IPC. Toda regla de negocio vive en `electron/db/`.
-- La base se crea limpia: no hay migración de `plasticina.sqlite` antiguo. Si existe, se usa tal cual solo si el esquema coincide.
+- La base se crea limpia: no hay migración de `plasticina.sqlite` antiguo. Si existe, se usa tal cual solo si el esquema coincide; si no, `connection.cjs` la descarta y la recrea.
 
 ## Estructura real
 

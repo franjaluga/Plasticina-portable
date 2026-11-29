@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, dialog, shell } = require('electron');
 const path = require('node:path');
 const { createDatabase } = require('./db/connection.cjs');
 const { registerIpc } = require('./ipc/router.cjs');
@@ -36,6 +36,13 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+}).catch((error) => {
+  console.error(error);
+  dialog.showErrorBox(
+    'No se pudo iniciar Plasticina',
+    error instanceof Error ? error.message : String(error),
+  );
+  app.quit();
 });
 
 app.on('window-all-closed', () => {
