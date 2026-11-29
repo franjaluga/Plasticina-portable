@@ -22,8 +22,8 @@
 - Instalar: `npm install` (ejecuta `postinstall` → rebuild para Node).
 - Desarrollo UI: `npm run dev`; app completa: `npm start` (rebuild Electron + build + Electron).
 - Verificación: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
-- Empaquetar: `./build.sh linux` (AppImage), `./build.sh windows` (EXE instalador + ZIP) o `./build.sh all` (ambos y limpia `packages/`). Los artefactos van a `packages/`: `Plasticina-<version>-linux-x86_64.AppImage`, `Plasticina-<version>-win-x64.exe` y `Plasticina-<version>-win-x64.zip`.
-- Generador: `node scripts/generate-builds.cjs --platform all|linux|windows [--clean] [--dry-run]`; recompila Electron, genera el renderer, empaqueta y valida artefactos. El `.sh` añade el instalador NSIS con `makensis` de Electron Builder para no depender de Wine.
+- Empaquetar: `./build.sh linux` (AppImage), `./build.sh windows` (EXE portable x64) o `./build.sh all` (ambos y limpia `packages/`). Los artefactos van a `packages/`: `Plasticina-<version>-linux-x86_64.AppImage` y `Plasticina-<version>-win-x64.exe`.
+- Generador: `node scripts/generate-builds.cjs --platform all|linux|windows [--clean] [--dry-run]`; recompila Electron, genera el renderer, empaqueta y valida artefactos. Windows usa el target `portable`; no genera instalador ni ZIP.
 - Un test: `npx vitest run tests/database.test.ts`; un spec de UI se filtra por ruta con `npx vitest run tests/app-smoke.test.tsx`.
 
 ## Convenciones y trampas

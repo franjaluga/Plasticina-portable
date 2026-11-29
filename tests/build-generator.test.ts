@@ -72,6 +72,7 @@ describe('generador de builds', () => {
     expect(packageJson.scripts['build:linux']).toContain('--platform linux');
     expect(packageJson.scripts['build:windows']).toContain('--platform windows');
     expect(packageJson.scripts.dist).toContain('generate-builds.cjs');
+    expect(packageJson.build.win.target[0].target).toBe('portable');
   });
 });
 
