@@ -156,6 +156,36 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).not.toContain('¿Usas el formato anterior?');
   });
 
+  it('muestra el balance generado con la estética de 0.1.0', async () => {
+    const anio = servicio.getSnapshot().settings.workingYear;
+    servicio.createManualJournal({
+      date: `${anio}-11-15`,
+      description: 'Asiento para el balance',
+      entries: [
+        { accountCode: '1010101', debit: 500, credit: 0 },
+        { accountCode: '4010110', debit: 0, credit: 500 },
+      ],
+    });
+
+    const { container } = renderizar(`/vc-documents/balance-tributario?year=${anio}&month=11`);
+
+    await waitFor(() => expect(container.textContent).toContain('Balance Tributario de 8 Columnas'));
+    expect(container.textContent).toContain('Empresa:');
+    expect(container.textContent).toContain('RUT:');
+    expect(container.textContent).toContain(`Periodo Comercial: 01/01/${anio} al 30/11/${anio}`);
+    for (const texto of ['Cuenta Contable', 'Sumas', 'Saldos', 'Inventario', 'Resultados']) {
+      expect(container.textContent).toContain(texto);
+    }
+    expect(container.textContent).toContain('Resultado del Ejercicio');
+    expect(container.textContent).toContain('Sumas Iguales');
+    expect(container.textContent).not.toContain('Categoría');
+    expect(container.textContent).not.toContain('sistemas@tributacion-nacional.cl');
+    expect(screen.getByRole('link', { name: 'Exportar CSV' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Volver/ })).toBeTruthy();
+    expect(container.querySelector('[data-name="year"] [role="combobox"]')).toBeTruthy();
+    expect(container.querySelector('[data-name="month"] [role="combobox"]')).toBeTruthy();
+  });
+
   it.each(rutas.filter((ruta) => ruta !== '/'))(
     'la vista %s no muestra el footer de contacto inexistente',
     async (ruta) => {
