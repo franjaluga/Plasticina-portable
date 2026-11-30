@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import type { ClassNameProps } from './types';
 
 export interface PageHeaderProps extends ClassNameProps {
@@ -22,13 +23,23 @@ export function PageHeader({
   return (
     <header className={`mb-6 ${className}`.trim()}>
       {backHref !== undefined && (
-        <a
-          href={backHref}
-          onClick={onBack}
-          className="inline-block mb-3 text-xs font-semibold text-indigo-600 hover:underline"
-        >
-          ← {backLabel}
-        </a>
+        backHref.startsWith('/') ? (
+          <Link
+            to={backHref}
+            onClick={onBack}
+            className="inline-block mb-3 text-xs font-semibold text-indigo-600 hover:underline"
+          >
+            ← {backLabel}
+          </Link>
+        ) : (
+          <a
+            href={backHref}
+            onClick={onBack}
+            className="inline-block mb-3 text-xs font-semibold text-indigo-600 hover:underline"
+          >
+            ← {backLabel}
+          </a>
+        )
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
