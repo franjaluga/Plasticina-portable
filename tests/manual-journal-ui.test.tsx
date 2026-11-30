@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/app/routes';
 import { AppProvider } from '../src/state/AppContext';
+import type { Snapshot } from '../src/types/api';
 
 type Servicio = {
   [nombre: string]: (payload?: any) => any;
@@ -157,5 +158,44 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
     fireEvent.change(haber, { target: { value: '2000' } });
     expect(container.querySelector('#balance-indicator-text')?.textContent).toContain('Cuadrado');
     expect(actualizar.disabled).toBe(false);
+  });
+
+  it('edita un asiento contable con el mismo editor y conserva el devengo fijo', async () => {
+    const anio = Number(servicio.getSnapshot().settings.workingYear);
+    servicio.createDocument({
+      monthRegister: 12,
+      yearRegister: anio,
+      typeVc: 'V',
+      rut: '11111111-1',
+      entityName: 'Cliente Prueba',
+      documentTypeId: 33,
+      folio: 1,
+      date: `${anio}-12-01`,
+      net: 100000,
+      exempt: 0,
+      vatRec: 19000,
+      vatNoRec: 0,
+      plusOthTax: 0,
+      minusOthTax: 0,
+      total: 119000,
+    });
+    const documento = (servicio.getSnapshot() as Snapshot).documents[0];
+    const contabilizado = await servicio.postDocument({
+      id: documento.id,
+      netAccount: '4010110',
+      description: 'Venta de prueba',
+    }) as Snapshot;
+    const asiento = contabilizado.journals.find((journal) => journal.vcDocumentId === documento.id)!;
+
+    const { container } = renderizar(`/accounting/journals/${asiento.id}/edit`);
+
+    await waitFor(() => expect(container.textContent).toContain(`Editar Asiento Contable N° ${asiento.entryNumber}`));
+    expect(container.querySelector('#entries-table')).toBeTruthy();
+    expect(container.querySelector('#entry-number-preview')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /ver asientos prefabricados/i })).toBeNull();
+    await waitFor(() => expect(container.querySelectorAll('#entries-body tr')).toHaveLength(3));
+    expect(container.textContent).toContain('Devengo fijo y no modificable');
+    const guardar = screen.getByRole('button', { name: 'Actualizar Asiento' }) as HTMLButtonElement;
+    expect(guardar.disabled).toBe(false);
   });
 });

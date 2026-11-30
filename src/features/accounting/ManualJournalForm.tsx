@@ -75,6 +75,7 @@ interface ManualJournalFormProps {
   accounts: readonly AccountOption[];
   busy: boolean;
   submitLabel: string;
+  showTemplates?: boolean;
   onDateChange: (value: string) => void;
   onMonthChange: (value: number) => void;
   onYearChange: (value: number) => void;
@@ -103,6 +104,7 @@ export function ManualJournalForm({
   accounts,
   busy,
   submitLabel,
+  showTemplates = true,
   onDateChange,
   onMonthChange,
   onYearChange,
@@ -160,20 +162,37 @@ export function ManualJournalForm({
     event.currentTarget.select();
   };
 
-  const addLine = () => onLinesChange([...lines, emptyLine()]);
+  const addLine = () => {
+    const line = emptyLine();
+    const fixedIndex = lines.findIndex((item) => item.fixed);
+    const next = [...lines];
+    if (fixedIndex < 0) {
+      next.push(line);
+      onLinesChange(next);
+      return;
+    }
+    next.splice(fixedIndex, 0, line);
+    onLinesChange(next);
+  };
 
   const insertLine = (index: number) => {
     const next = [...lines];
-    next.splice(index + 1, 0, emptyLine());
+    const insertAt = index + 1;
+    const fixedIndex = next.findIndex((item) => item.fixed);
+    const target = fixedIndex >= 0 && insertAt > fixedIndex ? fixedIndex : insertAt;
+    next.splice(target, 0, emptyLine());
     onLinesChange(next);
   };
 
   const removeLine = (key: string) => {
-    if (lines.length <= 2) {
+    const line = lines.find((item) => item.key === key);
+    if (line?.fixed) return;
+    const remaining = lines.filter((item) => !item.fixed);
+    if (remaining.length <= 2) {
       flash('error', 'El asiento debe tener al menos dos líneas.');
       return;
     }
-    onLinesChange(lines.filter((line) => line.key !== key));
+    onLinesChange(lines.filter((item) => item.key !== key));
   };
 
   const updateDatePart = (nextYear: number, nextMonth: number) => {
@@ -320,17 +339,29 @@ export function ManualJournalForm({
             {lines.map((line, index) => (
               <tr key={line.key}>
                 <td className="py-2 px-2">
-                  <div className="account-input" style={{ minWidth: 320 }}>
-                    <AccountPicker
-                      name={`entries[${line.key}][account_code]`}
-                      value={line.accountCode}
-                      accounts={accounts}
-                      required={false}
-                      className="w-full"
-                      placeholder="Código o nombre"
-                      onValueChange={(value) => updateAccount(line.key, value)}
-                    />
-                  </div>
+                  {line.fixed ? (
+                    <div>
+                      <span className="font-mono font-semibold text-slate-700">{line.accountCode}</span>
+                      <span className="ml-2 text-slate-500">
+                        {accounts.find((account) => account.code === line.accountCode)?.name ?? ''}
+                      </span>
+                      <span className="mt-1 block text-[10px] font-semibold text-amber-600">
+                        Devengo fijo y no modificable
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="account-input" style={{ minWidth: 320 }}>
+                      <AccountPicker
+                        name={`entries[${line.key}][account_code]`}
+                        value={line.accountCode}
+                        accounts={accounts}
+                        required={false}
+                        className="w-full"
+                        placeholder="Código o nombre"
+                        onValueChange={(value) => updateAccount(line.key, value)}
+                      />
+                    </div>
+                  )}
                 </td>
                 <td className="py-2 px-2 text-right">
                   <input
@@ -343,6 +374,7 @@ export function ManualJournalForm({
                     onFocus={selectInput}
                     onClick={selectInput}
                     onChange={(event) => setAmount(event, line.key, 'debit')}
+                    readOnly={line.fixed}
                     className="w-full text-xs p-1.5 border border-gray-300 text-right debit-input"
                   />
                 </td>
@@ -357,28 +389,35 @@ export function ManualJournalForm({
                     onFocus={selectInput}
                     onClick={selectInput}
                     onChange={(event) => setAmount(event, line.key, 'credit')}
+                    readOnly={line.fixed}
                     className="w-full text-xs p-1.5 border border-gray-300 text-right credit-input"
                   />
                 </td>
                 <td className="py-2 px-2 text-center whitespace-nowrap">
-                  <button
-                    type="button"
-                    className="row-action-btn row-insert-btn"
-                    title="Agregar línea debajo"
-                    aria-label="Agregar línea debajo"
-                    onClick={() => insertLine(index)}
-                  >
-                    +
-                  </button>
-                  <button
-                    type="button"
-                    className="row-action-btn row-remove-btn"
-                    title="Eliminar línea"
-                    aria-label="Eliminar línea"
-                    onClick={() => removeLine(line.key)}
-                  >
-                    <span aria-hidden="true">×</span>
-                  </button>
+                  {line.fixed ? (
+                    <span className="text-xs text-slate-400">—</span>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="row-action-btn row-insert-btn"
+                        title="Agregar línea debajo"
+                        aria-label="Agregar línea debajo"
+                        onClick={() => insertLine(index)}
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        className="row-action-btn row-remove-btn"
+                        title="Eliminar línea"
+                        aria-label="Eliminar línea"
+                        onClick={() => removeLine(line.key)}
+                      >
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}
@@ -425,6 +464,7 @@ export function ManualJournalForm({
         </div>
       </form>
 
+      {showTemplates && (
       <div className="mt-6 border border-indigo-100 rounded">
         <button
           type="button"
@@ -471,6 +511,7 @@ export function ManualJournalForm({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

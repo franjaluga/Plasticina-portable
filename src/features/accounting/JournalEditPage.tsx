@@ -1,20 +1,21 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Card, CardBody, CardHeader, Field, FormActions, PageHeader, inputClass } from '../../components';
-import { date } from '../../lib/format';
+import { date, today } from '../../lib/format';
 import { accountsFor, journalEntriesFor } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
-import { JournalLinesEditor } from './ManualJournalCreatePage';
-import type { JournalLineState } from './ManualJournalCreatePage';
+import { ManualJournalForm, manualDateParts } from './ManualJournalForm';
+import type { ManualJournalLine } from './ManualJournalForm';
 
 export function JournalEditPage() {
   const { snapshot, run, busy, flash } = useApp();
   const { id: idParam } = useParams();
   const navigate = useNavigate();
   const [dateValue, setDateValue] = useState('');
+  const [month, setMonth] = useState(() => manualDateParts(today()).month);
+  const [year, setYear] = useState(() => manualDateParts(today()).year);
   const [description, setDescription] = useState('');
-  const [lines, setLines] = useState<JournalLineState[]>([]);
+  const [lines, setLines] = useState<ManualJournalLine[]>([]);
   const [loadedId, setLoadedId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -22,15 +23,18 @@ export function JournalEditPage() {
     const id = Number(idParam);
     const journal = snapshot.journals.find((item) => item.id === id);
     if (!journal || !journal.vcDocumentId || loadedId === id) return;
+    const parts = manualDateParts(journal.date);
     setDateValue(journal.date);
+    setMonth(parts.month);
+    setYear(parts.year);
     setDescription(journal.description ?? '');
     setLines(
       journalEntriesFor(snapshot, id).map((entry) => ({
         key: `asiento-${entry.id}`,
         accountCode: entry.accountCode,
         componentName: entry.componentName,
-        debit: entry.debit,
-        credit: entry.credit,
+        debit: Math.round(entry.debit),
+        credit: Math.round(entry.credit),
         fixed: entry.componentName === 'total',
       })),
     );
@@ -44,16 +48,13 @@ export function JournalEditPage() {
   const document = snapshot.documents.find((item) => item.id === journal?.vcDocumentId);
   const entity = snapshot.entities.find((item) => item.id === document?.entityId);
 
-  const refresh = () => {
-    flash('info', 'Actualizando datos…');
-    void run('getSnapshot').catch(() => {});
-  };
-
   if (!journal || !journal.vcDocumentId) {
     return (
       <div className="mx-auto max-w-4xl px-6 py-8">
-        <PageHeader title="Editar Asiento Contable" />
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
+        <div className="flex justify-between items-baseline pb-3 mb-6 border-b border-gray-300">
+          <h1 className="text-base font-bold uppercase tracking-wider">Editar Asiento Contable</h1>
+        </div>
+        <div className="rounded border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
           {!journal ? 'Asiento no encontrado.' : 'Este asiento no está vinculado a un documento y no puede editarse aquí.'}
           <div className="mt-4">
             <Link to="/accounting/system-journals" className="font-semibold text-indigo-600 hover:underline">
@@ -68,6 +69,13 @@ export function JournalEditPage() {
   const totalDebit = lines.reduce((sum, line) => sum + line.debit, 0);
   const totalCredit = lines.reduce((sum, line) => sum + line.credit, 0);
   const balanced = totalDebit > 0 && Math.round(totalDebit * 100) === Math.round(totalCredit * 100);
+
+  const applyDate = (value: string) => {
+    setDateValue(value);
+    const parts = manualDateParts(value);
+    setMonth(parts.month);
+    setYear(parts.year);
+  };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -97,22 +105,6 @@ export function JournalEditPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-8">
-      <PageHeader
-        title={`Editar Asiento Contable N° ${journal.entryNumber}`}
-        subtitle={`Periodo año: ${journal.year} · Fecha: ${date(journal.date)}`}
-        backHref="/accounting/system-journals"
-        backLabel="Volver"
-        actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={refresh}
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-          >
-            {busy ? 'Actualizando…' : 'Actualizar'}
-          </button>
-        }
-      />
       <div className="mb-6 rounded-xl border border-gray-200 bg-white p-5 text-xs shadow-sm">
         <p>
           Documento: <span className="font-semibold text-slate-800">{document?.folio ?? '-'}</span>
@@ -122,46 +114,30 @@ export function JournalEditPage() {
           </span>
         </p>
       </div>
-      <Card>
-        <CardHeader title="Datos del asiento" />
-        <CardBody>
-          <form onSubmit={submit}>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Fecha del Asiento" required htmlFor="fecha-asiento-editar">
-                <input
-                  id="fecha-asiento-editar"
-                  type="date"
-                  value={dateValue}
-                  onChange={(event) => setDateValue(event.currentTarget.value)}
-                  className={inputClass}
-                  required
-                />
-              </Field>
-              <Field label="Glosa / Descripción" required htmlFor="descripcion-asiento-editar">
-                <input
-                  id="descripcion-asiento-editar"
-                  type="text"
-                  value={description}
-                  onChange={(event) => setDescription(event.currentTarget.value)}
-                  className={inputClass}
-                  required
-                />
-              </Field>
-            </div>
-            <JournalLinesEditor
-              accounts={accountsFor(snapshot, journal.ownerId)}
-              lines={lines}
-              onLinesChange={setLines}
-              flash={flash}
-            />
-            <FormActions
-              onCancel={() => navigate('/accounting/system-journals')}
-              saveLabel="Actualizar Asiento"
-              saving={busy}
-            />
-          </form>
-        </CardBody>
-      </Card>
+      <ManualJournalForm
+        title={`Editar Asiento Contable N° ${journal.entryNumber}`}
+        subtitle={`Periodo año: ${journal.year} · Documento Folio ${document?.folio ?? '-'} · Fecha: ${date(journal.date)}`}
+        backHref="/accounting/system-journals"
+        entryNumber={journal.entryNumber}
+        entryNumberLabel="Asiento N°"
+        entryNumberHelp={`Asiento N° ${journal.entryNumber}\nEl número se mantiene al actualizar el comprobante.`}
+        date={dateValue}
+        month={month}
+        year={year}
+        description={description}
+        lines={lines}
+        accounts={accountsFor(snapshot, journal.ownerId)}
+        busy={busy}
+        submitLabel="Actualizar Asiento"
+        onDateChange={applyDate}
+        onMonthChange={setMonth}
+        onYearChange={setYear}
+        onDescriptionChange={setDescription}
+        onLinesChange={setLines}
+        onSubmit={submit}
+        flash={flash}
+        showTemplates={false}
+      />
     </div>
   );
 }
