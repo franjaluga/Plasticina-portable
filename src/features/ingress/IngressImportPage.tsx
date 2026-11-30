@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardBody, Field, FormActions, NumberField, PageHeader, Select } from '../../components';
 import type { SelectOption } from '../../components';
 import { currentYear, monthName, monthOptions } from '../../lib/format';
@@ -122,9 +122,7 @@ export function IngressImportPage() {
               </p>
 
               <FormActions
-                onCancel={() => navigate('/ingress/import/generic')}
                 onSave={goPurchases}
-                cancelLabel="Importador genérico"
                 saveLabel="Importar compras"
               />
             </form>
@@ -175,9 +173,7 @@ export function IngressImportPage() {
               </p>
 
               <FormActions
-                onCancel={() => navigate('/ingress/import/generic')}
                 onSave={goSales}
-                cancelLabel="Importador genérico"
                 saveLabel="Importar ventas"
               />
             </form>
@@ -185,12 +181,9 @@ export function IngressImportPage() {
         </Card>
       </div>
 
-      <div className="mt-8 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-        <p>Sistema Contable v1.0</p>
-        <Link to="/ingress/import/generic" className="font-semibold text-slate-500 hover:text-indigo-600">
-          ¿Usas el formato anterior? Importador genérico →
-        </Link>
-      </div>
+      <p className="mt-8 pt-4 border-t border-slate-200 text-xs text-slate-400">
+        Sistema Contable v1.0
+      </p>
     </div>
   );
 }

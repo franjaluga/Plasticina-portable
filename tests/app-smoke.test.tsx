@@ -145,13 +145,27 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(screen.getByRole('link', { name: /\+ Nuevo Asiento Directo/ })).toBeTruthy();
   });
 
-  it('no muestra el footer del index en otras vistas', async () => {
-    const { container } = renderizar('/vc-documents/pendientes');
+  it('mantiene solo compras y ventas en la vista de importadores', async () => {
+    const { container } = renderizar('/ingress/import');
 
-    await waitFor(() => expect(container.textContent).not.toContain('Cargando…'));
-    expect(container.textContent).not.toContain('sistemas@tributacion-nacional.cl');
-    expect(container.textContent).toContain('soporte@plasticina.local');
+    await waitFor(() => expect(container.textContent).toContain('Importar compras'));
+    expect(container.textContent).toContain('Importar ventas');
+    expect(screen.getByRole('button', { name: 'Importar compras' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Importar ventas' })).toBeTruthy();
+    expect(container.textContent).not.toContain('Importador genérico');
+    expect(container.textContent).not.toContain('¿Usas el formato anterior?');
   });
+
+  it.each(rutas.filter((ruta) => ruta !== '/'))(
+    'la vista %s no muestra el footer de contacto inexistente',
+    async (ruta) => {
+      const { container } = renderizar(ruta);
+
+      await waitFor(() => expect(container.textContent).not.toContain('Cargando…'));
+      expect(container.textContent).not.toContain('soporte@plasticina.local');
+      expect(container.textContent).not.toContain('sistemas@tributacion-nacional.cl');
+    },
+  );
 
   it.each(rutas)('renderiza la vista %s sin lanzar errores', async (ruta) => {
     let contenedor!: HTMLElement;

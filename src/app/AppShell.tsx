@@ -4,7 +4,7 @@ import { FlashMessages, Modal } from '../components';
 import { useApp } from '../state/AppContext';
 
 export function AppShell() {
-  const { snapshot, messages, dismiss } = useApp();
+  const { messages, dismiss } = useApp();
   const location = useLocation();
   const [helpOpen, setHelpOpen] = useState(false);
   const isHome = location.pathname === '/';
@@ -41,13 +41,6 @@ export function AppShell() {
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 22a10 10 0 100-20 10 10 0 000 20zM9.6 9a2.5 2.5 0 114.1 1.9c-.9.7-1.7 1.2-1.7 2.4M12 17h.01" />
         </svg>
       </button>
-
-      {!isHome && (
-        <footer className="fixed bottom-0 left-0 right-0 z-20 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-t border-slate-200 bg-white px-4 py-2 text-center text-[11px] leading-tight text-slate-500 shadow-top">
-          Plasticina {snapshot ? `· Ejercicio ${snapshot.settings.workingYear}` : ''} · Contacto:
-          soporte@plasticina.local
-        </footer>
-      )}
 
       <Modal open={helpOpen} title="Guía rápida" onClose={() => setHelpOpen(false)}>
         <ol className="space-y-4 text-xs leading-relaxed text-slate-600">
