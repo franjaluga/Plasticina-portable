@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Select } from '../../components';
 import type { SelectOption } from '../../components';
+import { APP_VERSION } from '../../config/app';
 import { currentYear, yearOptions } from '../../lib/format';
 import { activeOwner, pendingDocuments } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -215,7 +216,7 @@ export function WelcomePage() {
       </div>
 
       <div className="mt-8 pt-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-400">
-        <p>Sistema Contable v0.2.0</p>
+        <p>Sistema Contable v{APP_VERSION}</p>
         <div className="flex items-center space-x-4">
           <Link
             to="/system/config"
@@ -230,7 +231,7 @@ export function WelcomePage() {
         className="fixed bottom-0 left-0 right-0 flex flex-wrap items-center justify-center border-t border-slate-200 bg-white px-4 py-2 text-center text-[11px] text-slate-500 shadow-top"
         style={{ gap: '6px 24px', lineHeight: 1.4, zIndex: 9997 }}
       >
-        <span>Versión 0.2.0 · Última actualización: 29-11-2026</span>
+        <span>Versión {APP_VERSION} · Última actualización: 29-11-2026</span>
         <span className="inline-flex items-center" style={{ gap: 6 }}>
           <svg
             style={{ width: 14, height: 14, flex: 'none' }}

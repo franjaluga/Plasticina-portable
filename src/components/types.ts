@@ -35,6 +35,7 @@ export interface DataTableColumn<T> {
 export type FlashMessageType = 'success' | 'error' | 'warning' | 'info';
 
 export interface FlashMessage {
+  id: number;
   type: FlashMessageType | (string & {});
   text: string;
 }

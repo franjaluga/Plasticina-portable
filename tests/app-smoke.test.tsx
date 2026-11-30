@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter, Navigate, Route } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/app/routes';
+import { APP_VERSION } from '../src/config/app';
 import { AppProvider } from '../src/state/AppContext';
 import type { Snapshot } from '../src/types/api';
 
@@ -131,15 +132,15 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(await screen.findByText(/No existe una cuenta contable que coincida/)).toBeTruthy();
   });
 
-  it('muestra el index con la estética de 0.1.0 y la versión 0.2.0', async () => {
+  it('muestra el index con la estética histórica y la versión general de la aplicación', async () => {
     const { container } = renderizar('/');
 
     await waitFor(() => expect(container.textContent).toContain('1. Ingreso Manual'));
     expect(screen.getByRole('heading', { name: 'Sistema Contable' })).toBeTruthy();
     expect(container.textContent).toContain('2. Importador');
     expect(container.textContent).toContain('3. Reportes y Análisis');
-    expect(container.textContent).toContain('Sistema Contable v0.2.0');
-    expect(container.textContent).toContain('Versión 0.2.0');
+    expect(container.textContent).toContain(`Sistema Contable v${APP_VERSION}`);
+    expect(container.textContent).toContain(`Versión ${APP_VERSION}`);
     expect(container.textContent).toContain('sistemas@tributacion-nacional.cl');
     expect(screen.getByRole('link', { name: /Menú Ingreso Manual/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /\+ Nuevo Asiento Directo/ })).toBeTruthy();

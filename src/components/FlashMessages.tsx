@@ -9,7 +9,7 @@ const typeClass: Record<string, string> = {
 
 export interface FlashMessagesProps extends ClassNameProps {
   messages: readonly FlashMessage[];
-  onDismiss?: (index: number) => void;
+  onDismiss?: (id: number) => void;
 }
 
 export function FlashMessages({ messages, onDismiss, className = '' }: FlashMessagesProps) {
@@ -17,9 +17,9 @@ export function FlashMessages({ messages, onDismiss, className = '' }: FlashMess
 
   return (
     <div className={`mb-4 space-y-2 ${className}`.trim()}>
-      {messages.map((message, index) => (
+      {messages.map((message) => (
         <div
-          key={`${message.type}-${index}`}
+          key={message.id}
           role="alert"
           className={`mb-5 border-l-4 p-4 text-xs font-semibold rounded-r-lg ${
             typeClass[message.type] ?? 'bg-gray-50 border-gray-300 text-gray-800'
@@ -32,7 +32,7 @@ export function FlashMessages({ messages, onDismiss, className = '' }: FlashMess
                 type="button"
                 className="text-xs font-bold text-slate-400 hover:text-slate-600"
                 aria-label="Cerrar mensaje"
-                onClick={() => onDismiss(index)}
+                onClick={() => onDismiss(message.id)}
               >
                 ×
               </button>

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api } from '../api/client';
 import type { FlashMessage } from '../components';
@@ -10,7 +10,7 @@ interface AppContextValue {
   busy: boolean;
   refresh: () => Promise<Snapshot>;
   flash: (type: string, text: string) => void;
-  dismiss: (index: number) => void;
+  dismiss: (id: number) => void;
   run: <K extends keyof PlasticinaApi>(
     method: K,
     ...args: Parameters<PlasticinaApi[K]>
@@ -31,13 +31,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [messages, setMessages] = useState<FlashMessage[]>([]);
   const [busy, setBusy] = useState(false);
+  const sequenceRef = useRef(0);
+  const timersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
 
   const flash = useCallback((type: string, text: string) => {
-    setMessages((current) => [...current.slice(-3), { type, text }]);
+    sequenceRef.current += 1;
+    const id = sequenceRef.current;
+    setMessages((current) => [...current.slice(-3), { id, type, text }]);
+    const timer = setTimeout(() => {
+      timersRef.current.delete(id);
+      setMessages((current) => current.filter((message) => message.id !== id));
+    }, 2000);
+    timersRef.current.set(id, timer);
   }, []);
 
-  const dismiss = useCallback((index: number) => {
-    setMessages((current) => current.filter((_message, position) => position !== index));
+  const dismiss = useCallback((id: number) => {
+    const timer = timersRef.current.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
+    setMessages((current) => current.filter((message) => message.id !== id));
+  }, []);
+
+  useEffect(() => () => {
+    timersRef.current.forEach((timer) => clearTimeout(timer));
+    timersRef.current.clear();
   }, []);
 
   const refresh = useCallback(async () => {
