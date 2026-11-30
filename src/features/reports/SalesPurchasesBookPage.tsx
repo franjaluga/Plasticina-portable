@@ -12,7 +12,7 @@ const MONTH_OPTIONS: SelectOption[] = monthOptions().map((option) => ({
 }));
 
 export function SalesPurchasesBookPage() {
-  const { snapshot, run, busy, flash } = useApp();
+  const { snapshot, busy } = useApp();
   const navigate = useNavigate();
   const [typeVc, setTypeVc] = useState<'V' | 'C'>('V');
   const [month, setMonth] = useState(new Date().getMonth() + 1);
@@ -38,12 +38,6 @@ export function SalesPurchasesBookPage() {
     navigate(`/accounting/documents/query?${params.toString()}`);
   };
 
-  const handleRefresh = () => {
-    void run('getSnapshot')
-      .then(() => flash('success', 'Datos actualizados correctamente.'))
-      .catch(() => {});
-  };
-
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <PageHeader
@@ -51,16 +45,6 @@ export function SalesPurchasesBookPage() {
         subtitle="Consulta el libro de compras o ventas según el mes y año de registro."
         backHref="/reports/analytics"
         backLabel="Volver"
-        actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleRefresh}
-            className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-gray-300 rounded-lg hover:bg-slate-50 disabled:opacity-60"
-          >
-            Actualizar datos
-          </button>
-        }
       />
       <Card>
         <CardHeader title="Consulta de Compras o Ventas" />

@@ -17,7 +17,7 @@ const SALE_FORMAT_OPTIONS: SelectOption[] = [
 ];
 
 export function IngressImportPage() {
-  const { snapshot, run, busy, flash } = useApp();
+  const { snapshot } = useApp();
   const navigate = useNavigate();
   const [purchaseMonth, setPurchaseMonth] = useState(new Date().getMonth() + 1);
   const [salesMonth, setSalesMonth] = useState(new Date().getMonth() + 1);
@@ -60,12 +60,6 @@ export function IngressImportPage() {
     goSales();
   };
 
-  const refresh = () => {
-    void run('getSnapshot')
-      .then(() => flash('success', 'Datos actualizados correctamente.'))
-      .catch(() => {});
-  };
-
   return (
     <div className="max-w-5xl w-full mx-auto p-8">
       <PageHeader
@@ -73,16 +67,6 @@ export function IngressImportPage() {
         subtitle="Selecciona el tipo de documentos que deseas importar desde CSV."
         backHref="#/"
         backLabel="Volver al inicio"
-        actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={refresh}
-            className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-gray-300 rounded-lg hover:bg-slate-50"
-          >
-            Actualizar datos
-          </button>
-        }
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

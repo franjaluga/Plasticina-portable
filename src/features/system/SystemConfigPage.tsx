@@ -74,6 +74,12 @@ export function SystemConfigPage() {
       .catch(() => {});
   };
 
+  const handleRefreshSnapshot = () => {
+    void run('getSnapshot')
+      .then(() => flash('success', 'Datos actualizados correctamente.'))
+      .catch(() => {});
+  };
+
   const buttonClass = 'px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-gray-300 rounded-lg hover:bg-slate-50 disabled:opacity-60';
   const linkClass = 'inline-block px-3 py-2 text-xs font-semibold text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50';
 
@@ -150,6 +156,24 @@ export function SystemConfigPage() {
                 Exportar balance tributario
               </Link>
             </div>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader title="Opciones avanzadas" />
+          <CardBody>
+            <p className="mb-3 text-xs text-slate-500">
+              Vuelve a cargar el estado global desde la base de datos. Útil si los datos se modificaron
+              desde otra instancia o herramienta externa.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRefreshSnapshot}
+              className={buttonClass}
+            >
+              Actualizar datos
+            </button>
           </CardBody>
         </Card>
 

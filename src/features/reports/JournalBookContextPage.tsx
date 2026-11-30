@@ -19,7 +19,7 @@ function monthBounds(reference: string) {
 }
 
 export function JournalBookContextPage() {
-  const { snapshot, run, busy, flash } = useApp();
+  const { snapshot, busy, flash } = useApp();
   const navigate = useNavigate();
   const bounds = monthBounds(today());
   const [dateFrom, setDateFrom] = useState(bounds.from);
@@ -41,12 +41,6 @@ export function JournalBookContextPage() {
     navigate(`/reports/journal-book?${params.toString()}`);
   };
 
-  const handleRefresh = () => {
-    void run('getSnapshot')
-      .then(() => flash('success', 'Datos actualizados correctamente.'))
-      .catch(() => {});
-  };
-
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <PageHeader
@@ -54,16 +48,6 @@ export function JournalBookContextPage() {
         subtitle="Selecciona el rango de fechas para generar el libro diario"
         backHref="/reports/analytics"
         backLabel="Volver"
-        actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleRefresh}
-            className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-gray-300 rounded-lg hover:bg-slate-50 disabled:opacity-60"
-          >
-            Actualizar datos
-          </button>
-        }
       />
       <Card>
         <CardHeader title="Rango de fechas" />

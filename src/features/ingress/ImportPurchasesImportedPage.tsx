@@ -4,7 +4,7 @@ import { pendingDocuments } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
 export function ImportPurchasesImportedPage() {
-  const { snapshot, run, busy, flash } = useApp();
+  const { snapshot } = useApp();
 
   if (!snapshot) {
     return (
@@ -16,12 +16,6 @@ export function ImportPurchasesImportedPage() {
 
   const pendingCount = pendingDocuments(snapshot).length;
 
-  const refresh = () => {
-    void run('getSnapshot')
-      .then(() => flash('success', 'Datos actualizados correctamente.'))
-      .catch(() => {});
-  };
-
   return (
     <div className="max-w-3xl w-full mx-auto p-8">
       <PageHeader
@@ -29,16 +23,6 @@ export function ImportPurchasesImportedPage() {
         subtitle="Selecciona una opción para continuar"
         backHref="#/ingress/import"
         backLabel="Volver al importador"
-        actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={refresh}
-            className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-gray-300 rounded-lg hover:bg-slate-50"
-          >
-            Actualizar datos
-          </button>
-        }
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
