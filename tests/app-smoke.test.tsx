@@ -213,7 +213,11 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(redireccion.destino).toBe('/reports/analytics');
     const { container } = renderizar(redireccion.ruta);
 
-    expect(await screen.findByRole('heading', { name: 'Centro de análisis' })).toBeTruthy();
-    expect(container.textContent).toContain('Balance tributario');
+    expect(await screen.findByRole('heading', { name: 'Reportes y Análisis' })).toBeTruthy();
+    expect(container.textContent).toContain('Libro Diario');
+    expect(container.textContent).toContain('Libro Mayor');
+    expect(container.textContent).toContain('Libro de Compras y Ventas');
+    expect(container.textContent).toContain('Balance');
+    expect(container.textContent).not.toContain('Balance de 8 columnas');
   });
 });

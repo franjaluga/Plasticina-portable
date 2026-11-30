@@ -4,39 +4,39 @@ import { useApp } from '../../state/AppContext';
 
 const links = [
   {
-    title: 'Balance tributario',
-    description: 'Prepara el balance tributario de un periodo específico.',
+    title: 'Libro Diario',
+    description: 'Genera el libro diario contable por rango de fechas.',
+    href: '/reports/journal-book/context',
+  },
+  {
+    title: 'Balance',
+    description: 'Genera el balance tributario de 8 columnas por mes y año.',
     href: '/reports/balance-context',
   },
   {
-    title: 'Libro contable',
-    description: 'Consulta el libro contable por periodo y cuenta.',
+    title: 'Libro Mayor',
+    description: 'Consulta detallada de movimientos, cargos y abonos por cuenta contable.',
     href: '/reports/ledger-context',
   },
   {
-    title: 'Balance de 8 columnas',
-    description: 'Revisa el balance tributario acumulado.',
-    href: '/vc-documents/balance-tributario',
+    title: 'Libro de Compras y Ventas',
+    description: 'Consulta el libro de compras o ventas según el mes y año de registro.',
+    href: '/accounting/analytics',
   },
   {
-    title: 'Asientos del sistema',
-    description: 'Inspecciona los asientos generados automáticamente.',
+    title: 'Asientos del Sistema',
+    description: 'Consulta, filtros y exportación CSV de los asientos contables del sistema.',
     href: '/accounting/system-journals',
   },
   {
-    title: 'Auditoría',
-    description: 'Consulta el registro de movimientos y cambios.',
+    title: 'Auditoría V/C',
+    description: 'Auditoría de registros y gestión de eliminación de documentos o asientos.',
     href: '/accounting/reports/audit',
   },
   {
-    title: 'Pagos y cobros',
-    description: 'Revisa los saldos pendientes de documentos.',
+    title: 'Cobros y Pagos',
+    description: 'Gestión de saldos pendientes y pagos a proveedores o cobros a clientes.',
     href: '/accounting/payments',
-  },
-  {
-    title: 'Analítica contable',
-    description: 'Analiza el resultado por cuentas y categorías.',
-    href: '/accounting/analytics',
   },
 ];
 
@@ -54,7 +54,7 @@ export function AnalyticsHubPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
       <PageHeader
-        title="Centro de análisis"
+        title="Reportes y Análisis"
         subtitle={`Ejercicio ${snapshot.settings.workingYear}`}
         actions={
           <button

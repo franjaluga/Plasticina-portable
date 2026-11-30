@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Card,
   CardBody,
@@ -29,9 +29,16 @@ function downloadCsv(text: string, filename: string) {
 
 export function DocumentQueryPage() {
   const { snapshot, run, busy, flash } = useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [typeVc, setTypeVc] = useState('');
   const [month, setMonth] = useState('');
   const [year, setYear] = useState('');
+
+  useEffect(() => {
+    setTypeVc(searchParams.get('type_vc') ?? searchParams.get('typeVc') ?? '');
+    setMonth(searchParams.get('month') ?? '');
+    setYear(searchParams.get('year') ?? '');
+  }, [searchParams]);
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
@@ -54,6 +61,14 @@ export function DocumentQueryPage() {
         flash('success', 'CSV de documentos generado correctamente.');
       })
       .catch(() => {});
+  };
+
+  const syncParams = (next: { typeVc: string; month: string; year: string }) => {
+    const params = new URLSearchParams();
+    if (next.typeVc) params.set('type_vc', next.typeVc);
+    if (next.month) params.set('month', next.month);
+    if (next.year) params.set('year', next.year);
+    setSearchParams(params);
   };
 
   const columns: DataTableColumn<DocumentRow>[] = [
@@ -85,8 +100,10 @@ export function DocumentQueryPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
       <PageHeader
-        title="Consulta de documentos"
-        subtitle="Busca documentos registrados por tipo, mes y año"
+        title="Libro de Compras y Ventas"
+        subtitle="Consulta documentos registrados por tipo, mes y año"
+        backHref="/accounting/analytics"
+        backLabel="Volver"
         actions={
           <button
             type="button"
@@ -113,7 +130,10 @@ export function DocumentQueryPage() {
                 ]}
                 value={typeVc}
                 required={false}
-                onValueChange={setTypeVc}
+                onValueChange={(value) => {
+                  setTypeVc(value);
+                  syncParams({ typeVc: value, month, year });
+                }}
               />
             </Field>
             <Field label="Mes" htmlFor="queryMonth">
@@ -122,7 +142,10 @@ export function DocumentQueryPage() {
                 options={[{ value: '', label: 'Todos' }, ...monthOptions()]}
                 value={month}
                 required={false}
-                onValueChange={setMonth}
+                onValueChange={(value) => {
+                  setMonth(value);
+                  syncParams({ typeVc, month: value, year });
+                }}
               />
             </Field>
             <Field label="Año" htmlFor="queryYear">
@@ -134,7 +157,10 @@ export function DocumentQueryPage() {
                 ]}
                 value={year}
                 required={false}
-                onValueChange={setYear}
+                onValueChange={(value) => {
+                  setYear(value);
+                  syncParams({ typeVc, month, year: value });
+                }}
               />
             </Field>
           </div>

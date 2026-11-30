@@ -14,6 +14,9 @@ import { ImportSalesImportedPage } from '../features/ingress/ImportSalesImported
 import { AnalyticsHubPage } from '../features/reports/AnalyticsHubPage';
 import { BalanceContextPage } from '../features/reports/BalanceContextPage';
 import { LedgerContextPage } from '../features/reports/LedgerContextPage';
+import { JournalBookContextPage } from '../features/reports/JournalBookContextPage';
+import { JournalBookPage } from '../features/reports/JournalBookPage';
+import { SalesPurchasesBookPage } from '../features/reports/SalesPurchasesBookPage';
 import { SystemConfigPage } from '../features/system/SystemConfigPage';
 import { ExportPage } from '../features/system/ExportPage';
 import { OwnersIndexPage } from '../features/owners/OwnersIndexPage';
@@ -25,7 +28,7 @@ import { DocumentBatchProcessedPage } from '../features/documents/DocumentBatchP
 import { TaxBalancePage } from '../features/documents/TaxBalancePage';
 import { DocumentQueryPage } from '../features/documents/DocumentQueryPage';
 import { DocumentDetailPage } from '../features/documents/DocumentDetailPage';
-import { AccountingAnalyticsPage } from '../features/accounting/AccountingAnalyticsPage';
+
 import { AuditIndexPage } from '../features/accounting/AuditIndexPage';
 import { SystemJournalsPage } from '../features/accounting/SystemJournalsPage';
 import { JournalDetailPage } from '../features/accounting/JournalDetailPage';
@@ -55,6 +58,9 @@ export function AppRoutes() {
         <Route path="/reports/analytics" element={<AnalyticsHubPage />} />
         <Route path="/reports/balance-context" element={<BalanceContextPage />} />
         <Route path="/reports/ledger-context" element={<LedgerContextPage />} />
+        <Route path="/reports/journal-book/context" element={<JournalBookContextPage />} />
+        <Route path="/reports/journal-book" element={<JournalBookPage />} />
+        <Route path="/reports/journal-book/export-csv" element={<ExportPage />} />
         <Route path="/system/config" element={<SystemConfigPage />} />
         <Route path="/system/database/export" element={<ExportPage />} />
         <Route path="/accounting/system-journals/export-csv" element={<ExportPage />} />
@@ -68,7 +74,7 @@ export function AppRoutes() {
         <Route path="/vc-documents/balance-tributario" element={<TaxBalancePage />} />
         <Route path="/accounting/documents/query" element={<DocumentQueryPage />} />
         <Route path="/accounting/documents/:id" element={<DocumentDetailPage />} />
-        <Route path="/accounting/analytics" element={<AccountingAnalyticsPage />} />
+        <Route path="/accounting/analytics" element={<SalesPurchasesBookPage />} />
         <Route path="/accounting/reports" element={<Navigate replace to="/reports/analytics" />} />
         <Route path="/accounting/reports/audit" element={<AuditIndexPage />} />
         <Route path="/accounting/audit" element={<AuditIndexPage />} />

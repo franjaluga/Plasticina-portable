@@ -58,8 +58,10 @@ export function LedgerContextPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <PageHeader
-        title="Contexto del libro contable"
-        subtitle="Selecciona el periodo y la cuenta a consultar"
+        title="Libro Mayor"
+        subtitle="Consulta movimientos, cargos y abonos por cuenta contable"
+        backHref="/reports/analytics"
+        backLabel="Volver"
         actions={
           <button
             type="button"
@@ -104,10 +106,22 @@ export function LedgerContextPage() {
                 id="accountCode"
                 name="accountCode"
                 type="text"
+                list="ledger-account-codes"
                 value={accountCode}
                 onChange={(event) => setAccountCode(event.currentTarget.value)}
                 className={inputClass}
+                placeholder="Código o nombre"
               />
+              <datalist id="ledger-account-codes">
+                {snapshot.accounts
+                  .filter((account) => account.ownerId === snapshot.settings.activeOwnerId)
+                  .sort((a, b) => a.code.localeCompare(b.code))
+                  .map((account) => (
+                    <option key={account.id} value={account.code}>
+                      {account.code} - {account.name}
+                    </option>
+                  ))}
+              </datalist>
             </Field>
             <FormActions
               saving={busy}

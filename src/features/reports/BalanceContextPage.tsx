@@ -61,8 +61,10 @@ export function BalanceContextPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <PageHeader
-        title="Contexto del balance tributario"
-        subtitle="Selecciona el periodo para generar el balance"
+        title="Balance"
+        subtitle="Selecciona el periodo para generar el balance tributario de 8 columnas"
+        backHref="/reports/analytics"
+        backLabel="Volver"
         actions={
           <button
             type="button"

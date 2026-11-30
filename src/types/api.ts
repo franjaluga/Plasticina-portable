@@ -157,7 +157,8 @@ export type CsvKind =
   | 'tax-balance'
   | 'ledger'
   | 'documents'
-  | 'journals';
+  | 'journals'
+  | 'journal-book';
 
 export interface PlasticinaApi {
   getSnapshot(): Promise<Snapshot>;
