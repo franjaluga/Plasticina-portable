@@ -454,6 +454,9 @@ app-select, app-account-picker, .ui-select, .account-search-wrap:not(.flex) { di
 .ui-select.is-disabled .ui-select-trigger { opacity:0.55; cursor:not-allowed; background-color:#f1f5f9 }
 .min-w-0 { min-width:0px }
 .account-name-label { display:inline-block; max-width:220px }
+.account-input { min-width:320px }
+.account-input .account-search-wrap { min-width:320px }
+.hover\:text-slate-800:hover { color:#1e293b }
 .row-action-btn { display:inline-flex; align-items:center; justify-content:center; width:1.5rem; height:1.5rem; border-radius:9999px; font-size:0.875rem; line-height:1; font-weight:700; vertical-align:middle; padding:0 }
 .row-action-btn + .row-action-btn { margin-left:0.375rem }
 .row-insert-btn { background-color:#eef2ff; color:#4f46e5; border:1px solid #c7d2fe }

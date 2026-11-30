@@ -1,21 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  AccountPicker,
-  Card,
-  CardBody,
-  CardHeader,
-  Field,
-  FormActions,
-  NumberField,
-  PageHeader,
-  inputClass,
-} from '../../components';
+import { AccountPicker, NumberField } from '../../components';
 import type { AccountOption } from '../../components';
 import { number, today } from '../../lib/format';
-import { accountsFor } from '../../lib/selectors';
+import { accountsFor, activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
+import { ManualJournalForm, manualDateParts } from './ManualJournalForm';
 
 let lineCounter = 0;
 
@@ -232,6 +223,8 @@ export function ManualJournalCreatePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [dateValue, setDateValue] = useState(today());
+  const [month, setMonth] = useState(() => manualDateParts(today()).month);
+  const [year, setYear] = useState(() => manualDateParts(today()).year);
   const [description, setDescription] = useState('');
   const [lines, setLines] = useState<JournalLineState[]>(() => [
     { key: nextKey(), accountCode: '', componentName: 'custom', debit: 0, credit: 0 },
@@ -240,19 +233,35 @@ export function ManualJournalCreatePage() {
 
   useEffect(() => {
     const queryDate = searchParams.get('date');
-    if (queryDate) setDateValue(queryDate);
+    if (!queryDate) return;
+    setDateValue(queryDate);
+    const parts = manualDateParts(queryDate);
+    setMonth(parts.month);
+    setYear(parts.year);
   }, [searchParams]);
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 
   const accounts = accountsFor(snapshot);
+  const owner = activeOwner(snapshot);
+  const proposedEntryNumber = owner
+    ? snapshot.journals
+        .filter((journal) => journal.ownerId === owner.id && journal.year === year)
+        .reduce((max, journal) => Math.max(max, journal.entryNumber), 0) + 1
+    : 0;
+  const lastEntryNumber = proposedEntryNumber > 1 ? proposedEntryNumber - 1 : 0;
+  const entryNumberHelp = proposedEntryNumber > 0
+    ? `${lastEntryNumber > 0 ? `Último asiento N° ${lastEntryNumber} · ` : 'Sin asientos registrados · '}Próximo N° ${proposedEntryNumber}\nEl número definitivo se asigna al guardar; si otro asiento se registra primero, se recalculará automáticamente.`
+    : 'Seleccione una empresa activa para ver el número propuesto.';
   const totalDebit = lines.reduce((sum, line) => sum + line.debit, 0);
   const totalCredit = lines.reduce((sum, line) => sum + line.credit, 0);
-  const balanced = totalDebit > 0 && Math.round(totalDebit * 100) === Math.round(totalCredit * 100);
+  const balanced = totalDebit > 0 && Math.round(totalDebit) === Math.round(totalCredit);
 
-  const refresh = () => {
-    flash('info', 'Actualizando datos…');
-    void run('getSnapshot').catch(() => {});
+  const applyDate = (value: string) => {
+    setDateValue(value);
+    const parts = manualDateParts(value);
+    setMonth(parts.month);
+    setYear(parts.year);
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -291,64 +300,27 @@ export function ManualJournalCreatePage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-6 py-8">
-      <PageHeader
-        title="Nuevo Asiento Contable Manual"
-        subtitle="Registro de comprobante directo"
-        backHref="/"
-        backLabel="Volver"
-        actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={refresh}
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-          >
-            {busy ? 'Actualizando…' : 'Actualizar'}
-          </button>
-        }
-      />
-      <Card>
-        <CardHeader title="Datos del asiento" />
-        <CardBody>
-          <form onSubmit={submit}>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Fecha" required htmlFor="fecha-asiento">
-                <input
-                  id="fecha-asiento"
-                  type="date"
-                  value={dateValue}
-                  onChange={(event) => setDateValue(event.currentTarget.value)}
-                  className={inputClass}
-                  required
-                />
-              </Field>
-              <Field label="Glosa / Descripción General" required htmlFor="descripcion-asiento">
-                <input
-                  id="descripcion-asiento"
-                  type="text"
-                  value={description}
-                  onChange={(event) => setDescription(event.currentTarget.value)}
-                  placeholder="Ej: Registro de provisión de sueldos mes de agosto"
-                  className={inputClass}
-                  required
-                />
-              </Field>
-            </div>
-            <JournalLinesEditor
-              accounts={accounts}
-              lines={lines}
-              onLinesChange={setLines}
-              flash={flash}
-            />
-            <FormActions
-              onCancel={() => navigate('/')}
-              saveLabel="Guardar Asiento"
-              saving={busy}
-            />
-          </form>
-        </CardBody>
-      </Card>
-    </div>
+    <ManualJournalForm
+      title="Nuevo Asiento Contable Manual"
+      subtitle="Registro de comprobante directo"
+      backHref="/"
+      entryNumber={proposedEntryNumber || null}
+      entryNumberHelp={entryNumberHelp}
+      date={dateValue}
+      month={month}
+      year={year}
+      description={description}
+      lines={lines}
+      accounts={accounts}
+      busy={busy}
+      submitLabel="Guardar Asiento"
+      onDateChange={applyDate}
+      onMonthChange={setMonth}
+      onYearChange={setYear}
+      onDescriptionChange={setDescription}
+      onLinesChange={setLines}
+      onSubmit={submit}
+      flash={flash}
+    />
   );
 }
