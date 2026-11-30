@@ -16,6 +16,28 @@ export interface DocumentRow extends VcDocument {
   posted: boolean;
 }
 
+export interface DocumentBookTotals {
+  net: number;
+  exempt: number;
+  vatRec: number;
+  vatNoRec: number;
+  plusOthTax: number;
+  minusOthTax: number;
+  total: number;
+}
+
+export interface DocumentBookGroup {
+  documentTypeId: number;
+  documentTypeName: string;
+  rows: DocumentRow[];
+  totals: DocumentBookTotals;
+}
+
+export interface DocumentBook {
+  groups: DocumentBookGroup[];
+  totals: DocumentBookTotals;
+}
+
 export interface JournalRow extends Journal {
   effectiveDate: string;
   entityName: string;
@@ -95,6 +117,52 @@ export function documentRows(snapshot: Snapshot): DocumentRow[] {
       posted: snapshot.journals.some((journal) => journal.vcDocumentId === document.id),
     };
   });
+}
+
+const BOOK_AMOUNT_KEYS = ['net', 'exempt', 'vatRec', 'vatNoRec', 'plusOthTax', 'minusOthTax', 'total'] as const;
+
+function emptyBookTotals(): DocumentBookTotals {
+  return { net: 0, exempt: 0, vatRec: 0, vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 0 };
+}
+
+function roundBookTotals(totals: DocumentBookTotals): DocumentBookTotals {
+  BOOK_AMOUNT_KEYS.forEach((key) => {
+    totals[key] = Number(totals[key].toFixed(2));
+  });
+  return totals;
+}
+
+export function documentBookGroups(rows: DocumentRow[]): DocumentBook {
+  const groups = new Map<number, DocumentBookGroup>();
+  rows.forEach((row) => {
+    const group = groups.get(row.documentTypeId) ?? {
+      documentTypeId: row.documentTypeId,
+      documentTypeName: row.documentTypeName || `Tipo ${row.documentTypeId}`,
+      rows: [],
+      totals: emptyBookTotals(),
+    };
+    group.rows.push(row);
+    groups.set(row.documentTypeId, group);
+  });
+
+  const totals = emptyBookTotals();
+  const ordered = [...groups.values()]
+    .sort((left, right) => left.documentTypeId - right.documentTypeId)
+    .map((group) => {
+      group.rows.sort(
+        (left, right) => left.date.localeCompare(right.date) || left.folio - right.folio,
+      );
+      group.rows.forEach((row) => {
+        BOOK_AMOUNT_KEYS.forEach((key) => {
+          group.totals[key] += row[key];
+          totals[key] += row[key];
+        });
+      });
+      roundBookTotals(group.totals);
+      return group;
+    });
+
+  return { groups: ordered, totals: roundBookTotals(totals) };
 }
 
 export function pendingDocuments(snapshot: Snapshot): DocumentRow[] {

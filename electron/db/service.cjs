@@ -1073,42 +1073,86 @@ function createService(db) {
   }
 
   function documentRows(snap, params) {
+    const rows = [[
+      'Tipo Documento', 'Folio', 'Fecha', 'RUT', 'Razón Social',
+      'Neto', 'Exento', 'IVA Recuperable', 'IVA No Recuperable',
+      'Otros Impuestos (+)', 'Impuestos Retenidos (-)', 'Total',
+    ]];
     const owner = activeOwnerFrom(snap);
-    const rows = [['ID', 'Mes', 'Año', 'Tipo', 'RUT', 'Razón Social', 'Tipo Documento', 'Folio', 'Fecha', 'Fecha Centralización', 'Neto', 'Exento', 'IVA Rec.', 'IVA No Rec.', 'Otros Impuestos', 'Retenciones', 'Total', 'Contabilizado']];
     if (!owner) return rows;
     const month = param(params, ['month', 'mes'], null);
     const year = param(params, ['year'], null);
     const typeVc = param(params, ['typeVc', 'type_vc'], null);
+    const amountKeys = ['net', 'exempt', 'vatRec', 'vatNoRec', 'plusOthTax', 'minusOthTax', 'total'];
+    const groups = new Map();
     snap.documents
       .filter((document) => document.ownerId === owner.id)
       .filter((document) => month === null || document.monthRegister === Number(month))
       .filter((document) => year === null || document.yearRegister === Number(year))
       .filter((document) => typeVc === null || document.typeVc === String(typeVc).toUpperCase())
-      .sort((a, b) => a.yearRegister - b.yearRegister || a.monthRegister - b.monthRegister || a.folio - b.folio)
       .forEach((document) => {
-        const entity = snap.entities.find((item) => item.id === document.entityId);
         const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
+        const group = groups.get(document.documentTypeId) || {
+          doctype: document.documentTypeId,
+          name: type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
+          documents: [],
+          totals: { net: 0, exempt: 0, vatRec: 0, vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 0 },
+        };
+        group.documents.push(document);
+        groups.set(document.documentTypeId, group);
+      });
+
+    const totals = { net: 0, exempt: 0, vatRec: 0, vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 0 };
+    [...groups.values()]
+      .sort((a, b) => a.doctype - b.doctype)
+      .forEach((group) => {
+        group.documents.sort((a, b) => a.date.localeCompare(b.date) || a.folio - b.folio);
+        rows.push([`${group.doctype} - ${group.name}`, '', '', '', '', '', '', '', '', '', '', '']);
+        group.documents.forEach((document) => {
+          const entity = snap.entities.find((item) => item.id === document.entityId);
+          amountKeys.forEach((key) => {
+            group.totals[key] += document[key];
+            totals[key] += document[key];
+          });
+          rows.push([
+            '',
+            document.folio,
+            utils.formatDate(document.date),
+            entity ? entity.rut : '',
+            entity ? entity.name : '',
+            document.net,
+            document.exempt,
+            document.vatRec,
+            document.vatNoRec,
+            document.plusOthTax,
+            document.minusOthTax,
+            document.total,
+          ]);
+        });
         rows.push([
-          document.id,
-          utils.monthName(document.monthRegister),
-          document.yearRegister,
-          document.typeVc === 'V' ? 'Venta' : 'Compra',
-          entity ? entity.rut : '',
-          entity ? entity.name : '',
-          type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
-          document.folio,
-          utils.formatDate(document.date),
-          document.dateCentralize ? utils.formatDate(document.dateCentralize) : '',
-          document.net,
-          document.exempt,
-          document.vatRec,
-          document.vatNoRec,
-          document.plusOthTax,
-          document.minusOthTax,
-          document.total,
-          snap.journals.some((journal) => journal.vcDocumentId === document.id) ? 'Sí' : 'No',
+          'Subtotal', '', '', '', '',
+          utils.round2(group.totals.net),
+          utils.round2(group.totals.exempt),
+          utils.round2(group.totals.vatRec),
+          utils.round2(group.totals.vatNoRec),
+          utils.round2(group.totals.plusOthTax),
+          utils.round2(group.totals.minusOthTax),
+          utils.round2(group.totals.total),
         ]);
       });
+
+    if (groups.size > 0) {
+      rows.push([
+        'Total general', '', '', '', '',
+        utils.round2(totals.net),
+        utils.round2(totals.exempt),
+        utils.round2(totals.vatRec),
+        utils.round2(totals.vatNoRec),
+        utils.round2(totals.plusOthTax),
+        utils.round2(totals.minusOthTax),
+        utils.round2(totals.total),
+      ]);
+    }
     return rows;
   }
 

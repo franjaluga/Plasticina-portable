@@ -225,8 +225,12 @@ describe('servicio de base de datos', () => {
     })).toThrow(/excede el saldo pendiente/);
   });
 
-  it('exporta documentos a CSV en formato texto', () => {
+  it('exporta documentos a CSV en formato de libro agrupado', () => {
     servicio.createDocument(documento());
+    servicio.createDocument(documento({
+      documentTypeId: 39, folio: 2, date: `${inicial.settings.workingYear}-12-15`,
+      net: 50000, vatRec: 9500, total: 59500,
+    }));
     const texto = servicio.exportCsv({
       kind: 'documents', params: { month: 12, year: inicial.settings.workingYear },
     }) as string;
@@ -236,6 +240,17 @@ describe('servicio de base de datos', () => {
     expect(texto).toContain('Tipo Documento');
     expect(texto).toContain('11111111-1');
     expect(texto).toContain('119000');
+    expect(texto).toContain('59500');
+    expect(texto).toContain('Subtotal');
+    expect(texto).toContain('Total general');
+    expect(texto).toContain('178500');
+
+    const lineas = texto.split('\r\n');
+    const factura = lineas.findIndex((linea) => linea.startsWith('33 - Factura'));
+    const boleta = lineas.findIndex((linea) => linea.startsWith('39 - Boleta'));
+    expect(factura).toBeGreaterThan(0);
+    expect(boleta).toBeGreaterThan(factura);
+
     expect(() => servicio.exportCsv({ kind: 'desconocido' })).toThrow(/Tipo de exportación no soportado/);
   });
 

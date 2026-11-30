@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import {
-  Card,
-  CardBody,
-  CardHeader,
-  DataTable,
-  Field,
-  PageHeader,
-  Select,
-} from '../../components';
-import type { DataTableColumn } from '../../components';
-import { currentYear, date, money, monthOptions, yearOptions } from '../../lib/format';
-import { documentRows } from '../../lib/selectors';
-import type { DocumentRow } from '../../lib/selectors';
+import { Card, CardBody, CardHeader, Field, PageHeader, Select } from '../../components';
+import { currentYear, date, money, monthName, monthOptions, yearOptions } from '../../lib/format';
+import { documentBookGroups, documentRows } from '../../lib/selectors';
+import type { DocumentBookGroup, DocumentBookTotals } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
+
+const AMOUNT_COLUMNS: Array<{ key: keyof DocumentBookTotals; label: string }> = [
+  { key: 'net', label: 'Neto' },
+  { key: 'exempt', label: 'Exento' },
+  { key: 'vatRec', label: 'IVA recuperable' },
+  { key: 'vatNoRec', label: 'IVA no recuperable' },
+  { key: 'plusOthTax', label: 'Otros impuestos (+)' },
+  { key: 'minusOthTax', label: 'Impuestos retenidos (-)' },
+  { key: 'total', label: 'Total' },
+];
 
 function downloadCsv(text: string, filename: string) {
   const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
@@ -25,6 +26,68 @@ function downloadCsv(text: string, filename: string) {
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+function PeriodoLabel({ month, year }: { month: string; year: string }) {
+  const monthNumber = Number(month);
+  const label = monthNumber >= 1 && monthNumber <= 12
+    ? `${monthName(monthNumber).charAt(0).toUpperCase()}${monthName(monthNumber).slice(1)} / ${year}`
+    : year || 'Todos los periodos';
+  return <>{label}</>;
+}
+
+function SubtotalCells({ totals }: { totals: DocumentBookTotals }) {
+  return (
+    <>
+      {AMOUNT_COLUMNS.map((column) => (
+        <td key={column.key} className="px-4 py-2 text-right">
+          {money(totals[column.key])}
+        </td>
+      ))}
+    </>
+  );
+}
+
+function BookGroup({ group }: { group: DocumentBookGroup }) {
+  return (
+    <tbody className="divide-y divide-slate-200 bg-white">
+      <tr className="bg-slate-100">
+        <td colSpan={10} className="px-4 py-2 text-xs font-bold uppercase tracking-wide text-slate-700">
+          {group.documentTypeId} · {group.documentTypeName}
+        </td>
+      </tr>
+      {group.rows.map((row) => (
+        <tr key={row.id} className="hover:bg-gray-50">
+          <td className="px-4 py-3">
+            <Link
+              to={`/accounting/documents/${row.id}`}
+              className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+            >
+              {row.folio}
+            </Link>
+          </td>
+          <td className="px-4 py-3 whitespace-nowrap text-slate-600">{date(row.date)}</td>
+          <td className="px-4 py-3">
+            <span className="font-semibold text-slate-800">{row.entityRut}</span>
+            <span className="block max-w-[180px] truncate text-[11px] text-slate-500">
+              {row.entityName}
+            </span>
+          </td>
+          {AMOUNT_COLUMNS.map((column) => (
+            <td key={column.key} className="px-4 py-3 text-right">
+              {money(row[column.key])}
+            </td>
+          ))}
+        </tr>
+      ))}
+      <tr className="border-t border-slate-300 bg-slate-50 font-semibold text-slate-800">
+        <td colSpan={3} className="px-4 py-2 text-right uppercase">
+          Subtotal {group.documentTypeId}
+        </td>
+        <SubtotalCells totals={group.totals} />
+      </tr>
+    </tbody>
+  );
 }
 
 export function DocumentQueryPage() {
@@ -42,13 +105,16 @@ export function DocumentQueryPage() {
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
-  const allRows = documentRows(snapshot);
-  const rows = allRows.filter((row) => {
+  const activeOwnerId = snapshot.settings.activeOwnerId;
+  const rows = documentRows(snapshot).filter((row) => {
+    if (activeOwnerId !== null && row.ownerId !== activeOwnerId) return false;
     if (typeVc && row.typeVc !== typeVc) return false;
     if (month && String(row.monthRegister) !== month) return false;
     if (year && String(row.yearRegister) !== year) return false;
     return true;
   });
+  const book = documentBookGroups(rows);
+  const typeLabel = typeVc === 'C' ? 'Compras' : typeVc === 'V' ? 'Ventas' : 'Compras y Ventas';
 
   const handleDownload = () => {
     const params: Record<string, string> = {};
@@ -70,32 +136,6 @@ export function DocumentQueryPage() {
     if (next.year) params.set('year', next.year);
     setSearchParams(params);
   };
-
-  const columns: DataTableColumn<DocumentRow>[] = [
-    { key: 'id', label: 'ID' },
-    { key: 'typeVc', label: 'Tipo', render: (row) => (row.typeVc === 'V' ? 'Venta' : 'Compra') },
-    { key: 'monthRegister', label: 'Mes' },
-    { key: 'yearRegister', label: 'Año' },
-    { key: 'entityRut', label: 'RUT' },
-    { key: 'entityName', label: 'Razón social' },
-    { key: 'documentTypeName', label: 'Tipo de documento' },
-    { key: 'folio', label: 'Folio' },
-    { key: 'date', label: 'Fecha', render: (row) => date(row.date) },
-    { key: 'total', label: 'Total', className: 'text-right', render: (row) => money(row.total) },
-    { key: 'posted', label: 'Estado', render: (row) => (row.posted ? 'Contabilizado' : 'Pendiente') },
-    {
-      key: 'detail',
-      label: 'Detalle',
-      render: (row) => (
-        <Link
-          to={`/accounting/documents/${row.id}`}
-          className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
-        >
-          Ver
-        </Link>
-      ),
-    },
-  ];
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
@@ -168,14 +208,53 @@ export function DocumentQueryPage() {
       </Card>
 
       <Card>
-        <CardHeader title={`Documentos encontrados: ${rows.length}`} />
+        <CardHeader
+          title={
+            <>
+              Registro de {typeLabel} · Periodo: <PeriodoLabel month={month} year={year} />
+            </>
+          }
+        />
         <CardBody>
-          <DataTable
-            columns={columns}
-            rows={rows}
-            keyOf={(row) => row.id}
-            emptyMessage="No se encontraron documentos con los filtros seleccionados."
-          />
+          <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white shadow-sm">
+            <table className="table-auto min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead className="bg-gray-800 text-[11px] font-bold uppercase tracking-wider text-white">
+                <tr>
+                  <th className="px-4 py-3 text-left">Folio</th>
+                  <th className="px-4 py-3 text-left">Fecha</th>
+                  <th className="px-4 py-3 text-left">RUT / Entidad</th>
+                  {AMOUNT_COLUMNS.map((column) => (
+                    <th key={column.key} className="px-4 py-3 text-right">
+                      {column.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              {book.groups.length > 0 ? (
+                <>
+                  {book.groups.map((group) => (
+                    <BookGroup key={group.documentTypeId} group={group} />
+                  ))}
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-800 bg-gray-800 font-bold text-white">
+                      <td colSpan={3} className="px-4 py-3 text-right uppercase">
+                        Total general
+                      </td>
+                      <SubtotalCells totals={book.totals} />
+                    </tr>
+                  </tfoot>
+                </>
+              ) : (
+                <tbody>
+                  <tr>
+                    <td colSpan={10} className="px-4 py-8 text-center text-sm text-slate-500">
+                      No se encontraron documentos con los filtros seleccionados.
+                    </td>
+                  </tr>
+                </tbody>
+              )}
+            </table>
+          </div>
         </CardBody>
       </Card>
     </div>

@@ -7,7 +7,7 @@ import { useApp } from '../../state/AppContext';
 import type { JournalEntry } from '../../types/api';
 
 export function JournalDetailPage() {
-  const { snapshot, run, busy, flash } = useApp();
+  const { snapshot, run, busy } = useApp();
   const { id: idParam } = useParams();
   const navigate = useNavigate();
 
@@ -15,11 +15,6 @@ export function JournalDetailPage() {
 
   const id = Number(idParam);
   const detail = Number.isInteger(id) ? journalDetail(snapshot, id) : null;
-
-  const refresh = () => {
-    flash('info', 'Actualizando datos…');
-    void run('getSnapshot').catch(() => {});
-  };
 
   if (!detail) {
     return (
@@ -46,15 +41,6 @@ export function JournalDetailPage() {
       render: (entry) => snapshot.accounts.find((account) => account.code === entry.accountCode)?.name ?? 'Cuenta Sin Nombre',
     },
     {
-      key: 'componentName',
-      label: 'Componente',
-      render: (entry) => (
-        <span className="rounded bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-          {entry.componentName}
-        </span>
-      ),
-    },
-    {
       key: 'debit',
       label: 'Debe',
       className: 'text-right font-mono',
@@ -75,14 +61,6 @@ export function JournalDetailPage() {
         subtitle={`Asiento N°: ${journal.entryNumber} · Año: ${journal.year}`}
         actions={
           <>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={refresh}
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-            >
-              {busy ? 'Actualizando…' : 'Actualizar'}
-            </button>
             <Link
               to="/accounting/system-journals"
               className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  documentBookGroups,
   documentRows,
   filterDocuments,
   paidAmount,
@@ -152,6 +153,33 @@ describe('selectores de documentos y contabilidad', () => {
     expect(documentRows(captura)[0].posted).toBe(true);
     expect(filterDocuments(pendientes, { rut: '11.111', documentTypeId: '33', folio: '2' })
       .map((fila) => fila.id)).toEqual([2]);
+  });
+
+  it('agrupa el libro por tipo de documento, ordena por fecha y calcula subtotales', () => {
+    const captura = instantanea({
+      documents: [
+        documento(1, {
+          folio: 3, documentTypeId: 39, date: '2025-06-20',
+          net: 500, exempt: 100, vatRec: 95, plusOthTax: 10, minusOthTax: 5, total: 700,
+        }),
+        documento(2, { folio: 2, documentTypeId: 33, date: '2025-06-10' }),
+        documento(3, { folio: 1, documentTypeId: 33, date: '2025-06-05', net: 2000, vatRec: 380, total: 2380 }),
+        documento(4, { folio: 4, documentTypeId: 39, date: '2025-06-01', net: 300, vatRec: 57, total: 357 }),
+      ],
+    });
+
+    const libro = documentBookGroups(documentRows(captura));
+    expect(libro.groups.map((grupo) => grupo.documentTypeId)).toEqual([33, 39]);
+    expect(libro.groups[0]).toMatchObject({ documentTypeName: 'Factura Electrónica' });
+    expect(libro.groups[0].rows.map((fila) => fila.folio)).toEqual([1, 2]);
+    expect(libro.groups[0].totals).toMatchObject({ net: 3000, vatRec: 570, total: 3570 });
+    expect(libro.groups[1].rows.map((fila) => fila.folio)).toEqual([4, 3]);
+    expect(libro.groups[1].totals).toMatchObject({
+      net: 800, exempt: 100, vatRec: 152, plusOthTax: 10, minusOthTax: 5, total: 1057,
+    });
+    expect(libro.totals).toMatchObject({
+      net: 3800, exempt: 100, vatRec: 722, plusOthTax: 10, minusOthTax: 5, total: 4627,
+    });
   });
 
   it('compone las fechas efectivas y los datos de los asientos del sistema', () => {
