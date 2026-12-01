@@ -32,9 +32,19 @@ export function DocumentPendingPage() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [netAccounts, setNetAccounts] = useState<Record<number, string>>({});
   const [description, setDescription] = useState('');
+  const [postMode, setPostMode] = useState<'individual' | 'lote'>('individual');
+  const [batchAccount, setBatchAccount] = useState('');
+  const activeOwnerId = snapshot?.settings.activeOwnerId ?? null;
   const rows = useMemo(
-    () => (snapshot ? filterDocuments(pendingDocuments(snapshot), filters) : []),
-    [snapshot, filters],
+    () => (snapshot
+      ? filterDocuments(
+        pendingDocuments(snapshot).filter(
+          (row) => activeOwnerId === null || row.ownerId === activeOwnerId,
+        ),
+        filters,
+      )
+      : []),
+    [snapshot, filters, activeOwnerId],
   );
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
@@ -58,18 +68,29 @@ export function DocumentPendingPage() {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (selectedIds.length === 0) {
+    if (selectedRows.length === 0) {
       flash('warning', 'Seleccione al menos un documento para contabilizar.');
       return;
     }
-    const ids = [...selectedIds];
+    const ids = selectedRows.map((row) => row.id);
     const accounts: Record<number, string> = {};
-    ids.forEach((id) => {
-      accounts[id] = String(netAccounts[id] ?? '').trim();
-    });
-    if (ids.some((id) => accounts[id] === '')) {
-      flash('error', 'Debe indicar la cuenta contable del Neto en cada documento seleccionado.');
-      return;
+    if (postMode === 'lote') {
+      const sharedAccount = String(batchAccount).trim();
+      if (sharedAccount === '') {
+        flash('error', 'Debe indicar la cuenta contable del lote.');
+        return;
+      }
+      ids.forEach((id) => {
+        accounts[id] = sharedAccount;
+      });
+    } else {
+      ids.forEach((id) => {
+        accounts[id] = String(netAccounts[id] ?? '').trim();
+      });
+      if (ids.some((id) => accounts[id] === '')) {
+        flash('error', 'Debe indicar la cuenta contable del Neto en cada documento seleccionado.');
+        return;
+      }
     }
     void run('batchPostDocuments', { ids, netAccounts: accounts, description })
       .then(({ result }) => {
@@ -192,6 +213,29 @@ export function DocumentPendingPage() {
             }
           />
           <CardBody>
+            <div className="mb-4 flex flex-wrap items-center gap-4 border-b border-slate-200 pb-3 text-xs text-slate-700">
+              <span className="font-semibold">Modo de contabilización</span>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="postMode"
+                  value="individual"
+                  checked={postMode === 'individual'}
+                  onChange={() => setPostMode('individual')}
+                />
+                Individual
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="postMode"
+                  value="lote"
+                  checked={postMode === 'lote'}
+                  onChange={() => setPostMode('lote')}
+                />
+                Por lote
+              </label>
+            </div>
             <DataTable
               columns={columns}
               rows={rows}
@@ -201,7 +245,7 @@ export function DocumentPendingPage() {
           </CardBody>
         </Card>
 
-        {selectedRows.length > 0 && (
+        {selectedRows.length > 0 && postMode === 'individual' && (
           <Card className="mb-4">
             <CardHeader title="Cuentas contables del Neto" />
             <CardBody>
@@ -232,6 +276,39 @@ export function DocumentPendingPage() {
                 <input
                   id="description"
                   name="description"
+                  type="text"
+                  value={description}
+                  onChange={(event) => setDescription(event.currentTarget.value)}
+                  placeholder="Glosa para los asientos contables"
+                  className={inputClass}
+                />
+              </Field>
+            </CardBody>
+          </Card>
+        )}
+
+        {selectedRows.length > 0 && postMode === 'lote' && (
+          <Card className="mb-4">
+            <CardHeader title="Contabilización por lote" />
+            <CardBody>
+              <p className="mb-4 text-xs text-slate-500">
+                La cuenta y la glosa se aplicarán a los {selectedRows.length} documento(s) seleccionado(s).
+              </p>
+              <Field label="Cuenta contable del Neto">
+                <AccountPicker
+                  name="batch_net_account[code]"
+                  value={batchAccount}
+                  accounts={snapshot.accounts}
+                  ownerId={activeOwnerId}
+                  placeholder="Código o nombre de cuenta"
+                  onError={(mensaje) => flash('error', mensaje)}
+                  onValueChange={setBatchAccount}
+                />
+              </Field>
+              <Field label="Glosa" htmlFor="batchDescription">
+                <input
+                  id="batchDescription"
+                  name="batch_description"
                   type="text"
                   value={description}
                   onChange={(event) => setDescription(event.currentTarget.value)}

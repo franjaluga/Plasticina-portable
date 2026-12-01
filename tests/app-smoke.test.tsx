@@ -78,7 +78,7 @@ describe('recorrido de vistas de la aplicación', () => {
     );
   }
 
-  function crearDocumentoPendiente(): number {
+  function crearDocumentoPendiente(folio = 1): number {
     const anio = servicio.getSnapshot().settings.workingYear;
     servicio.createDocument({
       monthRegister: 12,
@@ -87,7 +87,7 @@ describe('recorrido de vistas de la aplicación', () => {
       rut: '11111111-1',
       entityName: 'Cliente Prueba',
       documentTypeId: 33,
-      folio: 1,
+      folio,
       date: `${anio}-12-01`,
       net: 100000,
       exempt: 0,
@@ -97,7 +97,8 @@ describe('recorrido de vistas de la aplicación', () => {
       minusOthTax: 0,
       total: 119000,
     });
-    return (servicio.getSnapshot() as Snapshot).documents[0].id;
+    const documentos = (servicio.getSnapshot() as Snapshot).documents;
+    return documentos.find((document) => document.folio === folio)!.id;
   }
 
   it('muestra coincidencias por código o nombre en la cuenta del Neto', async () => {
@@ -130,6 +131,32 @@ describe('recorrido de vistas de la aplicación', () => {
     fireEvent.submit(entrada.closest('form')!);
 
     expect(await screen.findByText(/No existe una cuenta contable que coincida/)).toBeTruthy();
+  });
+
+  it('contabiliza un lote con una cuenta y glosa compartidas', async () => {
+    crearDocumentoPendiente(1);
+    crearDocumentoPendiente(2);
+    const { container } = renderizar('/vc-documents/pendientes');
+
+    await waitFor(() => expect(container.textContent).toContain('Cliente Prueba'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar todos los documentos' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Por lote' }));
+
+    const entrada = screen.getByRole('combobox') as HTMLInputElement;
+    fireEvent.change(entrada, { target: { value: 'Ventas' } });
+    fireEvent.keyDown(entrada, { key: 'ArrowDown' });
+
+    const opcion = await screen.findByRole('option', { name: /4010110.*VENTAS Y SERVICIOS AFECTOS/i });
+    fireEvent.mouseDown(opcion);
+
+    fireEvent.change(screen.getByLabelText('Glosa'), { target: { value: 'Lote de ventas' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Contabilizar seleccionados' }));
+
+    await waitFor(() => {
+      const snapshot = servicio.getSnapshot() as Snapshot;
+      expect(snapshot.journals).toHaveLength(2);
+      expect(snapshot.journals.every((journal) => journal.description === 'Lote de ventas')).toBe(true);
+    });
   });
 
   it('muestra el index con la estética histórica y la versión general de la aplicación', async () => {
