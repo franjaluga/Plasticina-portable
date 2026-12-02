@@ -4,7 +4,7 @@ import { FlashMessages } from '../src/components/FlashMessages';
 import { AppProvider, useApp } from '../src/state/AppContext';
 
 const snapshot = {
-  settings: { activeOwnerId: 1, workingYear: 2026 },
+  settings: { activeOwnerId: 1, workingYear: 2026, cashAccountCodes: [] },
   owners: [],
 };
 

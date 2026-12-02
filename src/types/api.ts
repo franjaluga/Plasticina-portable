@@ -94,6 +94,7 @@ export interface TemplateItem {
 export interface Settings {
   workingYear: number;
   activeOwnerId: number | null;
+  cashAccountCodes: string[];
 }
 
 export interface Snapshot {
@@ -158,7 +159,8 @@ export type CsvKind =
   | 'ledger'
   | 'documents'
   | 'journals'
-  | 'journal-book';
+  | 'journal-book'
+  | 'cash-book';
 
 export interface PlasticinaApi {
   getSnapshot(): Promise<Snapshot>;
@@ -243,6 +245,7 @@ export interface PlasticinaApi {
     year: number;
   }): Promise<Snapshot>;
   importGenericCsv(payload: { text: string }): Promise<Snapshot>;
+  setCashAccounts(payload: { codes: string[] }): Promise<Snapshot>;
   exportCsv(payload: { kind: CsvKind; params?: Record<string, unknown> }): Promise<string>;
   exportJson(): Promise<string>;
   importJson(payload: { text: string }): Promise<Snapshot>;

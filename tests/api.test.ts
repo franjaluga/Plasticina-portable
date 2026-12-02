@@ -12,7 +12,7 @@ const instantanea = {
   journalEntries: [],
   templates: [],
   templateItems: [],
-  settings: { workingYear: 2026, activeOwnerId: null },
+  settings: { workingYear: 2026, activeOwnerId: null, cashAccountCodes: [] },
 } as Snapshot;
 
 describe('cliente de la API de escritorio', () => {

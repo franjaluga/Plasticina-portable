@@ -6,6 +6,7 @@ import { MemoryRouter, Navigate, Route } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/app/routes';
 import { APP_VERSION } from '../src/config/app';
+import { monthEnd } from '../src/lib/format';
 import { AppProvider } from '../src/state/AppContext';
 import type { Snapshot } from '../src/types/api';
 
@@ -185,9 +186,14 @@ describe('recorrido de vistas de la aplicación', () => {
   });
 
   it('muestra el balance generado con la estética de 0.1.0', async () => {
-    const anio = servicio.getSnapshot().settings.workingYear;
+    const inicial = servicio.getSnapshot() as Snapshot;
+    const anio = inicial.settings.workingYear;
+    const owner = inicial.owners.find((item) => item.id === inicial.settings.activeOwnerId);
+    const month = owner?.startMonth ?? 1;
+    const mes = String(month).padStart(2, '0');
+    const periodEnd = monthEnd(anio, month);
     servicio.createManualJournal({
-      date: `${anio}-11-15`,
+      date: `${anio}-${mes}-15`,
       description: 'Asiento para el balance',
       entries: [
         { accountCode: '1010101', debit: 500, credit: 0 },
@@ -195,12 +201,14 @@ describe('recorrido de vistas de la aplicación', () => {
       ],
     });
 
-    const { container } = renderizar(`/vc-documents/balance-tributario?year=${anio}&month=11`);
+    const { container } = renderizar(`/vc-documents/balance-tributario?year=${anio}&month=${month}`);
 
     await waitFor(() => expect(container.textContent).toContain('Balance Tributario de 8 Columnas'));
     expect(container.textContent).toContain('Empresa:');
     expect(container.textContent).toContain('RUT:');
-    expect(container.textContent).toContain(`Periodo Comercial: 01/01/${anio} al 30/11/${anio}`);
+    expect(container.textContent).toContain(
+      `Periodo Comercial: 01/01/${anio} al ${periodEnd.slice(8, 10)}/${mes}/${anio}`,
+    );
     for (const texto of ['Cuenta Contable', 'Sumas', 'Saldos', 'Inventario', 'Resultados']) {
       expect(container.textContent).toContain(texto);
     }
@@ -236,6 +244,16 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(contenedor.textContent?.trim()).not.toBe('');
   });
 
+  it('muestra el control de documentos en un acordeón colapsado', async () => {
+    const { container } = renderizar('/reports/cash-book');
+
+    await waitFor(() => expect(container.textContent).toContain('Libro de Caja 14D'));
+    const summary = screen.getByText(/Control de documentos/);
+    const details = summary.closest('details');
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute('open')).toBe(false);
+  });
+
   it('redirige la ruta anterior de reportes al centro de análisis', async () => {
     expect(redireccion.destino).toBe('/reports/analytics');
     const { container } = renderizar(redireccion.ruta);
@@ -243,6 +261,7 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(await screen.findByRole('heading', { name: 'Reportes y Análisis' })).toBeTruthy();
     expect(container.textContent).toContain('Libro Diario');
     expect(container.textContent).toContain('Libro Mayor');
+    expect(container.textContent).toContain('Libro de Caja 14D');
     expect(container.textContent).toContain('Libro de Compras y Ventas');
     expect(container.textContent).toContain('Balance');
     expect(container.textContent).not.toContain('Balance de 8 columnas');

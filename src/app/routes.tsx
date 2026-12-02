@@ -13,6 +13,8 @@ import { ImportSalesPreviewPage } from '../features/ingress/ImportSalesPreviewPa
 import { ImportSalesImportedPage } from '../features/ingress/ImportSalesImportedPage';
 import { AnalyticsHubPage } from '../features/reports/AnalyticsHubPage';
 import { BalanceContextPage } from '../features/reports/BalanceContextPage';
+import { CashBookContextPage } from '../features/reports/CashBookContextPage';
+import { CashBookPage } from '../features/reports/CashBookPage';
 import { LedgerContextPage } from '../features/reports/LedgerContextPage';
 import { JournalBookContextPage } from '../features/reports/JournalBookContextPage';
 import { JournalBookPage } from '../features/reports/JournalBookPage';
@@ -61,6 +63,9 @@ export function AppRoutes() {
         <Route path="/reports/journal-book/context" element={<JournalBookContextPage />} />
         <Route path="/reports/journal-book" element={<JournalBookPage />} />
         <Route path="/reports/journal-book/export-csv" element={<ExportPage />} />
+        <Route path="/reports/cash-book/context" element={<CashBookContextPage />} />
+        <Route path="/reports/cash-book" element={<CashBookPage />} />
+        <Route path="/reports/cash-book/export-csv" element={<ExportPage />} />
         <Route path="/system/config" element={<SystemConfigPage />} />
         <Route path="/system/database/export" element={<ExportPage />} />
         <Route path="/accounting/system-journals/export-csv" element={<ExportPage />} />

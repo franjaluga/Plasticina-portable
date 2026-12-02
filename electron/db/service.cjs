@@ -367,6 +367,21 @@ function createService(db) {
     return snapshot();
   }
 
+  function setCashAccounts(payload) {
+    const owner = requireActiveOwner();
+    const source = payload || {};
+    const incoming = Array.isArray(source.codes) ? source.codes : [];
+    const codes = [];
+    incoming.forEach((value) => {
+      const code = String(value === null || value === undefined ? '' : value).trim();
+      if (!code) return;
+      utils.assert(accountsRepo.byCode(db, owner.id, code), `La cuenta ${code} no existe para la empresa activa.`);
+      if (!codes.includes(code)) codes.push(code);
+    });
+    run(() => settingsRepo.set(db, `cash_accounts_${owner.id}`, JSON.stringify(codes)));
+    return snapshot();
+  }
+
   function createOwner(payload) {
     const source = payload || {};
     const errors = [];
@@ -1263,6 +1278,154 @@ function createService(db) {
     return rows;
   }
 
+  function cashBookRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
+    const rows = [[
+      'N° Correlativo', 'Tipo Operación', 'N° Documento', 'Tipo Documento',
+      'RUT Emisor', 'Fecha Operación', 'Glosa Operación', 'Monto Total Flujo',
+      'Monto Base Imponible',
+    ]];
+    const totals = { inflow: 0, outflow: 0, taxableInflow: 0, taxableOutflow: 0 };
+    const control = [];
+    if (owner) {
+      const cashCodes = new Set(Array.isArray(snap.settings.cashAccountCodes) ? snap.settings.cashAccountCodes : []);
+      const documents = new Map();
+      snap.documents.forEach((document) => {
+        if (document.ownerId === owner.id) documents.set(document.id, document);
+      });
+      const controlIds = [];
+      let correlative = 0;
+      snap.journals
+        .filter((journal) => journal.ownerId === owner.id)
+        .filter((journal) => Number(journal.date.slice(0, 4)) === year && Number(journal.date.slice(5, 7)) === month)
+        .filter((journal) => {
+          if (cashCodes.size === 0) return false;
+          return snap.journalEntries.some(
+            (entry) => entry.journalId === journal.id && cashCodes.has(entry.accountCode),
+          );
+        })
+        .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
+        .forEach((journal) => {
+          const document = journal.refDocPayed === null ? undefined : documents.get(journal.refDocPayed);
+          if (document) {
+            const entity = snap.entities.find((item) => item.id === document.entityId);
+            const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
+            const sale = document.typeVc === 'V';
+            const amount = journal.totalDebit !== 0 ? journal.totalDebit : journal.totalCredit;
+            const base = utils.round2(document.net + document.exempt);
+            const flow = sale ? amount : -amount;
+            const taxable = sale ? base : -base;
+            if (sale) {
+              totals.inflow += flow;
+              totals.taxableInflow += taxable;
+            } else {
+              totals.outflow += flow;
+              totals.taxableOutflow += taxable;
+            }
+            if (!controlIds.includes(document.id)) controlIds.push(document.id);
+            correlative += 1;
+            rows.push([
+              correlative,
+              sale ? 1 : 2,
+              document.folio,
+              type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
+              entity ? entity.rut : '',
+              utils.formatDate(journal.date),
+              sale ? 'Cobro a clientes' : 'Pago a Proveedores',
+              utils.round2(flow),
+              utils.round2(taxable),
+            ]);
+            return;
+          }
+          const glosa = String(journal.description || '').trim() || 'Asiento manual';
+          snap.journalEntries
+            .filter((entry) => entry.journalId === journal.id && cashCodes.has(entry.accountCode))
+            .sort((left, right) => left.id - right.id)
+            .forEach((entry) => {
+              if (entry.debit !== 0) {
+                const flow = utils.round2(entry.debit);
+                totals.inflow += flow;
+                correlative += 1;
+                rows.push([
+                  correlative,
+                  1,
+                  journal.entryNumber,
+                  'Asiento manual',
+                  '',
+                  utils.formatDate(journal.date),
+                  glosa,
+                  flow,
+                  0,
+                ]);
+              }
+              if (entry.credit !== 0) {
+                const flow = utils.round2(-entry.credit);
+                totals.outflow += flow;
+                correlative += 1;
+                rows.push([
+                  correlative,
+                  2,
+                  journal.entryNumber,
+                  'Asiento manual',
+                  '',
+                  utils.formatDate(journal.date),
+                  glosa,
+                  flow,
+                  0,
+                ]);
+              }
+            });
+        });
+      controlIds.forEach((documentId) => {
+        const document = documents.get(documentId);
+        if (!document) return;
+        const entity = snap.entities.find((item) => item.id === document.entityId);
+        const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
+        const sale = document.typeVc === 'V';
+        const paid = journalsRepo.paidAmount(
+          db,
+          owner.id,
+          document.id,
+          sale ? '1010401' : '2010201',
+          sale ? 'credit' : 'debit',
+        );
+        const balance = utils.round2(document.total - paid);
+        control.push([
+          sale ? 'RV' : 'RC',
+          type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
+          entity ? entity.rut : '',
+          entity ? entity.name : '',
+          document.folio,
+          utils.round2(document.total),
+          utils.round2(paid),
+          balance,
+          Math.abs(balance) < 0.01 ? 'Conciliado' : (paid > 0 ? 'Parcial' : 'Pendiente'),
+        ]);
+      });
+    }
+    rows.push([]);
+    rows.push(['Saldos totales y Libro de Caja']);
+    rows.push(['  Flujo de Ingreso y Egreso']);
+    rows.push(['    Total Monto Flujo de Ingresos', utils.round2(totals.inflow)]);
+    rows.push(['    Total Monto Flujo de Egresos', utils.round2(totals.outflow)]);
+    rows.push(['    Saldo Flujo de Caja', utils.round2(totals.inflow + totals.outflow)]);
+    rows.push(['  Montos que afectan a la Base Imponible']);
+    rows.push(['    Ingresos', utils.round2(totals.taxableInflow)]);
+    rows.push(['    Egresos', utils.round2(totals.taxableOutflow)]);
+    rows.push(['    Resultado Neto', utils.round2(totals.taxableInflow + totals.taxableOutflow)]);
+    rows.push([]);
+    rows.push(['Control de Documentos']);
+    rows.push([
+      'Registro', 'Tipo Documento', 'RUT', 'Razón Social', 'Folio',
+      'Total Facturado', 'Cobros/Pagos', 'Saldo Pendiente', 'Estado',
+    ]);
+    if (control.length === 0) rows.push(['Sin documentos conciliados en el periodo']);
+    control.forEach((row) => rows.push(row));
+    return rows;
+  }
+
   function exportCsv(payload) {
     const source = payload || {};
     const snap = snapshot();
@@ -1276,6 +1439,9 @@ function createService(db) {
         break;
       case 'journal-book':
         rows = journalBookRows(snap, source.params);
+        break;
+      case 'cash-book':
+        rows = cashBookRows(snap, source.params);
         break;
       case 'documents':
         rows = documentRows(snap, source.params);
@@ -1370,6 +1536,7 @@ function createService(db) {
   return {
     getSnapshot,
     setWorkingYear,
+    setCashAccounts,
     createOwner,
     updateOwner,
     activateOwner,

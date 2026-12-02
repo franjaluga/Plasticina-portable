@@ -43,6 +43,9 @@ export function ExportPage() {
     } else if (location.pathname === '/reports/journal-book/export-csv') {
       kind = 'journal-book';
       filename = 'libro-diario.csv';
+    } else if (location.pathname === '/reports/cash-book/export-csv') {
+      kind = 'cash-book';
+      filename = 'libro-caja-14d.csv';
     }
 
     if (!kind) {

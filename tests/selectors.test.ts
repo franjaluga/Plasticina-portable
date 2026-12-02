@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cashBook,
   documentBookGroups,
   documentRows,
   filterDocuments,
@@ -125,7 +126,7 @@ function instantanea(cambios: Partial<Snapshot> = {}): Snapshot {
     journalEntries: [],
     templates: [],
     templateItems: [],
-    settings: { workingYear: 2025, activeOwnerId: 1 },
+    settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'] },
     ...cambios,
   };
 }
@@ -288,6 +289,91 @@ describe('selectores de documentos y contabilidad', () => {
     expect(pendientes[0]).toMatchObject({ paid: 400, balance: 600 });
     expect(pendientes[1]).toMatchObject({ paid: 200, balance: 300 });
     expect(paidAmount(captura, captura.documents[2])).toBe(100);
+  });
+
+  it('genera el libro de caja con movimientos, totales y control de documentos', () => {
+    const captura = instantanea({
+      settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'] },
+      documents: [
+        documento(1, { folio: 1, net: 1000, total: 1190 }),
+        documento(2, { folio: 2, typeVc: 'C', net: 500, exempt: 0, total: 500 }),
+      ],
+      journals: [
+        asiento(1, { refDocPayed: 1, date: '2025-06-20', totalDebit: 1190, totalCredit: 1190 }),
+        asiento(2, { refDocPayed: 2, date: '2025-06-21', totalDebit: 500, totalCredit: 500 }),
+        asiento(3, { refDocPayed: 1, date: '2025-07-01', totalDebit: 1, totalCredit: 1 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 1190, 0, 'bank'),
+        partida(2, 1, '1010401', 0, 1190, 'total'),
+        partida(3, 2, '1010101', 0, 500, 'bank'),
+        partida(4, 2, '2010201', 500, 0, 'total'),
+        partida(5, 3, '1010101', 1, 0, 'bank'),
+      ],
+    });
+
+    const libro = cashBook(captura, 2025, 6);
+    expect(libro.movements).toHaveLength(2);
+    expect(libro.movements[0]).toMatchObject({
+      correlative: 1, operationType: 1, documentNumber: 1, flowTotal: 1190, taxBase: 1000, registro: 'RV',
+    });
+    expect(libro.movements[1]).toMatchObject({
+      correlative: 2, operationType: 2, documentNumber: 2, flowTotal: -500, taxBase: -500, registro: 'RC',
+    });
+    expect(libro.totals).toEqual({
+      inflow: 1190,
+      outflow: -500,
+      flowBalance: 690,
+      taxableInflow: 1000,
+      taxableOutflow: -500,
+      taxableResult: 500,
+    });
+    expect(libro.control.map((fila) => fila.status)).toEqual(['Conciliado', 'Conciliado']);
+
+    const sinCuentas = cashBook(
+      { ...captura, settings: { ...captura.settings, cashAccountCodes: [] } },
+      2025,
+      6,
+    );
+    expect(sinCuentas.movements).toHaveLength(0);
+  });
+
+  it('incluye asientos sin documento, aperturas y transferencias entre cuentas de efectivo', () => {
+    const captura = instantanea({
+      settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101', '1010102'] },
+      documents: [],
+      journals: [
+        asiento(1, { date: '2025-06-02', description: 'Apertura', totalDebit: 1000, totalCredit: 1000 }),
+        asiento(2, { date: '2025-06-03', description: 'Gasto directo', totalDebit: 300, totalCredit: 300 }),
+        asiento(3, { date: '2025-06-04', description: 'Transferencia', totalDebit: 200, totalCredit: 200 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 1000, 0, 'manual'),
+        partida(2, 1, '30101', 0, 1000, 'manual'),
+        partida(3, 2, '50101', 300, 0, 'manual'),
+        partida(4, 2, '1010101', 0, 300, 'manual'),
+        partida(5, 3, '1010101', 200, 0, 'manual'),
+        partida(6, 3, '1010102', 0, 200, 'manual'),
+      ],
+    });
+
+    const libro = cashBook(captura, 2025, 6);
+    expect(libro.movements).toHaveLength(4);
+    expect(libro.movements.every((fila) => fila.source === 'asiento')).toBe(true);
+    expect(libro.movements.map((fila) => fila.flowTotal)).toEqual([1000, -300, 200, -200]);
+    expect(libro.movements.map((fila) => fila.documentTypeName)).toEqual([
+      'Asiento manual', 'Asiento manual', 'Asiento manual', 'Asiento manual',
+    ]);
+    expect(libro.movements.every((fila) => fila.taxBase === 0)).toBe(true);
+    expect(libro.control).toHaveLength(0);
+    expect(libro.totals).toEqual({
+      inflow: 1200,
+      outflow: -500,
+      flowBalance: 700,
+      taxableInflow: 0,
+      taxableOutflow: 0,
+      taxableResult: 0,
+    });
   });
 
   it('da forma a meses, años, montos y fechas', () => {

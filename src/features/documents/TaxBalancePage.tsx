@@ -1,4 +1,4 @@
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Field, Select } from '../../components';
 import { currentYear, monthEnd, monthOptions, number, today, yearOptions } from '../../lib/format';
 import { activeOwner, taxBalance } from '../../lib/selectors';
@@ -143,12 +143,12 @@ export function TaxBalancePage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <a
-            href={csvHref}
+          <Link
+            to={csvHref}
             className="inline-flex items-center text-xs font-semibold bg-green-600 text-white px-3 py-2 rounded-lg shadow-sm hover:bg-green-700 transition"
           >
             Exportar CSV
-          </a>
+          </Link>
           <button
             type="button"
             onClick={goBack}

@@ -10,8 +10,35 @@ const journalsRepo = require('./journals.cjs');
 const templatesRepo = require('./templates.cjs');
 const settingsRepo = require('./settings.cjs');
 
+const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
+
 function currentYear() {
   return Number(today().slice(0, 4));
+}
+
+function parseCashCodes(raw) {
+  if (raw === undefined || raw === null) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .map((code) => String(code === null || code === undefined ? '' : code).trim())
+      .filter((code) => code !== '');
+  } catch {
+    return null;
+  }
+}
+
+function cashAccountCodesFor(db, ownerId, accounts) {
+  if (ownerId === null || ownerId === undefined) return [];
+  const stored = parseCashCodes(settingsRepo.get(db, `cash_accounts_${ownerId}`));
+  const codes = stored === null ? DEFAULT_CASH_ACCOUNT_CODES.slice() : stored;
+  const existing = new Set(
+    accounts
+      .filter((account) => Number(account.ownerId) === Number(ownerId))
+      .map((account) => account.code),
+  );
+  return codes.filter((code, index) => existing.has(code) && codes.indexOf(code) === index);
 }
 
 function pick(row, names, fallback) {
@@ -24,11 +51,15 @@ function pick(row, names, fallback) {
 function getSnapshot(db) {
   const settings = settingsRepo.all(db);
   const owners = ownersRepo.list(db);
+  const accounts = accountsRepo.list(db);
   const workingYear = Number(settings.working_year);
   const activeOwnerId = Number(settings.active_owner_id);
+  const resolvedOwnerId = owners.some((owner) => owner.id === activeOwnerId)
+    ? activeOwnerId
+    : (owners.find((owner) => owner.isActive) || owners[0] || {}).id || null;
   return {
     owners,
-    accounts: accountsRepo.list(db),
+    accounts,
     entities: mastersRepo.entities.list(db),
     documentTypes: mastersRepo.documentTypes.list(db),
     documents: documentsRepo.list(db),
@@ -38,9 +69,8 @@ function getSnapshot(db) {
     templateItems: templatesRepo.items.list(db),
     settings: {
       workingYear: Number.isInteger(workingYear) && workingYear >= 2000 ? workingYear : currentYear(),
-      activeOwnerId: owners.some((owner) => owner.id === activeOwnerId)
-        ? activeOwnerId
-        : (owners.find((owner) => owner.isActive) || owners[0] || {}).id || null,
+      activeOwnerId: resolvedOwnerId,
+      cashAccountCodes: cashAccountCodesFor(db, resolvedOwnerId, accounts),
     },
   };
 }
@@ -211,6 +241,12 @@ function normalizeSnapshot(raw) {
   }));
   const workingYear = Number(pick(settings, ['workingYear', 'working_year'], currentYear()));
   const activeOwnerIdRaw = pick(settings, ['activeOwnerId', 'active_owner_id'], null);
+  const cashCodesRaw = pick(settings, ['cashAccountCodes', 'cash_account_codes'], null);
+  const cashAccountCodes = Array.isArray(cashCodesRaw)
+    ? cashCodesRaw
+      .map((code) => String(code === null || code === undefined ? '' : code).trim())
+      .filter((code) => code !== '')
+    : null;
   return {
     owners,
     accounts,
@@ -226,6 +262,7 @@ function normalizeSnapshot(raw) {
       activeOwnerId: activeOwnerIdRaw === null || activeOwnerIdRaw === undefined || activeOwnerIdRaw === ''
         ? null
         : Number(activeOwnerIdRaw),
+      cashAccountCodes,
     },
   };
 }
@@ -259,6 +296,13 @@ function replace(db, rawSnapshot) {
     if (active) ownersRepo.setActiveOnly(db, active.id);
     settingsRepo.set(db, 'working_year', snapshot.settings.workingYear);
     settingsRepo.set(db, 'active_owner_id', active ? active.id : null);
+    if (active && Array.isArray(snapshot.settings.cashAccountCodes)) {
+      settingsRepo.set(
+        db,
+        `cash_accounts_${active.id}`,
+        JSON.stringify(snapshot.settings.cashAccountCodes),
+      );
+    }
     return getSnapshot(db);
   })();
 }
@@ -288,6 +332,7 @@ function documentTypeName(doctype) {
 
 module.exports = {
   seedAccountsData,
+  DEFAULT_CASH_ACCOUNT_CODES,
   currentYear,
   getSnapshot,
   seedTemplate,

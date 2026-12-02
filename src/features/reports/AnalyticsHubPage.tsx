@@ -2,11 +2,24 @@ import { Link } from 'react-router-dom';
 import { Card, CardBody, PageHeader } from '../../components';
 import { useApp } from '../../state/AppContext';
 
-const links = [
+interface HubLink {
+  title: string;
+  description: string;
+  href: string;
+  badge?: string;
+}
+
+const links: HubLink[] = [
   {
     title: 'Libro Diario',
     description: 'Genera el libro diario contable por rango de fechas.',
     href: '/reports/journal-book/context',
+  },
+  {
+    title: 'Libro de Caja 14D',
+    description: 'Libro de caja con base percibida y control de documentos por mes y año.',
+    href: '/reports/cash-book/context',
+    badge: 'Prototipo (en desarrollo)',
   },
   {
     title: 'Balance',
@@ -56,7 +69,14 @@ export function AnalyticsHubPage() {
           <Link key={link.href} to={link.href} className="block">
             <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-md">
               <CardBody>
-                <h2 className="text-sm font-semibold text-slate-900">{link.title}</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900">{link.title}</h2>
+                  {link.badge !== undefined && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                      {link.badge}
+                    </span>
+                  )}
+                </div>
                 <p className="mt-2 text-xs text-slate-500">{link.description}</p>
                 <span className="mt-4 inline-block text-xs font-semibold text-indigo-600">
                   Abrir →

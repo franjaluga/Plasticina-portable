@@ -5,6 +5,7 @@ const { createService } = require('../db/service.cjs');
 const METHODS = [
   'getSnapshot',
   'setWorkingYear',
+  'setCashAccounts',
   'createOwner',
   'updateOwner',
   'activateOwner',

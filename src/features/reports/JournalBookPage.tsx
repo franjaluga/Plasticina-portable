@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { date, number } from '../../lib/format';
 import { activeOwner, documentTypeName } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -87,12 +87,12 @@ export function JournalBookPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <a
-            href={csvHref}
+          <Link
+            to={csvHref}
             className="inline-flex items-center text-xs font-semibold bg-green-600 text-white px-3 py-2 rounded-lg shadow-sm hover:bg-green-700 transition"
           >
             Exportar CSV
-          </a>
+          </Link>
           <button
             type="button"
             disabled={busy}

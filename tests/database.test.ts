@@ -225,6 +225,56 @@ describe('servicio de base de datos', () => {
     })).toThrow(/excede el saldo pendiente/);
   });
 
+  it('configura las cuentas de efectivo y exporta el libro de caja', () => {
+    const anio = inicial.settings.workingYear;
+    expect(inicial.settings.cashAccountCodes).toEqual(['1010101', '1010102', '1010103']);
+
+    const conCuentas = servicio.setCashAccounts({ codes: ['1010102', '1010102', ''] }) as Snapshot;
+    expect(conCuentas.settings.cashAccountCodes).toEqual(['1010102']);
+    expect(() => servicio.setCashAccounts({ codes: ['9999999'] })).toThrow(/no existe/);
+
+    servicio.setCashAccounts({ codes: ['1010101'] });
+    servicio.createDocument(documento());
+    const id = (servicio.getSnapshot() as Snapshot).documents[0].id;
+    servicio.postDocument({ id, netAccount: '4010110' });
+    servicio.recordPayment({
+      documentId: id, bankAccountCode: '1010101', amount: 119000, date: `${anio}-12-05`,
+    });
+    servicio.createManualJournal({
+      date: `${anio}-12-10`,
+      description: 'Aporte de capital',
+      entries: [
+        { accountCode: '1010101', debit: 5000, credit: 0 },
+        { accountCode: '30101', debit: 0, credit: 5000 },
+      ],
+    });
+
+    const texto = servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    }) as string;
+    expect(texto).toContain('N° Correlativo');
+    expect(texto).toContain('Cobro a clientes');
+    expect(texto).toContain('119000');
+    expect(texto).toContain('100000');
+    expect(texto).toContain('Asiento manual');
+    expect(texto).toContain('Aporte de capital');
+    expect(texto).toContain('5000');
+    expect(texto).toContain('Saldos totales y Libro de Caja');
+    expect(texto).toContain('Flujo de Ingreso y Egreso');
+    expect(texto).toContain('Total Monto Flujo de Ingresos');
+    expect(texto).toContain('Montos que afectan a la Base Imponible');
+    expect(texto).toContain('Resultado Neto');
+    expect(texto).toContain('Control de Documentos');
+    expect(texto).toContain('Conciliado');
+
+    servicio.setCashAccounts({ codes: [] });
+    const vacio = servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    }) as string;
+    expect(vacio).not.toContain('Cobro a clientes');
+    expect(vacio).not.toContain('Asiento manual');
+  });
+
   it('exporta documentos a CSV en formato de libro agrupado', () => {
     servicio.createDocument(documento());
     servicio.createDocument(documento({

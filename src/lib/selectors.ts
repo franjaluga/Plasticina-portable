@@ -348,3 +348,206 @@ export function templateItemsFor(snapshot: Snapshot, templateId: number) {
     .filter((item) => item.templateId === templateId)
     .sort((left, right) => left.code.localeCompare(right.code));
 }
+
+export const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
+
+export interface CashBookMovement {
+  correlative: number;
+  operationType: 1 | 2;
+  documentNumber: number;
+  documentTypeName: string;
+  rut: string;
+  entityName: string;
+  date: string;
+  glosa: string;
+  flowTotal: number;
+  taxBase: number;
+  journalId: number;
+  documentId: number;
+  registro: 'RV' | 'RC';
+  source: 'documento' | 'asiento';
+}
+
+export interface CashBookTotals {
+  inflow: number;
+  outflow: number;
+  flowBalance: number;
+  taxableInflow: number;
+  taxableOutflow: number;
+  taxableResult: number;
+}
+
+export type CashBookStatus = 'Conciliado' | 'Parcial' | 'Pendiente';
+
+export interface CashBookControlRow {
+  registro: 'RV' | 'RC';
+  documentTypeName: string;
+  rut: string;
+  entityName: string;
+  folio: number;
+  total: number;
+  paid: number;
+  balance: number;
+  status: CashBookStatus;
+}
+
+export interface CashBookReport {
+  movements: CashBookMovement[];
+  totals: CashBookTotals;
+  control: CashBookControlRow[];
+}
+
+function roundCash(value: number): number {
+  return Number(value.toFixed(2));
+}
+
+export function cashBook(snapshot: Snapshot, year: number, month: number): CashBookReport {
+  const owner = activeOwner(snapshot);
+  const totals: CashBookTotals = {
+    inflow: 0,
+    outflow: 0,
+    flowBalance: 0,
+    taxableInflow: 0,
+    taxableOutflow: 0,
+    taxableResult: 0,
+  };
+  if (!owner) return { movements: [], totals, control: [] };
+
+  const configured = Array.isArray(snapshot.settings.cashAccountCodes)
+    ? snapshot.settings.cashAccountCodes
+    : DEFAULT_CASH_ACCOUNT_CODES;
+  const cashCodes = new Set(configured);
+  const documents = new Map<number, VcDocument>();
+  snapshot.documents.forEach((document) => {
+    if (document.ownerId === owner.id) documents.set(document.id, document);
+  });
+
+  const movements: CashBookMovement[] = [];
+  const controlIds: number[] = [];
+
+  snapshot.journals
+    .filter((journal) => journal.ownerId === owner.id)
+    .filter((journal) => (
+      Number(journal.date.slice(0, 4)) === year && Number(journal.date.slice(5, 7)) === month
+    ))
+    .filter((journal) => (
+      cashCodes.size > 0 &&
+      snapshot.journalEntries.some(
+        (entry) => entry.journalId === journal.id && cashCodes.has(entry.accountCode),
+      )
+    ))
+    .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
+    .forEach((journal) => {
+      const document = journal.refDocPayed === null
+        ? undefined
+        : documents.get(Number(journal.refDocPayed));
+      if (document) {
+        const entity = snapshot.entities.find((item) => item.id === document.entityId);
+        const sale = document.typeVc === 'V';
+        const amount = journal.totalDebit !== 0 ? journal.totalDebit : journal.totalCredit;
+        const base = roundCash(document.net + document.exempt);
+        const flow = roundCash(sale ? amount : -amount);
+        const taxable = roundCash(sale ? base : -base);
+        if (sale) {
+          totals.inflow += flow;
+          totals.taxableInflow += taxable;
+        } else {
+          totals.outflow += flow;
+          totals.taxableOutflow += taxable;
+        }
+        if (!controlIds.includes(document.id)) controlIds.push(document.id);
+        movements.push({
+          correlative: movements.length + 1,
+          operationType: sale ? 1 : 2,
+          documentNumber: document.folio,
+          documentTypeName: documentTypeName(snapshot, document.documentTypeId),
+          rut: entity?.rut ?? '',
+          entityName: entity?.name ?? '',
+          date: journal.date,
+          glosa: sale ? 'Cobro a clientes' : 'Pago a Proveedores',
+          flowTotal: flow,
+          taxBase: taxable,
+          journalId: journal.id,
+          documentId: document.id,
+          registro: sale ? 'RV' : 'RC',
+          source: 'documento',
+        });
+        return;
+      }
+      const glosa = (journal.description ?? '').trim() || 'Asiento manual';
+      snapshot.journalEntries
+        .filter((entry) => entry.journalId === journal.id && cashCodes.has(entry.accountCode))
+        .sort((left, right) => left.id - right.id)
+        .forEach((entry) => {
+          if (entry.debit !== 0) {
+            const flow = roundCash(entry.debit);
+            totals.inflow += flow;
+            movements.push({
+              correlative: movements.length + 1,
+              operationType: 1,
+              documentNumber: journal.entryNumber,
+              documentTypeName: 'Asiento manual',
+              rut: '',
+              entityName: '',
+              date: journal.date,
+              glosa,
+              flowTotal: flow,
+              taxBase: 0,
+              journalId: journal.id,
+              documentId: 0,
+              registro: 'RV',
+              source: 'asiento',
+            });
+          }
+          if (entry.credit !== 0) {
+            const flow = roundCash(-entry.credit);
+            totals.outflow += flow;
+            movements.push({
+              correlative: movements.length + 1,
+              operationType: 2,
+              documentNumber: journal.entryNumber,
+              documentTypeName: 'Asiento manual',
+              rut: '',
+              entityName: '',
+              date: journal.date,
+              glosa,
+              flowTotal: flow,
+              taxBase: 0,
+              journalId: journal.id,
+              documentId: 0,
+              registro: 'RC',
+              source: 'asiento',
+            });
+          }
+        });
+    });
+
+  const control: CashBookControlRow[] = [];
+  controlIds.forEach((id) => {
+    const document = documents.get(id);
+    if (!document) return;
+    const entity = snapshot.entities.find((item) => item.id === document.entityId);
+    const paid = roundCash(paidAmount(snapshot, document));
+    const balance = roundCash(document.total - paid);
+    control.push({
+      registro: document.typeVc === 'V' ? 'RV' : 'RC',
+      documentTypeName: documentTypeName(snapshot, document.documentTypeId),
+      rut: entity?.rut ?? '',
+      entityName: entity?.name ?? '',
+      folio: document.folio,
+      total: roundCash(document.total),
+      paid,
+      balance,
+      status: Math.abs(balance) < 0.01 ? 'Conciliado' : (paid > 0 ? 'Parcial' : 'Pendiente'),
+    });
+  });
+
+  totals.inflow = roundCash(totals.inflow);
+  totals.outflow = roundCash(totals.outflow);
+  totals.taxableInflow = roundCash(totals.taxableInflow);
+  totals.taxableOutflow = roundCash(totals.taxableOutflow);
+  totals.flowBalance = roundCash(totals.inflow + totals.outflow);
+  totals.taxableResult = roundCash(totals.taxableInflow + totals.taxableOutflow);
+
+  return { movements, totals, control };
+}
