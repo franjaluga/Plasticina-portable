@@ -8,9 +8,31 @@ const packageJson = require('../package.json');
 const builderCli = require.resolve('electron-builder/cli.js');
 const electronVersion = packageJson.devDependencies.electron;
 const nativeReleaseDir = path.join(root, 'node_modules', 'better-sqlite3', 'build', 'Release');
+
 const platforms = {
-  linux: { flag: '--linux', label: 'Linux', artifact: /\.AppImage$/, rebuildPlatform: 'linux' },
-  windows: { flag: '--win', label: 'Windows', artifact: /\.exe$/, rebuildPlatform: 'win32' },
+  linux: { 
+    flag: '--linux', 
+    target: 'AppImage', 
+    label: 'Linux (AppImage)', 
+    artifact: /\.AppImage$/, 
+    rebuildPlatform: 'linux' 
+  },
+  windows: { 
+    flag: '--win', 
+    target: 'portable', 
+    label: 'Windows (Portable)', 
+    artifact: /win-x64-portable\.exe$/i, 
+    rebuildPlatform: 'win32',
+    artifactName: '${productName}-${version}-win-x64-portable.${ext}'
+  },
+  windows81: { 
+    flag: '--win', 
+    target: 'portable', 
+    label: 'Windows 8.1 (Portable)', 
+    artifact: /win81-x64-portable\.exe$/i, 
+    rebuildPlatform: 'win32',
+    artifactName: '${productName}-${version}-win81-x64-portable.${ext}'
+  },
 };
 
 function npmCommand() {
@@ -55,7 +77,7 @@ function parseArgs(argv) {
     throw new Error(`Opción desconocida: ${arg}`);
   }
 
-  if (!['all', 'linux', 'windows'].includes(options.platform)) {
+  if (!['all', 'linux', 'windows', 'windows81'].includes(options.platform)) {
     throw new Error(`Plataforma no soportada: ${options.platform}`);
   }
 
@@ -67,7 +89,8 @@ function parseArgs(argv) {
 }
 
 function selectedPlatforms(platform) {
-  return platform === 'all' ? ['linux', 'windows'] : [platform];
+  // Si es 'all', genera los 3 portables
+  return platform === 'all' ? ['linux', 'windows', 'windows81'] : [platform];
 }
 
 function plan(options) {
@@ -84,15 +107,31 @@ function plan(options) {
   });
 
   for (const key of selectedPlatforms(options.platform)) {
+    const currentPlatform = platforms[key];
+    
     steps.push({
-      name: `Recompilar better-sqlite3 para ${platforms[key].label}`,
+      name: `Recompilar better-sqlite3 para ${currentPlatform.label}`,
       kind: 'rebuild',
       platform: key,
     });
+
+    const builderArgs = [
+      builderCli, 
+      currentPlatform.flag, 
+      currentPlatform.target, 
+      `--${options.arch}`, 
+      '--publish', 'never'
+    ];
+
+    // Si tiene un nombre de artefacto personalizado (para evitar choques entre windows y windows81), se lo pasamos
+    if (currentPlatform.artifactName) {
+      builderArgs.push(`-c.win.artifactName=${currentPlatform.artifactName}`);
+    }
+    
     steps.push({
-      name: `Empaquetar ${platforms[key].label}`,
+      name: `Empaquetar ${currentPlatform.label}`,
       command: process.execPath,
-      args: [builderCli, platforms[key].flag, `--${options.arch}`, '--publish', 'never'],
+      args: builderArgs,
       platform: key,
     });
   }
@@ -187,7 +226,7 @@ function printHelp() {
   console.log('Uso: node scripts/generate-builds.cjs [opciones]');
   console.log('');
   console.log('Opciones:');
-  console.log('  --platform all|linux|windows  Plataforma a generar (por defecto all)');
+  console.log('  --platform all|linux|windows|windows81  Plataforma a generar (por defecto all)');
   console.log('  --arch x64                    Arquitectura (por defecto x64)');
   console.log('  --clean                       Elimina dist/ y packages/ antes de empezar');
   console.log('  --dry-run                     Muestra los comandos sin ejecutarlos');

@@ -24,11 +24,14 @@ case "${1:-todos}" in
   windows)
     windows
     ;;
+  windows81)
+    node scripts/generate-builds.cjs --platform windows81
+    ;;
   all|todos)
     todos
     ;;
   *)
-    echo "Uso: $0 [linux|windows|all]" >&2
+    echo "Uso: $0 [linux|windows|windows81|all]" >&2
     exit 1
     ;;
 esac
