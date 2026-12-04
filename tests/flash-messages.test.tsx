@@ -15,6 +15,7 @@ function Avisos() {
   return (
     <>
       <button type="button" onClick={() => avisar('Guardado')}>Avisar</button>
+      <button type="button" onClick={() => flash('error', 'Falló')}>Avisar error</button>
       <button type="button" onClick={() => avisar('Primero')}>Avisar primero</button>
       <button type="button" onClick={() => avisar('Segundo')}>Avisar segundo</button>
       <FlashMessages messages={messages} onDismiss={dismiss} />
@@ -59,6 +60,20 @@ describe('duración de los avisos', () => {
     act(() => {
       vi.advanceTimersByTime(1);
     });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('mantiene los errores hasta cerrarlos manualmente', async () => {
+    await montar();
+    fireEvent.click(screen.getByRole('button', { name: 'Avisar error' }));
+
+    expect(screen.getByRole('alert').textContent).toContain('Falló');
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByRole('alert').textContent).toContain('Falló');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar mensaje' }));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

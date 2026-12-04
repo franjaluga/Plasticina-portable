@@ -14,7 +14,7 @@ import {
 } from '../../components';
 import type { DataTableColumn } from '../../components';
 import { date, money } from '../../lib/format';
-import { filterDocuments, pendingDocuments } from '../../lib/selectors';
+import { documentRows, filterDocuments, pendingDocuments } from '../../lib/selectors';
 import type { DocumentRow } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
@@ -35,6 +35,7 @@ export function DocumentPendingPage() {
   const [postMode, setPostMode] = useState<'individual' | 'lote'>('individual');
   const [batchAccount, setBatchAccount] = useState('');
   const activeOwnerId = snapshot?.settings.activeOwnerId ?? null;
+  const activeOwner = snapshot?.owners.find((owner) => owner.id === activeOwnerId) ?? null;
   const rows = useMemo(
     () => (snapshot
       ? filterDocuments(
@@ -46,6 +47,15 @@ export function DocumentPendingPage() {
       : []),
     [snapshot, filters, activeOwnerId],
   );
+  const hiddenDocuments = useMemo(() => {
+    if (!snapshot || !activeOwner) return [];
+    const since = activeOwner.startYear * 12 + activeOwner.startMonth;
+    return documentRows(snapshot).filter(
+      (row) => row.ownerId === activeOwner.id
+        && !row.posted
+        && row.yearRegister * 12 + row.monthRegister < since,
+    );
+  }, [snapshot, activeOwner]);
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
@@ -142,6 +152,26 @@ export function DocumentPendingPage() {
           </Link>
         }
       />
+
+      {hiddenDocuments.length > 0 && activeOwner && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+          <p className="text-xs font-bold text-amber-800">
+            {hiddenDocuments.length} documento{hiddenDocuments.length === 1 ? '' : 's'} anterior
+            {hiddenDocuments.length === 1 ? '' : 'es'} al inicio de actividades no se muestra
+            {hiddenDocuments.length === 1 ? '' : 'n'} en esta lista.
+          </p>
+          <p className="mt-1 text-xs text-amber-700">
+            Inicio de actividades: {String(activeOwner.startMonth).padStart(2, '0')}/{activeOwner.startYear}.
+            Revísalos o elimínalos desde el libro de documentos.
+          </p>
+          <Link
+            to={`/accounting/documents/query?month=${hiddenDocuments[0].monthRegister}&year=${hiddenDocuments[0].yearRegister}`}
+            className="mt-2 inline-block text-xs font-semibold text-amber-800 underline hover:text-amber-900"
+          >
+            Ver documentos del periodo
+          </Link>
+        </div>
+      )}
 
       <Card className="mb-4">
         <CardHeader title="Filtros" />

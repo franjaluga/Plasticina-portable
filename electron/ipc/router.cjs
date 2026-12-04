@@ -26,6 +26,7 @@ const METHODS = [
   'updateTemplate',
   'deleteTemplate',
   'previewImport',
+  'validateImport',
   'confirmImport',
   'importGenericCsv',
   'exportCsv',

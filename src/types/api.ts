@@ -141,9 +141,23 @@ export interface DocumentInput {
   total: number;
 }
 
+export type ImportKind = 'purchases' | 'sales-invoice' | 'sales-boleta';
+
+export type ImportCell = string | number | null | string[] | Record<string, string[]>;
+
+export interface ImportRow {
+  [key: string]: ImportCell | undefined;
+}
+
 export interface ImportPreview {
   headers: string[];
-  rows: Array<Record<string, string | number | null>>;
+  rows: ImportRow[];
+  issues: Record<string, string[]>;
+  valid: boolean;
+}
+
+export interface ImportValidation {
+  rows: ImportRow[];
   issues: Record<string, string[]>;
   valid: boolean;
 }
@@ -233,13 +247,19 @@ export interface PlasticinaApi {
   }): Promise<Snapshot>;
   deleteTemplate(payload: { id: number }): Promise<Snapshot>;
   previewImport(payload: {
-    kind: 'purchases' | 'sales-invoice' | 'sales-boleta';
+    kind: ImportKind;
     text: string;
     month: number;
     year: number;
   }): Promise<ImportPreview>;
+  validateImport(payload: {
+    kind: ImportKind;
+    rows: Array<Record<string, string | number | null>>;
+    month: number;
+    year: number;
+  }): Promise<ImportValidation>;
   confirmImport(payload: {
-    kind: 'purchases' | 'sales-invoice' | 'sales-boleta';
+    kind: ImportKind;
     rows: Array<Record<string, string | number | null>>;
     month: number;
     year: number;

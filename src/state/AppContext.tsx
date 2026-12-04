@@ -38,6 +38,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     sequenceRef.current += 1;
     const id = sequenceRef.current;
     setMessages((current) => [...current.slice(-3), { id, type, text }]);
+    if (type === 'error') return;
     const timer = setTimeout(() => {
       timersRef.current.delete(id);
       setMessages((current) => current.filter((message) => message.id !== id));

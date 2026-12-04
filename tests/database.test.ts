@@ -304,6 +304,127 @@ describe('servicio de base de datos', () => {
     expect(() => servicio.exportCsv({ kind: 'desconocido' })).toThrow(/Tipo de exportación no soportado/);
   });
 
+  it('bloquea importaciones y documentos anteriores al inicio de actividades', () => {
+    const anio = inicial.settings.workingYear;
+    const conEmpresa = servicio.createOwner({
+      rut: '22222222-2',
+      name: 'Empresa Tardia',
+      startMonth: 12,
+      startYear: anio,
+    }) as Snapshot;
+    const empresa = conEmpresa.owners.find((owner) => owner.rut === '22222222-2')!;
+    servicio.activateOwner({ id: empresa.id });
+
+    const csv = [
+      'Tipo Doc;RUT Proveedor;Razon Social;Folio;Fecha Docto;Monto Exento;Monto Neto;Monto IVA;Monto Total',
+      `33;11111111-1;Proveedor Uno;1;15/11/${anio};0;100000;19000;119000`,
+    ].join('\n');
+    const preview = servicio.previewImport({
+      kind: 'purchases', text: csv, month: 11, year: anio,
+    });
+
+    expect(preview.valid).toBe(false);
+    expect(preview.issues.period?.join(' ')).toMatch(/anterior al inicio de actividades/);
+    expect(preview.rows[0].__errors.join(' ')).toMatch(/anterior al inicio de actividades/);
+    expect(() => servicio.confirmImport({
+      kind: 'purchases', rows: preview.rows, month: 11, year: anio,
+    })).toThrow(/No se importó ningún documento/);
+    expect((servicio.getSnapshot() as Snapshot).documents).toHaveLength(0);
+    expect(() => servicio.createDocument(documento({
+      monthRegister: 11,
+      date: `${anio}-11-15`,
+    }))).toThrow(/anterior al inicio de actividades/);
+  });
+
+  it('bloquea centralizaciones anteriores al inicio de actividades', () => {
+    const anio = inicial.settings.workingYear;
+    const conEmpresa = servicio.createOwner({
+      rut: '33333333-3',
+      name: 'Empresa Centralizacion',
+      startMonth: 12,
+      startYear: anio,
+    }) as Snapshot;
+    const empresa = conEmpresa.owners.find((owner) => owner.rut === '33333333-3')!;
+    servicio.activateOwner({ id: empresa.id });
+
+    const csv = [
+      'Tipo Doc;RUT Proveedor;Razon Social;Folio;Fecha Docto;Fecha Recepcion;Monto Exento;Monto Neto;Monto IVA;Monto Total',
+      `33;11111111-1;Proveedor Uno;1;15/12/${anio};15/11/${anio};0;100000;19000;119000`,
+    ].join('\n');
+    const preview = servicio.previewImport({
+      kind: 'purchases', text: csv, month: 12, year: anio,
+    });
+
+    expect(preview.valid).toBe(false);
+    expect(preview.issues.dateCentralize?.join(' ')).toMatch(/anterior al inicio de actividades/);
+    expect(preview.rows[0].__errorFields.dateCentralize).toEqual(
+      expect.arrayContaining([expect.stringMatching(/anterior al inicio de actividades/)]),
+    );
+    expect(() => servicio.confirmImport({
+      kind: 'purchases', rows: preview.rows, month: 12, year: anio,
+    })).toThrow(/No se importó ningún documento/);
+    expect((servicio.getSnapshot() as Snapshot).documents).toHaveLength(0);
+
+    expect(() => servicio.createDocument(documento({
+      dateCentralize: `${anio}-11-15`,
+    }))).toThrow(/fecha de centralización.*anterior al inicio de actividades/i);
+
+    const generico = [
+      'Tipo Doc;Tipo V/C;RUT Proveedor;Razon Social;Folio;Fecha Docto;Fecha Recepcion;Mes Registro;Año Registro;Monto Exento;Monto Neto;Monto IVA;Monto Total',
+      `33;C;11111111-1;Proveedor Uno;2;15/12/${anio};15/11/${anio};12;${anio};0;100000;19000;119000`,
+    ].join('\n');
+    expect(() => servicio.importGenericCsv({ text: generico }))
+      .toThrow(/fecha de centralización.*anterior al inicio de actividades/i);
+  });
+
+  it('valida filas editadas y devuelve errores por celda', () => {
+    const anio = inicial.settings.workingYear;
+    const csv = [
+      'Tipo Doc;RUT Receptor;Folio;Fecha Docto;Monto Exento;Monto Neto;Monto IVA;Monto Total',
+      `39;11111111-1;;15/12/${anio};0;100000;19000;119000`,
+    ].join('\n');
+    const preview = servicio.previewImport({
+      kind: 'sales-boleta', text: csv, month: 12, year: anio,
+    });
+
+    expect(preview.valid).toBe(false);
+    expect(preview.rows[0].__errorFields.folio).toEqual(
+      expect.arrayContaining([expect.stringMatching(/Folio/)]),
+    );
+
+    const fixed = preview.rows.map((row: Record<string, unknown>) => ({
+      ...row,
+      Folio: '7',
+      folio: '7',
+    }));
+    const validation = servicio.validateImport({
+      kind: 'sales-boleta', rows: fixed, month: 12, year: anio,
+    });
+    expect(validation.valid).toBe(true);
+    expect(validation.rows[0].__errors).toEqual([]);
+  });
+
+  it('informa todas las filas rechazadas al confirmar una importación', () => {
+    const anio = inicial.settings.workingYear;
+    const csv = [
+      'Tipo Doc;RUT Receptor;Folio;Fecha Docto;Monto Exento;Monto Neto;Monto IVA;Monto Total',
+      `39;11111111-1;;15/12/${anio};0;100000;19000;119000`,
+      `39;22222222-2;2;15/12/${anio};0;100000;19000;118000`,
+    ].join('\n');
+    const preview = servicio.previewImport({
+      kind: 'sales-boleta', text: csv, month: 12, year: anio,
+    });
+
+    expect(preview.valid).toBe(false);
+    expect(() => servicio.confirmImport({
+      kind: 'sales-boleta', rows: preview.rows, month: 12, year: anio,
+    })).toThrow(/fila 1/);
+    expect(() => servicio.confirmImport({
+      kind: 'sales-boleta', rows: preview.rows, month: 12, year: anio,
+    })).toThrow(/fila 2/);
+    expect((servicio.getSnapshot() as Snapshot).documents).toHaveLength(0);
+  });
+
   it('exporta e importa el estado JSON', () => {
     servicio.createDocument(documento());
     const texto = servicio.exportJson() as string;

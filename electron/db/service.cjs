@@ -204,6 +204,19 @@ function createService(db) {
     const document = settings.normalized
       ? payload
       : normalizeDocumentInput(payload, { centralizeYear: settings.centralizeYear });
+    const owner = requireActiveOwner();
+    utils.assert(
+      document.yearRegister * 12 + document.monthRegister >= owner.startYear * 12 + owner.startMonth,
+      `El periodo ${periodLabel(document.monthRegister, document.yearRegister)} es anterior al inicio de actividades (${periodLabel(owner.startMonth, owner.startYear)}).`,
+    );
+    if (document.dateCentralize) {
+      const centralizeYear = Number(document.dateCentralize.slice(0, 4));
+      const centralizeMonth = Number(document.dateCentralize.slice(5, 7));
+      utils.assert(
+        centralizeYear * 12 + centralizeMonth >= owner.startYear * 12 + owner.startMonth,
+        `La fecha de centralización ${utils.formatDate(document.dateCentralize)} es anterior al inicio de actividades (${periodLabel(owner.startMonth, owner.startYear)}).`,
+      );
+    }
     const entity = mastersRepo.entities.findOrCreate(db, { rut: document.rut, name: document.entityName });
     const type = mastersRepo.documentTypes.findOrCreate(db, {
       doctype: document.documentTypeId,
@@ -212,7 +225,6 @@ function createService(db) {
     if (documentsRepo.findByEntityTriple(db, entity.id, type.doctype, document.folio)) {
       throw new Error('El documento con este RUT, tipo de documento y folio ya se encuentra registrado.');
     }
-    const owner = requireActiveOwner();
     return documentsRepo.create(db, Object.assign({}, document, {
       ownerId: owner.id,
       entityId: entity.id,
@@ -808,18 +820,45 @@ function createService(db) {
     return row;
   }
 
+  function periodLabel(month, year) {
+    return `${String(month).padStart(2, '0')}/${year}`;
+  }
+
   function issueKey(message) {
     const patterns = [
+      ['centralización', 'dateCentralize'],
+      ['inicio de actividades', 'period'],
+      ['mes de registro', 'monthRegister'],
+      ['año de registro', 'yearRegister'],
+      ['rut de referencia', 'rutRef'],
+      ['folio de referencia', 'folioRef'],
+      ['tipo de documento de referencia', 'tdRef'],
+      ['debe ser v', 'typeVc'],
+      ['iva no recuperable', 'vatNoRec'],
+      ['otros impuestos', 'plusOthTax'],
+      ['impuestos retenidos', 'minusOthTax'],
+      ['tipo de documento', 'documentTypeId'],
+      ['documento duplicado', 'folio'],
+      ['ya se encuentra registrado', 'folio'],
       ['RUT', 'rut'], ['Proveedor', 'rut'], ['cliente', 'rut'], ['Receptor', 'rut'],
       ['Folio', 'folio'], ['Fecha', 'date'], ['Total', 'total'], ['Neto', 'net'],
       ['Exento', 'exempt'], ['IVA', 'vatRec'], ['Razón social', 'entityName'],
-      ['Tipo de documento', 'documentTypeId'], ['Mes', 'monthRegister'], ['Año', 'yearRegister'],
-      ['centralización', 'dateCentralize'], ['documento duplicado', 'folio'],
+      ['Mes', 'monthRegister'], ['Año', 'yearRegister'],
     ];
     for (const [pattern, key] of patterns) {
       if (message.toLowerCase().includes(pattern.toLowerCase())) return key;
     }
     return 'general';
+  }
+
+  function errorsByField(errors) {
+    const fields = {};
+    errors.forEach((message) => {
+      const key = issueKey(message);
+      if (!fields[key]) fields[key] = [];
+      if (!fields[key].includes(message)) fields[key].push(message);
+    });
+    return fields;
   }
 
   function addIssue(issues, message) {
@@ -833,6 +872,18 @@ function createService(db) {
     const seen = {};
     const prepared = [];
     (missingHeaders || []).forEach((header) => addIssue(issues, `Falta la columna obligatoria: ${header}.`));
+    const owner = ownersRepo.active(db);
+    const startKey = owner ? owner.startYear * 12 + owner.startMonth : null;
+    const startLabel = owner ? periodLabel(owner.startMonth, owner.startYear) : '';
+    const selectedKey = year * 12 + month;
+    let periodInvalid = false;
+    if (!owner) {
+      addIssue(issues, 'No hay una empresa activa para validar el periodo de los documentos.');
+      periodInvalid = true;
+    } else if (selectedKey < startKey) {
+      addIssue(issues, `El periodo ${periodLabel(month, year)} es anterior al inicio de actividades (${startLabel}).`);
+      periodInvalid = true;
+    }
     rows.forEach((row, index) => {
       const source = Object.assign({}, row);
       if (source.monthRegister === undefined || source.monthRegister === null || source.monthRegister === '') source.monthRegister = month;
@@ -840,7 +891,28 @@ function createService(db) {
       source.typeVc = kind === 'purchases' ? 'C' : 'V';
       if (kind === 'sales-boleta' && String(source.entityName || '').trim() === '') source.entityName = GENERIC_CUSTOMER_NAME;
       const errors = [];
+      const rowMonth = Number(source.monthRegister);
+      const rowYear = Number(source.yearRegister);
+      if (startKey !== null
+        && Number.isInteger(rowMonth) && rowMonth >= 1 && rowMonth <= 12
+        && Number.isInteger(rowYear) && rowYear >= 2000
+        && rowYear * 12 + rowMonth < startKey) {
+        const message = rowYear * 12 + rowMonth === selectedKey
+          ? `El periodo ${periodLabel(rowMonth, rowYear)} es anterior al inicio de actividades (${startLabel}).`
+          : `El periodo ${periodLabel(rowMonth, rowYear)} de la fila es anterior al inicio de actividades (${startLabel}).`;
+        errors.push(message);
+        addIssue(issues, message);
+      }
       const input = parseDocumentPayload(source, year, errors);
+      if (startKey !== null && input.dateCentralize) {
+        const centralizeYear = Number(input.dateCentralize.slice(0, 4));
+        const centralizeMonth = Number(input.dateCentralize.slice(5, 7));
+        if (centralizeYear * 12 + centralizeMonth < startKey) {
+          const message = `La fecha de centralización ${utils.formatDate(input.dateCentralize)} es anterior al inicio de actividades (${startLabel}).`;
+          errors.push(message);
+          addIssue(issues, message);
+        }
+      }
       const key = [utils.normalizeText(input.rut), input.documentTypeId, input.folio].join('|');
       if (input.rut && input.documentTypeId > 0 && input.folio > 0) {
         if (seen[key] !== undefined) {
@@ -849,7 +921,6 @@ function createService(db) {
           const previous = prepared[seen[key]];
           if (previous) {
             previous.errors.push(`Documento duplicado en el CSV (fila ${index + 2}).`);
-            previous.row.__errors = previous.errors.slice();
           }
         } else {
           seen[key] = index;
@@ -863,7 +934,13 @@ function createService(db) {
       unique.forEach((message) => addIssue(issues, message));
       prepared.push({ input, errors: unique, row: source });
     });
-    const valid = !(missingHeaders && missingHeaders.length) && prepared.every((item) => item.errors.length === 0);
+    prepared.forEach((item) => {
+      item.row.__errors = item.errors.slice();
+      item.row.__errorFields = errorsByField(item.errors);
+    });
+    const valid = !periodInvalid
+      && !(missingHeaders && missingHeaders.length)
+      && prepared.every((item) => item.errors.length === 0);
     return { rows: prepared.map((item) => item.row), prepared, issues, valid };
   }
 
@@ -894,10 +971,42 @@ function createService(db) {
       documentTypeName: DOCTYPE_NAMES[Number(item.input.documentTypeId)] || item.input.documentTypeName,
       __line: index + 2,
       __errors: item.errors,
+      __errorFields: item.row.__errorFields,
     }));
     return {
       headers,
       rows: normalizedRows,
+      issues: validation.issues,
+      valid: validation.valid,
+    };
+  }
+
+  function normalizeIncomingRows(incoming, kind) {
+    const rows = incoming.map(() => cellsToRow([], [], kind));
+    incoming.forEach((row, position) => {
+      Object.keys(row || {}).forEach((key) => {
+        if (key.startsWith('__')) return;
+        rows[position][key] = row[key];
+        const canonicalField = utils.canonicalHeader(key);
+        if (rows[position][canonicalField] === undefined) rows[position][canonicalField] = row[key];
+      });
+    });
+    return rows;
+  }
+
+  function validateImport(payload) {
+    const source = payload || {};
+    const kind = parseImportKind(source.kind);
+    const periodErrors = [];
+    const month = readInteger(source.month, 'Mes', 1, 12, periodErrors);
+    const year = readInteger(source.year, 'Año', 2000, undefined, periodErrors);
+    if (periodErrors.length) throw new Error(periodErrors[0]);
+    const incoming = Array.isArray(source.rows) ? source.rows : [];
+    utils.assert(incoming.length > 0, 'No hay documentos para validar.');
+    const rows = normalizeIncomingRows(incoming, kind);
+    const validation = validateImportRows(kind, rows, month, year, []);
+    return {
+      rows: validation.rows,
       issues: validation.issues,
       valid: validation.valid,
     };
@@ -912,19 +1021,22 @@ function createService(db) {
     if (periodErrors.length) throw new Error(periodErrors[0]);
     const incoming = Array.isArray(source.rows) ? source.rows : [];
     utils.assert(incoming.length > 0, 'No hay documentos para importar.');
-    const rows = incoming.map((row) => cellsToRow([], [], kind));
-    incoming.forEach((row, position) => {
-      Object.keys(row || {}).forEach((key) => {
-        rows[position][key] = row[key];
-        const canonicalField = utils.canonicalHeader(key);
-        if (rows[position][canonicalField] === undefined) rows[position][canonicalField] = row[key];
-      });
-    });
+    const rows = normalizeIncomingRows(incoming, kind);
     const validation = validateImportRows(kind, rows, month, year, []);
     if (!validation.valid) {
-      const first = validation.prepared.find((item) => item.errors.length);
-      const detail = first ? `fila ${first.row.__line || (validation.prepared.indexOf(first) + 2)}: ${first.errors[0]}` : 'datos incompletos';
-      throw new Error(`Corrige los datos marcados antes de importar: ${detail}.`);
+      const failing = validation.prepared
+        .map((item, index) => ({ index, errors: item.errors }))
+        .filter((item) => item.errors.length > 0);
+      if (failing.length > 0) {
+        const detail = failing
+          .slice(0, 5)
+          .map((item) => `fila ${item.index + 1}: ${item.errors.join('; ')}`)
+          .join(' | ');
+        const rest = failing.length > 5 ? ` | ... y ${failing.length - 5} fila(s) más` : '';
+        throw new Error(`No se importó ningún documento. ${detail}${rest}.`);
+      }
+      const issues = Object.values(validation.issues).flat();
+      throw new Error(`No se importó ningún documento. ${issues.join(' ') || 'Revisa los datos antes de importar.'}`);
     }
     run(() => {
       validation.prepared.forEach((item) => insertDocumentInternal(item.input, { normalized: true }));
@@ -1557,6 +1669,7 @@ function createService(db) {
     updateTemplate,
     deleteTemplate,
     previewImport,
+    validateImport,
     confirmImport,
     importGenericCsv,
     exportCsv,
