@@ -3,7 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { AppRoutes } from './app/routes';
 import { AppProvider } from './state/AppContext';
+import { applyTheme, getStoredTheme } from './lib/theme';
 import './styles/app.css';
+
+applyTheme(getStoredTheme());
 
 const root = document.getElementById('root')!;
 

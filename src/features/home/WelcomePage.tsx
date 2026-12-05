@@ -218,11 +218,17 @@ export function WelcomePage() {
       <div className="mt-8 pt-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-400">
         <p>Sistema Contable v{APP_VERSION}</p>
         <div className="flex items-center space-x-4">
+          <span>Desarrollado para gestión contable eficiente</span>
           <Link
             to="/system/config"
-            className="inline-flex items-center space-x-1 font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition"
+            className="font-semibold text-indigo-600 hover:text-indigo-800 transition inline-flex items-center space-x-1"
+            title="Configuración del sistema"
           >
-            <span>⚙️ Configuración General</span>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>Configuración</span>
           </Link>
         </div>
       </div>
@@ -231,7 +237,7 @@ export function WelcomePage() {
         className="fixed bottom-0 left-0 right-0 flex flex-wrap items-center justify-center border-t border-slate-200 bg-white px-4 py-2 text-center text-[11px] text-slate-500 shadow-top"
         style={{ gap: '6px 24px', lineHeight: 1.4, zIndex: 9997 }}
       >
-        <span>Versión {APP_VERSION} · Última actualización: 29-11-2026</span>
+        <span>Versión {APP_VERSION} · Última actualización: 05-12-2026</span>
         <span className="inline-flex items-center" style={{ gap: 6 }}>
           <svg
             style={{ width: 14, height: 14, flex: 'none' }}

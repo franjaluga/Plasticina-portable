@@ -1,13 +1,23 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { FlashMessages, Modal } from '../components';
+import { applyTheme, getStoredTheme, THEMES } from '../lib/theme';
+import type { ThemeId } from '../lib/theme';
 import { useApp } from '../state/AppContext';
 
 export function AppShell() {
   const { messages, dismiss } = useApp();
   const location = useLocation();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeId>(() => getStoredTheme());
   const isHome = location.pathname === '/';
+
+  const selectTheme = (next: ThemeId) => {
+    applyTheme(next);
+    setTheme(next);
+    setThemeOpen(false);
+  };
 
   return (
     <div className="min-h-screen pb-16">
@@ -30,17 +40,53 @@ export function AppShell() {
         </Link>
       )}
 
-      <button
-        type="button"
-        className="fixed bottom-16 right-5 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 p-0 text-white shadow transition hover:bg-indigo-700"
-        aria-label="Ayuda"
-        title="Mini guía del sistema"
-        onClick={() => setHelpOpen(true)}
-      >
-        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 22a10 10 0 100-20 10 10 0 000 20zM9.6 9a2.5 2.5 0 114.1 1.9c-.9.7-1.7 1.2-1.7 2.4M12 17h.01" />
-        </svg>
-      </button>
+      {/* Contenedor flotante en la esquina inferior derecha con los botones juntos y separados por espacio */}
+      <div className="fixed bottom-16 right-5 z-30 flex items-center gap-3">
+        <button
+          type="button"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 p-0 text-white shadow transition hover:bg-indigo-700"
+          aria-label="Cambiar tema"
+          title="Tema"
+          onClick={() => setThemeOpen(true)}
+        >
+          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 p-0 text-white shadow transition hover:bg-indigo-700"
+          aria-label="Ayuda"
+          title="Mini guía del sistema"
+          onClick={() => setHelpOpen(true)}
+        >
+          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 22a10 10 0 100-20 10 10 0 000 20zM9.6 9a2.5 2.5 0 114.1 1.9c-.9.7-1.7 1.2-1.7 2.4M12 17h.01" />
+          </svg>
+        </button>
+      </div>
+
+      <Modal open={themeOpen} title="Tema" onClose={() => setThemeOpen(false)}>
+        <p className="mb-4 text-xs text-slate-500">Selecciona el color de la aplicación.</p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {THEMES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-label={`Tema ${item.name}`}
+              aria-pressed={theme === item.id}
+              onClick={() => selectTheme(item.id)}
+              className={`flex items-center gap-3 rounded-xl border px-3 py-3 text-left transition hover:bg-slate-50 ${
+                theme === item.id ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white'
+              }`}
+            >
+              <span className="h-6 w-6 rounded-full border border-white shadow-sm" style={{ backgroundColor: item.color }} />
+              <span className={`text-xs font-semibold ${theme === item.id ? 'text-indigo-700' : 'text-slate-700'}`}>{item.name}</span>
+            </button>
+          ))}
+        </div>
+      </Modal>
 
       <Modal open={helpOpen} title="Guía rápida" onClose={() => setHelpOpen(false)}>
         <ol className="space-y-4 text-xs leading-relaxed text-slate-600">
