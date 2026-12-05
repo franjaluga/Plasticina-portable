@@ -268,6 +268,23 @@ describe('servicio de base de datos', () => {
     expect(texto).toContain('Control de Documentos');
     expect(texto).toContain('Conciliado');
 
+    const manual = (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101' && entry.debit === 5000)!;
+    expect(manual.taxBaseOverride).toBeNull();
+    const conBase = servicio.setCashBookTaxBase({ entryId: manual.id, taxBase: 5000 }) as Snapshot;
+    expect(conBase.journalEntries.find((entry) => entry.id === manual.id)?.taxBaseOverride).toBe(5000);
+
+    const textoConBase = servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    }) as string;
+    expect(textoConBase).toContain('Aporte de capital;5000;5000');
+    expect(textoConBase).toContain('124000;0;124000;105000;0;105000');
+
+    servicio.setCashBookTaxBase({ entryId: manual.id, taxBase: null });
+    expect((servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.id === manual.id)?.taxBaseOverride).toBeNull();
+    expect(() => servicio.setCashBookTaxBase({ entryId: 999999, taxBase: 1 })).toThrow(/no encontrado/);
+
     servicio.setCashAccounts({ codes: [] });
     const vacio = servicio.exportCsv({
       kind: 'cash-book', params: { month: 12, year: anio },
@@ -506,6 +523,17 @@ describe('servicio de base de datos', () => {
 
   it('exporta e importa el estado JSON', () => {
     servicio.createDocument(documento());
+    servicio.createManualJournal({
+      date: `${inicial.settings.workingYear}-12-10`,
+      description: 'Aporte de capital',
+      entries: [
+        { accountCode: '1010101', debit: 5000, credit: 0 },
+        { accountCode: '30101', debit: 0, credit: 5000 },
+      ],
+    });
+    const manual = (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101')!;
+    servicio.setCashBookTaxBase({ entryId: manual.id, taxBase: -1500 });
     const texto = servicio.exportJson() as string;
     expect(JSON.parse(texto).documents).toHaveLength(1);
 
@@ -515,6 +543,8 @@ describe('servicio de base de datos', () => {
     const importado = servicio.importJson({ text: texto }) as Snapshot;
     expect(importado.documents).toHaveLength(1);
     expect(importado.documents[0]).toMatchObject({ folio: 1, total: 119000 });
+    expect(importado.journalEntries.find((entry) => entry.accountCode === '1010101')?.taxBaseOverride)
+      .toBe(-1500);
     expect(() => servicio.importJson({ text: '{' })).toThrow(/JSON ingresado no es válido/);
   });
 

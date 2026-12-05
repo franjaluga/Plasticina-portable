@@ -95,6 +95,7 @@ const STATEMENTS = [
     component_name TEXT NOT NULL DEFAULT 'manual',
     debit REAL NOT NULL DEFAULT 0,
     credit REAL NOT NULL DEFAULT 0,
+    tax_base_override REAL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -111,7 +112,7 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_journal_entries_code ON journal_entries(account_code)',
 ];
 
-const EXPECTED_VERSION = 1;
+const EXPECTED_VERSION = 2;
 
 const REQUIRED_COLUMNS = {
   schema_meta: ['version'],
@@ -135,7 +136,7 @@ const REQUIRED_COLUMNS = {
   ],
   journal_entries: [
     'id', 'journal_id', 'account_code', 'component_name', 'debit', 'credit',
-    'created_at', 'updated_at',
+    'tax_base_override', 'created_at', 'updated_at',
   ],
 };
 

@@ -394,6 +394,24 @@ function createService(db) {
     return snapshot();
   }
 
+  function setCashBookTaxBase(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const entry = journalsRepo.entries.find(db, source.entryId);
+    utils.assert(entry, 'Movimiento del libro de caja no encontrado.');
+    const journal = journalsRepo.find(db, entry.journalId);
+    utils.assert(journal && journal.ownerId === owner.id, 'El movimiento no pertenece a la empresa activa.');
+    utils.assert(journal.refDocPayed === null, 'Solo los movimientos sin documento pueden definirse manualmente.');
+    let value = null;
+    if (source.taxBase !== null && source.taxBase !== undefined && String(source.taxBase).trim() !== '') {
+      const parsed = utils.parseAmount(source.taxBase);
+      utils.assert(Number.isFinite(parsed), 'El monto que afecta la base imponible debe ser numérico.');
+      value = utils.round2(parsed);
+    }
+    run(() => journalsRepo.entries.setTaxBaseOverride(db, entry.id, value));
+    return snapshot();
+  }
+
   function setNiifEsfMapping(payload) {
     const owner = requireActiveOwner();
     const source = payload || {};
@@ -704,9 +722,20 @@ function createService(db) {
     if (errors.length) throw new Error(errors[0]);
     const description = String(source.description || '').trim() || 'Asiento manual';
     const normalized = normalizeEntries(source.entries, 'manual');
+    const previous = journalsRepo.entries.byJournal(db, journal.id)
+      .filter((entry) => entry.taxBaseOverride !== null);
+    const timestamp = new Date().toISOString();
     run(() => {
       journalsRepo.entries.removeByJournal(db, journal.id);
-      normalized.entries.forEach((entry) => journalsRepo.entries.create(db, journal.id, entry, new Date().toISOString()));
+      normalized.entries.forEach((entry) => {
+        const created = journalsRepo.entries.create(db, journal.id, entry, timestamp);
+        const index = previous.findIndex((old) => old.accountCode === created.accountCode
+          && old.debit === created.debit && old.credit === created.credit);
+        if (index >= 0) {
+          journalsRepo.entries.setTaxBaseOverride(db, created.id, previous[index].taxBaseOverride);
+          previous.splice(index, 1);
+        }
+      });
       journalsRepo.update(db, journal.id, {
         date,
         description,
@@ -1861,9 +1890,11 @@ function createService(db) {
             .filter((entry) => entry.journalId === journal.id && cashCodes.has(entry.accountCode))
             .sort((left, right) => left.id - right.id)
             .forEach((entry) => {
+              const taxable = entry.taxBaseOverride === null ? 0 : utils.round2(entry.taxBaseOverride);
               if (entry.debit !== 0) {
                 const flow = utils.round2(entry.debit);
                 totals.inflow += flow;
+                totals.taxableInflow += taxable;
                 correlative += 1;
                 rows.push([
                   correlative,
@@ -1874,12 +1905,13 @@ function createService(db) {
                   utils.formatDate(journal.date),
                   glosa,
                   flow,
-                  0,
+                  taxable,
                 ]);
               }
               if (entry.credit !== 0) {
                 const flow = utils.round2(-entry.credit);
                 totals.outflow += flow;
+                totals.taxableOutflow += taxable;
                 correlative += 1;
                 rows.push([
                   correlative,
@@ -1890,7 +1922,7 @@ function createService(db) {
                   utils.formatDate(journal.date),
                   glosa,
                   flow,
-                  0,
+                  taxable,
                 ]);
               }
             });
@@ -2065,6 +2097,7 @@ function createService(db) {
     getSnapshot,
     setWorkingYear,
     setCashAccounts,
+    setCashBookTaxBase,
     setNiifEsfMapping,
     setNiifErrMapping,
     createOwner,

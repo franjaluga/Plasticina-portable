@@ -42,6 +42,8 @@ export function CashBookPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [pendingCode, setPendingCode] = useState('');
+  const [baseDrafts, setBaseDrafts] = useState<Record<number, string>>({});
+  const [savingEntry, setSavingEntry] = useState<number | null>(null);
 
   const year = Number(searchParams.get('year')) || snapshot?.settings.workingYear || currentYear();
   const month = Number(searchParams.get('month')) || Number(new Date().toISOString().slice(5, 7));
@@ -101,6 +103,28 @@ export function CashBookPage() {
 
   const goBack = () => navigate('/reports/cash-book/context');
   const csvHref = `/reports/cash-book/export-csv?year=${year}&month=${month}`;
+  const undeterminedCount = report.movements.filter((row) => row.taxBaseUndetermined).length;
+
+  const saveTaxBase = (row: CashBookMovement, raw: string) => {
+    const text = raw.trim();
+    const value = text === '' ? null : Number(text.replace(',', '.'));
+    if (value !== null && !Number.isFinite(value)) {
+      flash('error', 'Ingresa un monto numérico válido para la base imponible.');
+      return;
+    }
+    setSavingEntry(row.entryId);
+    void run('setCashBookTaxBase', { entryId: row.entryId, taxBase: value })
+      .then(() => {
+        flash('success', 'Base imponible guardada.');
+        setBaseDrafts((current) => {
+          const next = { ...current };
+          delete next[row.entryId];
+          return next;
+        });
+      })
+      .catch(() => {})
+      .finally(() => setSavingEntry(null));
+  };
 
   const movementColumns: DataTableColumn<CashBookMovement>[] = [
     { key: 'correlative', label: 'N°' },
@@ -128,7 +152,53 @@ export function CashBookPage() {
       key: 'taxBase',
       label: 'Base Imponible',
       className: 'text-right',
-      render: (row) => money(row.taxBase),
+      render: (row) => {
+        if (row.source !== 'asiento') return money(row.taxBase);
+        const draft = baseDrafts[row.entryId]
+          ?? (row.taxBaseOverride === null ? '' : String(row.taxBaseOverride));
+        return (
+          <div className="flex items-center justify-end gap-1">
+            <input
+              type="number"
+              step="0.01"
+              aria-label={`Base imponible movimiento ${row.correlative}`}
+              title={`Cuenta de efectivo ${row.accountCode}`}
+              value={draft}
+              placeholder="Sin determinar"
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                setBaseDrafts((current) => ({ ...current, [row.entryId]: value }));
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') saveTaxBase(row, draft);
+              }}
+              className="w-28 rounded border border-slate-300 px-2 py-1 text-right font-mono text-xs"
+            />
+            <button
+              type="button"
+              disabled={busy || savingEntry === row.entryId}
+              onClick={() => saveTaxBase(row, draft)}
+              aria-label={`Guardar base imponible movimiento ${row.correlative}`}
+              title="Guardar base imponible"
+              className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+            >
+              Guardar
+            </button>
+            {row.taxBaseOverride !== null && (
+              <button
+                type="button"
+                disabled={busy || savingEntry === row.entryId}
+                onClick={() => saveTaxBase(row, '')}
+                aria-label={`Quitar base imponible movimiento ${row.correlative}`}
+                title="Quitar definición y volver a sin determinar"
+                className="rounded border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-50 disabled:opacity-60"
+              >
+                Quitar
+              </button>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
@@ -258,15 +328,27 @@ export function CashBookPage() {
         </CardBody>
       </Card>
 
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-1 flex items-center justify-between">
         <h2 className="text-sm font-bold text-slate-800">Movimientos del periodo</h2>
-        <span className="text-xs text-slate-500">{report.movements.length} movimiento(s)</span>
+        <span className="flex items-center gap-2 text-xs text-slate-500">
+          {report.movements.length} movimiento(s)
+          {undeterminedCount > 0 && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-700">
+              {undeterminedCount} sin base determinada
+            </span>
+          )}
+        </span>
       </div>
+      <p className="mb-3 text-xs text-slate-500">
+        Las filas en ámbar son asientos sin base imponible determinada. Define el monto con signo
+        (ingresos positivos, egresos negativos) para el libro 14D; vacío vuelve a dejarlo sin determinar.
+      </p>
       <DataTable
         className="mb-6"
         columns={movementColumns}
         rows={report.movements}
         keyOf={(row) => row.correlative}
+        rowClassName={(row) => (row.taxBaseUndetermined ? 'bg-amber-50' : '')}
         emptyMessage="No hay cobros ni pagos registrados en las cuentas de efectivo para el periodo."
       />
 

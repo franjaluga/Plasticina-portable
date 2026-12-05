@@ -6,6 +6,7 @@ export interface DataTableProps<T> extends ClassNameProps {
   rows: readonly T[];
   emptyMessage?: string;
   onRowClick?: (row: T) => void;
+  rowClassName?: (row: T, index: number) => string;
   keyOf?: (row: T, index: number) => string | number;
 }
 
@@ -14,6 +15,7 @@ export function DataTable<T>({
   rows,
   emptyMessage = 'No hay datos para mostrar.',
   onRowClick,
+  rowClassName,
   keyOf,
   className = '',
 }: DataTableProps<T>) {
@@ -58,7 +60,7 @@ export function DataTable<T>({
             rows.map((row, index) => (
               <tr
                 key={keyOf ? keyOf(row, index) : index}
-                className={onRowClick ? 'cursor-pointer hover:bg-gray-50' : ''}
+                className={`${onRowClick ? 'cursor-pointer hover:bg-gray-50' : ''} ${rowClassName ? rowClassName(row, index) : ''}`.trim()}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row) : undefined}
                 tabIndex={onRowClick ? 0 : undefined}

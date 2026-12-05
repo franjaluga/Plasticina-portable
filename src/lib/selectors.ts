@@ -583,7 +583,11 @@ export interface CashBookMovement {
   glosa: string;
   flowTotal: number;
   taxBase: number;
+  taxBaseOverride: number | null;
+  taxBaseUndetermined: boolean;
   journalId: number;
+  entryId: number;
+  accountCode: string;
   documentId: number;
   registro: 'RV' | 'RC';
   source: 'documento' | 'asiento';
@@ -688,7 +692,11 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
           glosa: sale ? 'Cobro a clientes' : 'Pago a Proveedores',
           flowTotal: flow,
           taxBase: taxable,
+          taxBaseOverride: null,
+          taxBaseUndetermined: false,
           journalId: journal.id,
+          entryId: 0,
+          accountCode: '',
           documentId: document.id,
           registro: sale ? 'RV' : 'RC',
           source: 'documento',
@@ -700,9 +708,21 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
         .filter((entry) => entry.journalId === journal.id && cashCodes.has(entry.accountCode))
         .sort((left, right) => left.id - right.id)
         .forEach((entry) => {
+          const taxBaseOverride = entry.taxBaseOverride ?? null;
+          const taxable = taxBaseOverride === null ? 0 : roundCash(taxBaseOverride);
+          const base = {
+            taxBase: taxable,
+            taxBaseOverride,
+            taxBaseUndetermined: taxBaseOverride === null,
+            journalId: journal.id,
+            entryId: entry.id,
+            accountCode: entry.accountCode,
+            documentId: 0,
+          };
           if (entry.debit !== 0) {
             const flow = roundCash(entry.debit);
             totals.inflow += flow;
+            totals.taxableInflow += taxable;
             movements.push({
               correlative: movements.length + 1,
               operationType: 1,
@@ -713,9 +733,7 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
               date: journal.date,
               glosa,
               flowTotal: flow,
-              taxBase: 0,
-              journalId: journal.id,
-              documentId: 0,
+              ...base,
               registro: 'RV',
               source: 'asiento',
             });
@@ -723,6 +741,7 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
           if (entry.credit !== 0) {
             const flow = roundCash(-entry.credit);
             totals.outflow += flow;
+            totals.taxableOutflow += taxable;
             movements.push({
               correlative: movements.length + 1,
               operationType: 2,
@@ -733,9 +752,7 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
               date: journal.date,
               glosa,
               flowTotal: flow,
-              taxBase: 0,
-              journalId: journal.id,
-              documentId: 0,
+              ...base,
               registro: 'RC',
               source: 'asiento',
             });

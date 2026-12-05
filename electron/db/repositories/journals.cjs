@@ -28,6 +28,9 @@ function mapEntry(row) {
     componentName: String(row.component_name || 'manual'),
     debit: num(row.debit),
     credit: num(row.credit),
+    taxBaseOverride: row.tax_base_override === null || row.tax_base_override === undefined
+      ? null
+      : num(row.tax_base_override),
   };
 }
 
@@ -171,6 +174,17 @@ const entries = {
   byJournal(db, journalId) {
     return db.prepare('SELECT * FROM journal_entries WHERE journal_id = ? ORDER BY id').all(Number(journalId)).map(mapEntry);
   },
+  find(db, id) {
+    return mapEntry(db.prepare('SELECT * FROM journal_entries WHERE id = ?').get(Number(id)));
+  },
+  setTaxBaseOverride(db, id, value) {
+    db.prepare('UPDATE journal_entries SET tax_base_override = ?, updated_at = ? WHERE id = ?').run(
+      value === null || value === undefined ? null : Number(value),
+      new Date().toISOString(),
+      Number(id),
+    );
+    return mapEntry(db.prepare('SELECT * FROM journal_entries WHERE id = ?').get(Number(id)));
+  },
   create(db, journalId, entry, timestamp) {
     const result = db.prepare(`INSERT INTO journal_entries
       (journal_id, account_code, component_name, debit, credit, created_at, updated_at)
@@ -187,14 +201,15 @@ const entries = {
   },
   insertWithId(db, data, timestamp) {
     db.prepare(`INSERT INTO journal_entries
-      (id, journal_id, account_code, component_name, debit, credit, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      (id, journal_id, account_code, component_name, debit, credit, tax_base_override, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       Number(data.id),
       Number(data.journalId),
       String(data.accountCode),
       String(data.componentName || 'manual'),
       num(data.debit),
       num(data.credit),
+      data.taxBaseOverride === undefined || data.taxBaseOverride === null ? null : num(data.taxBaseOverride),
       timestamp,
       timestamp,
     );

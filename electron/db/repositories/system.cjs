@@ -390,6 +390,9 @@ function normalizeSnapshot(raw) {
     componentName: String(pick(row, ['componentName', 'component_name'], 'manual')),
     debit: num(pick(row, ['debit'], 0)),
     credit: num(pick(row, ['credit'], 0)),
+    taxBaseOverride: pick(row, ['taxBaseOverride', 'tax_base_override'], null) === null
+      ? null
+      : num(pick(row, ['taxBaseOverride', 'tax_base_override'], null)),
   }));
   const templates = collection('templates', 'templates').map((row) => ({
     id: Number(pick(row, ['id'], 0)),

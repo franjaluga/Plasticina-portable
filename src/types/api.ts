@@ -74,6 +74,7 @@ export interface JournalEntry {
   componentName: string;
   debit: number;
   credit: number;
+  taxBaseOverride: number | null;
 }
 
 export interface Template {
@@ -276,6 +277,7 @@ export interface PlasticinaApi {
   }): Promise<Snapshot>;
   importGenericCsv(payload: { text: string }): Promise<Snapshot>;
   setCashAccounts(payload: { codes: string[] }): Promise<Snapshot>;
+  setCashBookTaxBase(payload: { entryId: number; taxBase: number | null }): Promise<Snapshot>;
   exportCsv(payload: { kind: CsvKind; params?: Record<string, unknown> }): Promise<string>;
   exportJson(): Promise<string>;
   importJson(payload: { text: string }): Promise<Snapshot>;

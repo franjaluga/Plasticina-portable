@@ -257,6 +257,29 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(details?.hasAttribute('open')).toBe(false);
   });
 
+  it('define la base imponible de un asiento manual desde el libro de caja', async () => {
+    const anio = servicio.getSnapshot().settings.workingYear;
+    servicio.createManualJournal({
+      date: `${anio}-12-10`,
+      description: 'Aporte de capital',
+      entries: [
+        { accountCode: '1010101', debit: 5000, credit: 0 },
+        { accountCode: '30101', debit: 0, credit: 5000 },
+      ],
+    });
+    const { container } = renderizar(`/reports/cash-book?year=${anio}&month=12`);
+
+    await waitFor(() => expect(container.textContent).toContain('sin base determinada'));
+    const entrada = screen.getByRole('spinbutton', { name: 'Base imponible movimiento 1' });
+    fireEvent.change(entrada, { target: { value: '5000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar base imponible movimiento 1' }));
+
+    await waitFor(() => expect(
+      (servicio.getSnapshot() as Snapshot).journalEntries
+        .find((entry) => entry.accountCode === '1010101')?.taxBaseOverride,
+    ).toBe(5000));
+  });
+
   it('redirige la ruta anterior de reportes al centro de análisis', async () => {
     expect(redireccion.destino).toBe('/reports/analytics');
     const { container } = renderizar(redireccion.ruta);

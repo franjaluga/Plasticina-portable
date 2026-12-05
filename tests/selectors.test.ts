@@ -108,8 +108,9 @@ function partida(
   debit = 0,
   credit = 0,
   componentName = 'manual',
+  taxBaseOverride: number | null = null,
 ): JournalEntry {
-  return { id, journalId, accountCode, componentName, debit, credit };
+  return { id, journalId, accountCode, componentName, debit, credit, taxBaseOverride };
 }
 
 function instantanea(cambios: Partial<Snapshot> = {}): Snapshot {
@@ -336,6 +337,39 @@ describe('selectores de documentos y contabilidad', () => {
       6,
     );
     expect(sinCuentas.movements).toHaveLength(0);
+  });
+
+  it('usa la base definida en asientos manuales y marca los no determinados', () => {
+    const captura = instantanea({
+      settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },
+      documents: [],
+      journals: [
+        asiento(1, { date: '2025-06-05', description: 'Pago gasto' }),
+        asiento(2, { date: '2025-06-06', description: 'Cobro cliente' }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 0, 1190, 'manual', -1000),
+        partida(2, 1, '4010905', 1190, 0),
+        partida(3, 2, '1010101', 500, 0),
+        partida(4, 2, '30101', 0, 500),
+      ],
+    });
+
+    const libro = cashBook(captura, 2025, 6);
+    expect(libro.movements[0]).toMatchObject({
+      entryId: 1, accountCode: '1010101', taxBase: -1000, taxBaseOverride: -1000, taxBaseUndetermined: false,
+    });
+    expect(libro.movements[1]).toMatchObject({
+      entryId: 3, taxBase: 0, taxBaseOverride: null, taxBaseUndetermined: true,
+    });
+    expect(libro.totals).toMatchObject({
+      inflow: 500,
+      outflow: -1190,
+      flowBalance: -690,
+      taxableInflow: 0,
+      taxableOutflow: -1000,
+      taxableResult: -1000,
+    });
   });
 
   it('incluye asientos sin documento, aperturas y transferencias entre cuentas de efectivo', () => {
