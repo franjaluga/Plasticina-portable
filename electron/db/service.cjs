@@ -394,6 +394,77 @@ function createService(db) {
     return snapshot();
   }
 
+  function setNiifEsfMapping(payload) {
+    const owner = requireActiveOwner();
+    const source = payload || {};
+    const mapping = source.mapping && typeof source.mapping === 'object' && !Array.isArray(source.mapping)
+      ? source.mapping
+      : null;
+    utils.assert(mapping, 'La configuración de equivalencias NIIF no es válida.');
+    const validIds = new Set([
+      'efectivo_equivalentes',
+      'deudores_comerciales',
+      'activos_financieros',
+      'inventarios',
+      'impuestos_por_recuperar',
+      'ppe',
+      'propiedades_inversion',
+      'activos_intangibles',
+      'activos_biologicos',
+      'inversiones_asociadas',
+      'acreedores_comerciales',
+      'pasivos_financieros',
+      'impuestos_corrientes',
+      'provisiones',
+      'patrimonio',
+    ]);
+    const ownerAccounts = accountsRepo.list(db, owner.id);
+    const accountIds = new Set(ownerAccounts.map((account) => String(account.id)));
+    const clean = {};
+    Object.keys(mapping).forEach((key) => {
+      const accountId = String(key);
+      utils.assert(accountIds.has(accountId), 'La cuenta seleccionada no pertenece al plan de cuentas activo.');
+      const value = mapping[key];
+      if (value === null || value === undefined || value === '') return;
+      utils.assert(typeof value === 'string' && validIds.has(value), 'La clasificación NIIF seleccionada no es válida.');
+      clean[accountId] = value;
+    });
+    run(() => {
+      settingsRepo.set(db, `niif_esf_map_${owner.id}`, JSON.stringify(clean));
+    });
+    return snapshot();
+  }
+
+  function setNiifErrMapping(payload) {
+    const owner = requireActiveOwner();
+    const source = payload || {};
+    const kind = String(source.kind || '');
+    utils.assert(kind === 'funcion' || kind === 'naturaleza', 'El tipo de estado de resultados no es válido.');
+    const mapping = source.mapping && typeof source.mapping === 'object' && !Array.isArray(source.mapping)
+      ? source.mapping
+      : null;
+    utils.assert(mapping, 'La configuración de equivalencias NIIF no es válida.');
+    const validIds = kind === 'naturaleza'
+      ? new Set(['ingresos_ordinarios', 'otros_ingresos_naturaleza', 'materias_primas', 'depreciacion_amortizacion', 'beneficios_empleados', 'otros_gastos_naturaleza', 'otras_perdidas', 'costos_financieros', 'diferencia_cambio', 'impuesto_ganancias'])
+      : new Set(['ingresos_ordinarios', 'costo_ventas', 'otros_ingresos_funcion', 'gastos_administracion', 'gastos_ventas', 'ingresos_financieros', 'costos_financieros', 'resultado_reajuste', 'impuesto_ganancias']);
+    const ownerAccounts = accountsRepo.list(db, owner.id);
+    const accountIds = new Set(ownerAccounts.map((account) => String(account.id)));
+    const clean = {};
+    Object.keys(mapping).forEach((key) => {
+      const accountId = String(key);
+      utils.assert(accountIds.has(accountId), 'La cuenta seleccionada no pertenece al plan de cuentas activo.');
+      const value = mapping[key];
+      if (value === null || value === undefined || value === '') return;
+      utils.assert(typeof value === 'string' && validIds.has(value), 'La clasificación NIIF seleccionada no es válida.');
+      clean[accountId] = value;
+    });
+    const settingKey = kind === 'naturaleza' ? `niif_err_naturaleza_map_${owner.id}` : `niif_err_funcion_map_${owner.id}`;
+    run(() => {
+      settingsRepo.set(db, settingKey, JSON.stringify(clean));
+    });
+    return snapshot();
+  }
+
   function createOwner(payload) {
     const source = payload || {};
     const errors = [];
@@ -1390,6 +1461,314 @@ function createService(db) {
     return rows;
   }
 
+  function niifClassificationLabel(id) {
+    const labels = {
+      efectivo_equivalentes: 'Efectivo y equivalentes',
+      deudores_comerciales: 'Deudores comerciales y otras cuentas por cobrar',
+      activos_financieros: 'Activos financieros',
+      inventarios: 'Inventarios',
+      impuestos_por_recuperar: 'Impuestos por recuperar',
+      ppe: 'Propiedades, planta y equipo',
+      propiedades_inversion: 'Propiedades de Inversión',
+      activos_intangibles: 'Activos Intangibles',
+      activos_biologicos: 'Activos biológicos',
+      inversiones_asociadas: 'Inversiones en asociadas',
+      acreedores_comerciales: 'Acreedores comerciales y otras cuentas por pagar',
+      pasivos_financieros: 'Pasivos financieros',
+      impuestos_corrientes: 'Pasivos y activos por impuestos corrientes',
+      provisiones: 'Provisiones',
+      patrimonio: 'Patrimonio',
+    };
+    return labels[id] || id;
+  }
+
+  function niifGroupFor(code, category, balanceNature) {
+    const nature = balanceNature || (category === 'activo' || category === 'pasivo' || category === 'patrimonio'
+      ? category
+      : (code.startsWith('1') ? 'activo' : (code.startsWith('2') ? 'pasivo' : 'patrimonio')));
+    if (nature === 'patrimonio') return 'patrimonio';
+    const prefix3 = String(code).slice(0, 3);
+    if (nature === 'activo') return prefix3 === '102' ? 'activo_no_corriente' : 'activo_corriente';
+    return prefix3 === '202' ? 'pasivo_no_corriente' : 'pasivo_corriente';
+  }
+
+  function niifIncomeStatementRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const kind = String(param(params, ['kind'], 'funcion')) === 'naturaleza' ? 'naturaleza' : 'funcion';
+    const dateFrom = `${year}-01-01`;
+    const dateTo = utils.monthEnd(year, month) || `${year}-12-31`;
+    const totals = {};
+    if (owner) {
+      snap.journalEntries.forEach((entry) => {
+        const journal = snap.journals.find((item) => item.id === entry.journalId);
+        if (!journal || journal.ownerId !== owner.id || journal.year !== year) return;
+        const date = closingDate(journal, snap);
+        if (date < dateFrom || date > dateTo) return;
+        const row = totals[entry.accountCode] || { code: entry.accountCode, name: accountName(snap, owner.id, entry.accountCode), sumDebit: 0, sumCredit: 0 };
+        row.sumDebit += entry.debit;
+        row.sumCredit += entry.credit;
+        totals[entry.accountCode] = row;
+      });
+    }
+
+    const mapping = (snap.settings && (kind === 'naturaleza' ? snap.settings.niifErrNaturalezaMapping : snap.settings.niifErrFuncionMapping)) || {};
+    const lineTotals = {};
+    const unclassified = [];
+
+    Object.keys(totals).sort().forEach((code) => {
+      const row = totals[code];
+      const account = snap.accounts.find((item) => item.ownerId === owner.id && item.code === code);
+      const category = account ? account.category : (code.startsWith('2') ? 'pasivo' : (code.startsWith('3') ? 'patrimonio' : (code.startsWith('4') ? 'ganancia' : 'activo')));
+      if (category !== 'ganancia' && category !== 'perdida') return;
+      const net = category === 'ganancia' ? (row.sumCredit - row.sumDebit) : (row.sumDebit - row.sumCredit);
+      const amount = utils.round2(Math.abs(net));
+      if (!amount) return;
+      const lineId = account ? mapping[String(account.id)] : null;
+      if (!lineId) { unclassified.push([code, row.name, utils.round2(net)]); return; }
+      lineTotals[lineId] = utils.round2((lineTotals[lineId] || 0) + net);
+    });
+
+    const rows = [
+      [kind === 'naturaleza' ? 'Estado de resultados por naturaleza (NIIF Pyme)' : 'Estado de resultados por función (NIIF Pyme)'],
+      ['Empresa', owner ? owner.name : 'Sin Empresa'],
+      ['RUT', owner ? owner.rut : 'N/A'],
+      ['Periodo', `01/${String(month).padStart(2, '0')}/${year} al ${dateTo.slice(8, 10)}/${String(month).padStart(2, '0')}/${year}`],
+      [],
+      ['Concepto', 'Monto'],
+    ];
+
+    const v = (id) => utils.round2(lineTotals[id] || 0);
+
+    if (kind === 'funcion') {
+      const ingresos = v('ingresos_ordinarios');
+      const costo = v('costo_ventas');
+      const gananciaBruta = utils.round2(ingresos - costo);
+      const otrosIngresos = v('otros_ingresos_funcion');
+      const admin = v('gastos_administracion');
+      const ventas = v('gastos_ventas');
+      const ingFin = v('ingresos_financieros');
+      const costFin = v('costos_financieros');
+      const reajuste = v('resultado_reajuste');
+      const antesImp = utils.round2(gananciaBruta + otrosIngresos - admin - ventas + ingFin - costFin + reajuste);
+      const impuesto = v('impuesto_ganancias');
+      const delAno = utils.round2(antesImp - impuesto);
+      [
+        ['Ingresos de actividades ordinarias', ingresos],
+        ['Costo de ventas', -costo],
+        ['Ganancia Bruta', gananciaBruta],
+        ['Otros ingresos, por función', otrosIngresos],
+        ['Gastos de Administración', -admin],
+        ['Gastos de Ventas', -ventas],
+        ['Ingresos financieros', ingFin],
+        ['Costos financieros', -costFin],
+        ['Resultado por unidades de reajuste', reajuste],
+        ['Ganancias antes de impuesto (pérdida)', antesImp],
+        ['Impuesto a las ganancias', -impuesto],
+        ['Ganancias (pérdidas) del año', delAno],
+      ].forEach((r) => rows.push([r[0], utils.round2(r[1])]));
+    } else {
+      const ingresos = v('ingresos_ordinarios');
+      const otrosIngresos = v('otros_ingresos_naturaleza');
+      const materias = v('materias_primas');
+      const depreciacion = v('depreciacion_amortizacion');
+      const beneficios = v('beneficios_empleados');
+      const otrosGastos = v('otros_gastos_naturaleza');
+      const otrasPerdidas = v('otras_perdidas');
+      const operacionales = utils.round2(ingresos + otrosIngresos - materias - depreciacion - beneficios - otrosGastos - otrasPerdidas);
+      const costFin = v('costos_financieros');
+      const difCambio = v('diferencia_cambio');
+      const antesImp = utils.round2(operacionales - costFin + difCambio);
+      const impuesto = v('impuesto_ganancias');
+      const periodo = utils.round2(antesImp - impuesto);
+      [
+        ['Ingresos de actividades ordinarias', ingresos],
+        ['Otros ingresos por naturaleza', otrosIngresos],
+        ['Materias primas y consumibles utilizados', -materias],
+        ['Gastos por depreciación y amortización', -depreciacion],
+        ['Gastos por beneficios a los empleados', -beneficios],
+        ['Otros gastos por naturaleza', -otrosGastos],
+        ['Otras pérdidas', -otrasPerdidas],
+        ['Ganancias (pérdidas) de actividades operacionales', operacionales],
+        ['Costos financieros', -costFin],
+        ['Ganancias de cambio en moneda extranjera', difCambio],
+        ['Ganancias (pérdidas) antes de impuesto', antesImp],
+        ['Gasto por impuesto a las ganancias', -impuesto],
+        ['Ganancia (pérdida) del periodo', periodo],
+        ['Ganancias (pérdidas) atribuible a los propietarios de la controladora', periodo],
+        ['Ganancia atribuible a participaciones no controladoras', 0],
+      ].forEach((r) => rows.push([r[0], utils.round2(r[1])]));
+    }
+
+    if (unclassified.length > 0) {
+      rows.push([]);
+      rows.push(['Cuentas de resultado sin clasificar', 'Monto']);
+      unclassified.forEach((item) => rows.push([`${item[0]} - ${item[1]}`, item[2]]));
+    }
+    return rows;
+  }
+
+  function niifFinancialPositionRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const rawCompare = Number(param(params, ['compare'], 0));
+    const minYear = owner ? (owner.startMonth <= month ? owner.startYear : owner.startYear + 1) : year;
+    const maxCompare = Math.max(0, year - minYear);
+    const compare = Number.isInteger(rawCompare) ? Math.min(Math.max(rawCompare, 0), maxCompare) : 0;
+    const years = Array.from({ length: compare + 1 }, (_, index) => year - index);
+
+    const compute = (reportYear) => {
+      const dateFrom = `${reportYear}-01-01`;
+      const dateTo = utils.monthEnd(reportYear, month) || `${reportYear}-12-31`;
+      const totals = {};
+      if (owner) {
+        snap.journalEntries.forEach((entry) => {
+          const journal = snap.journals.find((item) => item.id === entry.journalId);
+          if (!journal || journal.ownerId !== owner.id || journal.year !== reportYear) return;
+          const date = closingDate(journal, snap);
+          if (date < dateFrom || date > dateTo) return;
+          const row = totals[entry.accountCode] || {
+            code: entry.accountCode,
+            name: accountName(snap, owner.id, entry.accountCode),
+            sumDebit: 0,
+            sumCredit: 0,
+          };
+          row.sumDebit += entry.debit;
+          row.sumCredit += entry.credit;
+          totals[entry.accountCode] = row;
+        });
+      }
+
+      const mapping = (snap.settings && snap.settings.niifEsfMapping) || {};
+      const groups = {
+        activo_corriente: new Map(),
+        activo_no_corriente: new Map(),
+        pasivo_corriente: new Map(),
+        pasivo_no_corriente: new Map(),
+        patrimonio: new Map(),
+      };
+      let totalGanancia = 0;
+      let totalPerdida = 0;
+      const unclassified = [];
+
+      Object.keys(totals).sort().forEach((code) => {
+        const row = totals[code];
+        const account = snap.accounts.find((item) => item.ownerId === owner.id && item.code === code);
+        const category = account ? account.category : (code.startsWith('2') ? 'pasivo' : (code.startsWith('3') ? 'patrimonio' : (code.startsWith('4') ? 'ganancia' : 'activo')));
+        const difference = row.sumDebit - row.sumCredit;
+        const balanceDebit = difference > 0 ? difference : 0;
+        const balanceCredit = difference < 0 ? Math.abs(difference) : 0;
+        const values = { activo: 0, pasivo: 0, perdida: 0, ganancia: 0 };
+        if (category === 'activo') values.activo = balanceDebit - balanceCredit;
+        else if (category === 'pasivo' || category === 'patrimonio') values.pasivo = balanceCredit - balanceDebit;
+        else if (category === 'ganancia') values.ganancia = balanceCredit - balanceDebit;
+        else values.perdida = balanceDebit - balanceCredit;
+        Object.keys(values).forEach((key) => {
+          if (values[key] < 0) {
+            const other = key === 'activo' ? 'pasivo' : (key === 'pasivo' ? 'activo' : (key === 'ganancia' ? 'perdida' : 'ganancia'));
+            values[other] = (values[other] || 0) + Math.abs(values[key]);
+            values[key] = 0;
+          }
+        });
+        totalGanancia += values.ganancia;
+        totalPerdida += values.perdida;
+
+        let bucket = null;
+        let amount = 0;
+        if (values.activo > 0) { bucket = 'activo'; amount = values.activo; }
+        else if (values.pasivo > 0) { bucket = 'pasivo'; amount = values.pasivo; }
+        else return;
+
+        const classificationId = account ? mapping[String(account.id)] : null;
+        if (!classificationId) {
+          unclassified.push([code, row.name, utils.round2(amount), bucket]);
+          return;
+        }
+        const group = niifGroupFor(code, category, bucket);
+        const target = groups[group];
+        const current = target.get(classificationId) || { label: niifClassificationLabel(classificationId), amount: 0 };
+        current.amount += amount;
+        target.set(classificationId, current);
+      });
+
+      return { groups, totalGanancia, totalPerdida, unclassified, dateTo };
+    };
+
+    const reports = years.map((reportYear) => ({ year: reportYear, data: compute(reportYear) }));
+    const headers = ['Clasificación', ...reports.map((report) => `Al ${report.data.dateTo.slice(8, 10)}/${String(month).padStart(2, '0')}/${report.year}`)];
+    const rows = [
+      ['Estado de situación financiera (NIIF Pyme)'],
+      ['Empresa', owner ? owner.name : 'Sin Empresa'],
+      ['RUT', owner ? owner.rut : 'N/A'],
+      [],
+      headers,
+    ];
+
+    const sectionRows = (title, groupKey) => {
+      const labels = new Map();
+      reports.forEach((report) => {
+        report.data.groups[groupKey].forEach((item, id) => labels.set(id, item.label));
+      });
+      rows.push([title, ...reports.map(() => '')]);
+      const ids = Array.from(labels.keys()).sort((a, b) => String(labels.get(a)).localeCompare(String(labels.get(b))));
+      if (ids.length === 0) rows.push(['  (sin movimientos)', ...reports.map(() => 0)]);
+      ids.forEach((id) => {
+        rows.push([`  ${labels.get(id)}`, ...reports.map((report) => utils.round2((report.data.groups[groupKey].get(id) || { amount: 0 }).amount))]);
+      });
+      const totals = reports.map((report) => {
+        let subtotal = 0;
+        report.data.groups[groupKey].forEach((item) => { subtotal += item.amount; });
+        return utils.round2(subtotal);
+      });
+      rows.push([`Total ${title.toLowerCase()}`, ...totals]);
+      rows.push([]);
+      return totals;
+    };
+
+    const totalActivoCorriente = sectionRows('Activos corrientes', 'activo_corriente');
+    const totalActivoNoCorriente = sectionRows('Activos no corrientes', 'activo_no_corriente');
+    rows.push(['TOTAL ACTIVOS', ...reports.map((_, index) => utils.round2(totalActivoCorriente[index] + totalActivoNoCorriente[index]))]);
+    rows.push([]);
+
+    const totalPasivoCorriente = sectionRows('Pasivos corrientes', 'pasivo_corriente');
+    const totalPasivoNoCorriente = sectionRows('Pasivos no corrientes', 'pasivo_no_corriente');
+    const totalPasivos = reports.map((_, index) => utils.round2(totalPasivoCorriente[index] + totalPasivoNoCorriente[index]));
+    rows.push(['TOTAL PASIVOS', ...totalPasivos]);
+    rows.push([]);
+
+    const patrimonyLabels = new Map();
+    reports.forEach((report) => {
+      report.data.groups.patrimonio.forEach((item, id) => patrimonyLabels.set(id, item.label));
+    });
+    rows.push(['Patrimonio', ...reports.map(() => '')]);
+    const patrimonyIds = Array.from(patrimonyLabels.keys()).sort((a, b) => String(patrimonyLabels.get(a)).localeCompare(String(patrimonyLabels.get(b))));
+    if (patrimonyIds.length === 0) rows.push(['  (sin movimientos)', ...reports.map(() => 0)]);
+    patrimonyIds.forEach((id) => {
+      rows.push([`  ${patrimonyLabels.get(id)}`, ...reports.map((report) => utils.round2((report.data.groups.patrimonio.get(id) || { amount: 0 }).amount))]);
+    });
+    const basePatrimonios = reports.map((report) => {
+      let subtotal = 0;
+      report.data.groups.patrimonio.forEach((item) => { subtotal += item.amount; });
+      return utils.round2(subtotal);
+    });
+    const resultados = reports.map((report) => utils.round2(report.data.totalGanancia - report.data.totalPerdida));
+    rows.push(['  Resultado del ejercicio', ...resultados]);
+    const totalPatrimonios = reports.map((_, index) => utils.round2(basePatrimonios[index] + resultados[index]));
+    rows.push(['Total patrimonio', ...totalPatrimonios]);
+    rows.push([]);
+    rows.push(['TOTAL PASIVOS Y PATRIMONIO', ...reports.map((_, index) => utils.round2(totalPasivos[index] + totalPatrimonios[index]))]);
+
+    const unclassified = reports.flatMap((report) => report.data.unclassified.map((item) => [`${report.year}`, `${item[0]} - ${item[1]} (${item[3]})`, item[2]]));
+    if (unclassified.length > 0) {
+      rows.push([]);
+      rows.push(['Año', 'Cuentas sin clasificar', 'Monto']);
+      unclassified.forEach((item) => rows.push(item));
+    }
+    return rows;
+  }
+
   function cashBookRows(snap, params) {
     const owner = activeOwnerFrom(snap);
     const year = Number(param(params, ['year'], snap.settings.workingYear));
@@ -1564,6 +1943,12 @@ function createService(db) {
       case 'tax-balance':
         rows = taxBalanceRows(snap, source.params);
         break;
+      case 'niif-financial-position':
+        rows = niifFinancialPositionRows(snap, source.params);
+        break;
+      case 'niif-income-statement':
+        rows = niifIncomeStatementRows(snap, source.params);
+        break;
       default:
         throw new Error(`Tipo de exportación no soportado: ${source.kind}.`);
     }
@@ -1649,6 +2034,8 @@ function createService(db) {
     getSnapshot,
     setWorkingYear,
     setCashAccounts,
+    setNiifEsfMapping,
+    setNiifErrMapping,
     createOwner,
     updateOwner,
     activateOwner,

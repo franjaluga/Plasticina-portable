@@ -11,6 +11,48 @@ const templatesRepo = require('./templates.cjs');
 const settingsRepo = require('./settings.cjs');
 
 const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
+const NIIF_ESF_CLASSIFICATION_IDS = new Set([
+  'efectivo_equivalentes',
+  'deudores_comerciales',
+  'activos_financieros',
+  'inventarios',
+  'impuestos_por_recuperar',
+  'ppe',
+  'propiedades_inversion',
+  'activos_intangibles',
+  'activos_biologicos',
+  'inversiones_asociadas',
+  'acreedores_comerciales',
+  'pasivos_financieros',
+  'impuestos_corrientes',
+  'provisiones',
+  'patrimonio',
+]);
+
+const NIIF_ERR_FUNCION_IDS = new Set([
+  'ingresos_ordinarios',
+  'costo_ventas',
+  'otros_ingresos_funcion',
+  'gastos_administracion',
+  'gastos_ventas',
+  'ingresos_financieros',
+  'costos_financieros',
+  'resultado_reajuste',
+  'impuesto_ganancias',
+]);
+
+const NIIF_ERR_NATURALEZA_IDS = new Set([
+  'ingresos_ordinarios',
+  'otros_ingresos_naturaleza',
+  'materias_primas',
+  'depreciacion_amortizacion',
+  'beneficios_empleados',
+  'otros_gastos_naturaleza',
+  'otras_perdidas',
+  'costos_financieros',
+  'diferencia_cambio',
+  'impuesto_ganancias',
+]);
 
 function currentYear() {
   return Number(today().slice(0, 4));
@@ -39,6 +81,126 @@ function cashAccountCodesFor(db, ownerId, accounts) {
       .map((account) => account.code),
   );
   return codes.filter((code, index) => existing.has(code) && codes.indexOf(code) === index);
+}
+
+function defaultNiifClassification(code) {
+  const value = String(code || '');
+  const first = value.charAt(0);
+  if (first === '4' || first === '5' || first === '6') return null;
+  if (first === '3') return 'patrimonio';
+  if (value.startsWith('101')) {
+    if (/^10101/.test(value)) return 'efectivo_equivalentes';
+    if (/^10102(10|20)/.test(value)) return 'activos_financieros';
+    if (/^10103(10|20|50|51|52|53|70|80)/.test(value)) return 'deudores_comerciales';
+    if (/^10104(01|15|20|30|31|32)/.test(value)) return 'deudores_comerciales';
+    if (/^101044[01]/.test(value)) return 'impuestos_por_recuperar';
+    if (/^10105/.test(value)) return 'deudores_comerciales';
+    if (/^10106/.test(value)) return 'inventarios';
+    if (/^10107/.test(value)) return 'activos_biologicos';
+    if (/^10108/.test(value)) return 'impuestos_por_recuperar';
+    if (/^10109/.test(value)) return 'deudores_comerciales';
+    return 'deudores_comerciales';
+  }
+  if (value.startsWith('102')) {
+    if (/^10201/.test(value)) return 'activos_financieros';
+    if (/^10202|^10203|^10204/.test(value)) return 'deudores_comerciales';
+    if (/^10205/.test(value)) return 'inversiones_asociadas';
+    if (/^10206|^10207/.test(value)) return 'activos_intangibles';
+    if (/^10208/.test(value)) return 'ppe';
+    if (/^10209/.test(value)) return 'activos_biologicos';
+    if (/^10210/.test(value)) return 'propiedades_inversion';
+    if (/^10211/.test(value)) return 'impuestos_corrientes';
+    return 'ppe';
+  }
+  if (value.startsWith('201')) {
+    if (/^20101/.test(value)) return 'pasivos_financieros';
+    if (/^20102/.test(value)) return 'acreedores_comerciales';
+    if (/^2010230|^2010299|^2010910|^2010911|^2010920|^2010925|^2010930|^2010940|^2010990/.test(value)) return 'impuestos_corrientes';
+    if (/^20104|^20105|^20110|^20111/.test(value)) return 'acreedores_comerciales';
+    return 'acreedores_comerciales';
+  }
+  if (value.startsWith('202')) {
+    if (/^20206/.test(value)) return 'provisiones';
+    if (/^20201|^20202|^20203/.test(value)) return 'pasivos_financieros';
+    return 'pasivos_financieros';
+  }
+  return null;
+}
+
+function parseNiifEsfMap(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function niifEsfMappingFor(db, ownerId, accounts) {
+  if (ownerId === null || ownerId === undefined) return {};
+  const ownerAccounts = accounts.filter((account) => Number(account.ownerId) === Number(ownerId));
+  const base = {};
+  ownerAccounts.forEach((account) => {
+    const classification = defaultNiifClassification(account.code);
+    if (classification) base[String(account.id)] = classification;
+  });
+  const stored = parseNiifEsfMap(settingsRepo.get(db, `niif_esf_map_${ownerId}`));
+  if (!stored) return base;
+  const validIds = new Set(ownerAccounts.map((account) => String(account.id)));
+  Object.keys(stored).forEach((key) => {
+    const value = stored[key];
+    if (!validIds.has(key)) return;
+    if (typeof value === 'string' && NIIF_ESF_CLASSIFICATION_IDS.has(value)) base[key] = value;
+    else if (value === null || value === '') delete base[key];
+  });
+  return base;
+}
+
+function defaultNiifErrLineId(code, kind) {
+  const c = String(code || '');
+  const first = c.charAt(0);
+  if (first !== '4' && first !== '5' && first !== '6') return null;
+  if (/^4010[1-3]/.test(c) || /^4010602/.test(c)) return 'ingresos_ordinarios';
+  if (/^40106/.test(c)) return kind === 'naturaleza' ? 'otros_ingresos_naturaleza' : 'otros_ingresos_funcion';
+  if (/^4012[1-3]/.test(c)) return 'ingresos_financieros';
+  if (/^40124/.test(c)) return kind === 'naturaleza' ? 'diferencia_cambio' : 'resultado_reajuste';
+  if (/^40125/.test(c)) return kind === 'naturaleza' ? 'diferencia_cambio' : 'resultado_reajuste';
+  if (/^40193/.test(c)) return kind === 'naturaleza' ? 'otras_perdidas' : 'otros_ingresos_funcion';
+  if (/^40102/.test(c) || /^4010250/.test(c)) return kind === 'naturaleza' ? 'materias_primas' : 'costo_ventas';
+  if (/^401081[0-8]/.test(c)) return kind === 'naturaleza' ? 'beneficios_empleados' : 'gastos_administracion';
+  if (/^4010895/.test(c)) return kind === 'naturaleza' ? 'depreciacion_amortizacion' : 'gastos_administracion';
+  if (/^4010822/.test(c)) return kind === 'naturaleza' ? 'beneficios_empleados' : 'gastos_administracion';
+  if (/^401089|^401090|^401091[0-7]|^40107|^40108|^40109/.test(c)) return kind === 'naturaleza' ? 'otros_gastos_naturaleza' : 'gastos_administracion';
+  if (/^4010999|^4019101/.test(c)) return 'impuesto_ganancias';
+  if (/^4011021/.test(c)) return kind === 'naturaleza' ? 'otros_gastos_naturaleza' : 'gastos_administracion';
+  if (/^4012210/.test(c)) return 'costos_financieros';
+  if (/^4019320/.test(c)) return kind === 'naturaleza' ? 'otras_perdidas' : 'gastos_administracion';
+  if (kind === 'naturaleza') return (first === '5' || first === '6') ? 'otros_gastos_naturaleza' : null;
+  return (first === '5' || first === '6') ? 'gastos_administracion' : null;
+}
+
+function niifErrMappingFor(db, ownerId, accounts, kind) {
+  if (ownerId === null || ownerId === undefined) return {};
+  const ownerAccounts = accounts.filter((account) => Number(account.ownerId) === Number(ownerId));
+  const base = {};
+  ownerAccounts.forEach((account) => {
+    const lineId = defaultNiifErrLineId(account.code, kind);
+    if (lineId) base[String(account.id)] = lineId;
+  });
+  const settingKey = kind === 'naturaleza' ? `niif_err_naturaleza_map_${ownerId}` : `niif_err_funcion_map_${ownerId}`;
+  const stored = parseNiifEsfMap(settingsRepo.get(db, settingKey));
+  if (!stored) return base;
+  const validIds = new Set(ownerAccounts.map((account) => String(account.id)));
+  const validLines = kind === 'naturaleza' ? NIIF_ERR_NATURALEZA_IDS : NIIF_ERR_FUNCION_IDS;
+  Object.keys(stored).forEach((key) => {
+    const value = stored[key];
+    if (!validIds.has(key)) return;
+    if (typeof value === 'string' && validLines.has(value)) base[key] = value;
+    else if (value === null || value === '') delete base[key];
+  });
+  return base;
 }
 
 function pick(row, names, fallback) {
@@ -71,6 +233,9 @@ function getSnapshot(db) {
       workingYear: Number.isInteger(workingYear) && workingYear >= 2000 ? workingYear : currentYear(),
       activeOwnerId: resolvedOwnerId,
       cashAccountCodes: cashAccountCodesFor(db, resolvedOwnerId, accounts),
+      niifEsfMapping: niifEsfMappingFor(db, resolvedOwnerId, accounts),
+      niifErrFuncionMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'funcion'),
+      niifErrNaturalezaMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'naturaleza'),
     },
   };
 }

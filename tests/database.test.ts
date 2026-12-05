@@ -275,6 +275,78 @@ describe('servicio de base de datos', () => {
     expect(vacio).not.toContain('Asiento manual');
   });
 
+  it('guarda equivalencias NIIF por empresa y genera el estado de situación financiera', () => {
+    servicio.createDocument(documento());
+    const id = (servicio.getSnapshot() as Snapshot).documents[0].id;
+    servicio.postDocument({ id, netAccount: '4010110' });
+
+    const antes = servicio.getSnapshot() as Snapshot;
+    const clientes = antes.accounts.find((account) => account.code === '1010401')!;
+    const ivaCf = antes.accounts.find((account) => account.code === '1010802')!;
+    const ingreso = antes.accounts.find((account) => account.code === '4010110')!;
+    expect(antes.settings.niifEsfMapping[String(clientes.id)]).toBe('deudores_comerciales');
+
+    const conMapa = servicio.setNiifEsfMapping({
+      mapping: {
+        [String(clientes.id)]: 'deudores_comerciales',
+        [String(ivaCf.id)]: 'impuestos_corrientes',
+      },
+    }) as Snapshot;
+    expect(conMapa.settings.niifEsfMapping[String(clientes.id)]).toBe('deudores_comerciales');
+    expect(conMapa.settings.niifEsfMapping[String(ivaCf.id)]).toBe('impuestos_corrientes');
+    expect(conMapa.settings.niifEsfMapping[String(ingreso.id)]).toBeUndefined();
+
+    expect(() => servicio.setNiifEsfMapping({ mapping: { '999999': 'patrimonio' } }))
+      .toThrow(/no pertenece al plan de cuentas activo/);
+    expect(() => servicio.setNiifEsfMapping({ mapping: { [String(clientes.id)]: 'no_existe' } }))
+      .toThrow(/clasificación NIIF seleccionada no es válida/);
+
+    const texto = servicio.exportCsv({
+      kind: 'niif-financial-position',
+      params: { month: 12, year: inicial.settings.workingYear },
+    }) as string;
+    expect(texto).toContain('Estado de situación financiera (NIIF Pyme)');
+    expect(texto).toContain('Deudores comerciales y otras cuentas por cobrar');
+    expect(texto).toContain('Pasivos y activos por impuestos corrientes');
+    expect(texto).toContain('Resultado del ejercicio');
+    expect(texto).toContain('TOTAL ACTIVOS');
+    expect(texto).toContain('TOTAL PASIVOS Y PATRIMONIO');
+  });
+
+  it('guarda equivalencias y exporta estado de resultados por función y por naturaleza', () => {
+    servicio.createDocument(documento());
+    const id = (servicio.getSnapshot() as Snapshot).documents[0].id;
+    servicio.postDocument({ id, netAccount: '4010110' });
+
+    const antes = servicio.getSnapshot() as Snapshot;
+    const ingreso = antes.accounts.find((account) => account.code === '4010110')!;
+    expect(antes.settings.niifErrFuncionMapping[String(ingreso.id)]).toBe('ingresos_ordinarios');
+
+    const conMapa = servicio.setNiifErrMapping({
+      kind: 'funcion',
+      mapping: { [String(ingreso.id)]: 'otros_ingresos_funcion' },
+    }) as Snapshot;
+    expect(conMapa.settings.niifErrFuncionMapping[String(ingreso.id)]).toBe('otros_ingresos_funcion');
+
+    const funcion = servicio.exportCsv({
+      kind: 'niif-income-statement',
+      params: { month: 12, year: inicial.settings.workingYear, kind: 'funcion' },
+    }) as string;
+    expect(funcion).toContain('Estado de resultados por función (NIIF Pyme)');
+    expect(funcion).toContain('Ingresos de actividades ordinarias');
+    expect(funcion).toContain('Ganancia Bruta');
+    expect(funcion).toContain('Ganancias (pérdidas) del año');
+    expect(funcion).toContain('Otros ingresos, por función');
+
+    const naturaleza = servicio.exportCsv({
+      kind: 'niif-income-statement',
+      params: { month: 12, year: inicial.settings.workingYear, kind: 'naturaleza' },
+    }) as string;
+    expect(naturaleza).toContain('Estado de resultados por naturaleza (NIIF Pyme)');
+    expect(naturaleza).toContain('Ganancias (pérdidas) de actividades operacionales');
+    expect(naturaleza).toContain('Ganancia (pérdida) del periodo');
+  });
+
   it('exporta documentos a CSV en formato de libro agrupado', () => {
     servicio.createDocument(documento());
     servicio.createDocument(documento({

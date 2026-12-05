@@ -53,6 +53,21 @@ const links: HubLink[] = [
   },
 ];
 
+const niifLinks: HubLink[] = [
+  {
+    title: 'Estado de situación financiera',
+    description: 'Estado de situación financiera según modelo NIIF Pyme, con clasificación por equivalencias de cuentas.',
+    href: '/reports/financial-position-niif/context',
+    badge: 'Prototipo (en desarrollo)',
+  },
+  {
+    title: 'Estado de resultados',
+    description: 'Estado de resultados por función o por naturaleza según modelo NIIF Pyme, con equivalencias de cuentas.',
+    href: '/reports/income-statement/context',
+    badge: 'Prototipo (en desarrollo)',
+  },
+];
+
 export function AnalyticsHubPage() {
   const { snapshot } = useApp();
 
@@ -86,6 +101,28 @@ export function AnalyticsHubPage() {
           </Link>
         ))}
       </div>
+
+      <section className="mt-10">
+        <div className="mb-4">
+          <h2 className="text-base font-semibold text-slate-900">Modelos NIIF Pyme</h2>
+          <p className="mt-1 text-xs text-slate-500">Reportes financieros con presentación NIIF para PYMES.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {niifLinks.map((link) => (
+            <Link key={link.href} to={link.href} className="block">
+              <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-md">
+                <CardBody>
+                  <h3 className="text-sm font-semibold text-slate-900">{link.title}</h3>
+                  <p className="mt-2 text-xs text-slate-500">{link.description}</p>
+                  <span className="mt-4 inline-block text-xs font-semibold text-indigo-600">
+                    Abrir →
+                  </span>
+                </CardBody>
+              </Card>
+            </Link>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

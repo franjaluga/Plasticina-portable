@@ -319,6 +319,227 @@ export function taxBalance(snapshot: Snapshot, year: number, month: number): Tax
   }).sort((left, right) => left.code.localeCompare(right.code));
 }
 
+export interface NiifEsfLine {
+  classificationId: string;
+  label: string;
+  amount: number;
+}
+
+export interface NiifEsfSection {
+  key: 'activo_corriente' | 'activo_no_corriente' | 'pasivo_corriente' | 'pasivo_no_corriente' | 'patrimonio';
+  label: string;
+  lines: NiifEsfLine[];
+  total: number;
+}
+
+export interface NiifEsfReport {
+  date: string;
+  sections: NiifEsfSection[];
+  totalActivosCorrientes: number;
+  totalActivosNoCorrientes: number;
+  totalActivos: number;
+  totalPasivosCorrientes: number;
+  totalPasivosNoCorrientes: number;
+  totalPasivos: number;
+  patrimonioBase: number;
+  resultadoEjercicio: number;
+  totalPatrimonio: number;
+  totalPasivoPatrimonio: number;
+  unclassified: Array<{ code: string; name: string; amount: number; bucket: string }>;
+}
+
+const NIIF_LABELS: Record<string, string> = {
+  efectivo_equivalentes: 'Efectivo y equivalentes',
+  deudores_comerciales: 'Deudores comerciales y otras cuentas por cobrar',
+  activos_financieros: 'Activos financieros',
+  inventarios: 'Inventarios',
+  impuestos_por_recuperar: 'Impuestos por recuperar',
+  ppe: 'Propiedades, planta y equipo',
+  propiedades_inversion: 'Propiedades de Inversión',
+  activos_intangibles: 'Activos Intangibles',
+  activos_biologicos: 'Activos biológicos',
+  inversiones_asociadas: 'Inversiones en asociadas',
+  acreedores_comerciales: 'Acreedores comerciales y otras cuentas por pagar',
+  pasivos_financieros: 'Pasivos financieros',
+  impuestos_corrientes: 'Pasivos y activos por impuestos corrientes',
+  provisiones: 'Provisiones',
+  patrimonio: 'Patrimonio',
+};
+
+function niifGroupOf(code: string, _category: Category, bucket: 'activo' | 'pasivo' | 'patrimonio'): NiifEsfSection['key'] {
+  if (bucket === 'patrimonio') return 'patrimonio';
+  const prefix3 = code.slice(0, 3);
+  if (bucket === 'activo') return prefix3 === '102' ? 'activo_no_corriente' : 'activo_corriente';
+  return prefix3 === '202' ? 'pasivo_no_corriente' : 'pasivo_corriente';
+}
+
+export type NiifErrKind = 'funcion' | 'naturaleza';
+
+export interface NiifErrReportLine {
+  id: string;
+  label: string;
+  amount: number;
+  kind: 'line' | 'subtotal' | 'total';
+}
+
+export interface NiifErrReport {
+  kind: NiifErrKind;
+  lines: NiifErrReportLine[];
+  unclassified: Array<{ code: string; name: string; amount: number }>;
+}
+
+export function incomeStatementNiif(snapshot: Snapshot, year: number, month: number, kind: NiifErrKind): NiifErrReport {
+  const owner = activeOwner(snapshot);
+  const mapping = (kind === 'naturaleza' ? snapshot.settings.niifErrNaturalezaMapping : snapshot.settings.niifErrFuncionMapping) ?? {};
+  const rows = taxBalance(snapshot, year, month);
+  const lineTotals = new Map<string, number>();
+  const unclassified: NiifErrReport['unclassified'] = [];
+
+  rows.forEach((row) => {
+    if (!(row.profit > 0 || row.loss > 0)) return;
+    const net = row.category === 'ganancia' || row.profit > 0 ? (row.profit - row.loss) : -(row.loss - row.profit);
+    const account = owner
+      ? snapshot.accounts.find((item) => item.ownerId === owner.id && item.code === row.code)
+      : snapshot.accounts.find((item) => item.code === row.code);
+    const lineId = account ? mapping[String(account.id)] : undefined;
+    if (!lineId) {
+      unclassified.push({ code: row.code, name: row.name, amount: Number(net.toFixed(2)) });
+      return;
+    }
+    lineTotals.set(lineId, Number(((lineTotals.get(lineId) ?? 0) + net).toFixed(2)));
+  });
+
+  const v = (id: string) => Number((lineTotals.get(id) ?? 0).toFixed(2));
+  const lines: NiifErrReportLine[] = [];
+
+  if (kind === 'funcion') {
+    const ingresos = v('ingresos_ordinarios');
+    const costo = v('costo_ventas');
+    const gananciaBruta = Number((ingresos - costo).toFixed(2));
+    const otrosIngresos = v('otros_ingresos_funcion');
+    const admin = v('gastos_administracion');
+    const ventas = v('gastos_ventas');
+    const ingFin = v('ingresos_financieros');
+    const costFin = v('costos_financieros');
+    const reajuste = v('resultado_reajuste');
+    const antesImp = Number((gananciaBruta + otrosIngresos - admin - ventas + ingFin - costFin + reajuste).toFixed(2));
+    const impuesto = v('impuesto_ganancias');
+    const delAno = Number((antesImp - impuesto).toFixed(2));
+    lines.push({ id: 'ingresos_ordinarios', label: 'Ingresos de actividades ordinarias', amount: ingresos, kind: 'line' });
+    lines.push({ id: 'costo_ventas', label: 'Costo de ventas', amount: -costo, kind: 'line' });
+    lines.push({ id: 'ganancia_bruta', label: 'Ganancia Bruta', amount: gananciaBruta, kind: 'subtotal' });
+    lines.push({ id: 'otros_ingresos_funcion', label: 'Otros ingresos, por función', amount: otrosIngresos, kind: 'line' });
+    lines.push({ id: 'gastos_administracion', label: 'Gastos de Administración', amount: -admin, kind: 'line' });
+    lines.push({ id: 'gastos_ventas', label: 'Gastos de Ventas', amount: -ventas, kind: 'line' });
+    lines.push({ id: 'ingresos_financieros', label: 'Ingresos financieros', amount: ingFin, kind: 'line' });
+    lines.push({ id: 'costos_financieros', label: 'Costos financieros', amount: -costFin, kind: 'line' });
+    lines.push({ id: 'resultado_reajuste', label: 'Resultado por unidades de reajuste', amount: reajuste, kind: 'line' });
+    lines.push({ id: 'ganancias_antes_impuesto', label: 'Ganancias antes de impuesto (pérdida)', amount: antesImp, kind: 'subtotal' });
+    lines.push({ id: 'impuesto_ganancias', label: 'Impuesto a las ganancias', amount: -impuesto, kind: 'line' });
+    lines.push({ id: 'ganancias_del_ano', label: 'Ganancias (pérdidas) del año', amount: delAno, kind: 'total' });
+  } else {
+    const ingresos = v('ingresos_ordinarios');
+    const otrosIngresos = v('otros_ingresos_naturaleza');
+    const materias = v('materias_primas');
+    const depreciacion = v('depreciacion_amortizacion');
+    const beneficios = v('beneficios_empleados');
+    const otrosGastos = v('otros_gastos_naturaleza');
+    const otrasPerdidas = v('otras_perdidas');
+    const operacionales = Number((ingresos + otrosIngresos - materias - depreciacion - beneficios - otrosGastos - otrasPerdidas).toFixed(2));
+    const costFin = v('costos_financieros');
+    const difCambio = v('diferencia_cambio');
+    const antesImp = Number((operacionales - costFin + difCambio).toFixed(2));
+    const impuesto = v('impuesto_ganancias');
+    const periodo = Number((antesImp - impuesto).toFixed(2));
+    lines.push({ id: 'ingresos_ordinarios', label: 'Ingresos de actividades ordinarias', amount: ingresos, kind: 'line' });
+    lines.push({ id: 'otros_ingresos_naturaleza', label: 'Otros ingresos por naturaleza', amount: otrosIngresos, kind: 'line' });
+    lines.push({ id: 'materias_primas', label: 'Materias primas y consumibles utilizados', amount: -materias, kind: 'line' });
+    lines.push({ id: 'depreciacion_amortizacion', label: 'Gastos por depreciación y amortización', amount: -depreciacion, kind: 'line' });
+    lines.push({ id: 'beneficios_empleados', label: 'Gastos por beneficios a los empleados', amount: -beneficios, kind: 'line' });
+    lines.push({ id: 'otros_gastos_naturaleza', label: 'Otros gastos por naturaleza', amount: -otrosGastos, kind: 'line' });
+    lines.push({ id: 'otras_perdidas', label: 'Otras pérdidas', amount: -otrasPerdidas, kind: 'line' });
+    lines.push({ id: 'operacionales', label: 'Ganancias (pérdidas) de actividades operacionales', amount: operacionales, kind: 'subtotal' });
+    lines.push({ id: 'costos_financieros', label: 'Costos financieros', amount: -costFin, kind: 'line' });
+    lines.push({ id: 'diferencia_cambio', label: 'Ganancias de cambio en moneda extranjera', amount: difCambio, kind: 'line' });
+    lines.push({ id: 'ganancias_antes_impuesto', label: 'Ganancias (pérdidas) antes de impuesto', amount: antesImp, kind: 'subtotal' });
+    lines.push({ id: 'impuesto_ganancias', label: 'Gasto por impuesto a las ganancias', amount: -impuesto, kind: 'line' });
+    lines.push({ id: 'ganancia_periodo', label: 'Ganancia (pérdida) del periodo', amount: periodo, kind: 'total' });
+    lines.push({ id: 'atribuible_controladora', label: 'Ganancias (pérdidas) atribuible a los propietarios de la controladora', amount: periodo, kind: 'line' });
+    lines.push({ id: 'atribuible_no_controladoras', label: 'Ganancia atribuible a participaciones no controladoras', amount: 0, kind: 'line' });
+  }
+
+  return { kind, lines, unclassified };
+}
+
+export function financialPositionNiif(snapshot: Snapshot, year: number, month: number): NiifEsfReport {
+  const owner = activeOwner(snapshot);
+  const date = monthEnd(year, month);
+  const mapping = snapshot.settings.niifEsfMapping ?? {};
+  const rows = taxBalance(snapshot, year, month);
+  const grouped: Record<NiifEsfSection['key'], Map<string, number>> = {
+    activo_corriente: new Map(),
+    activo_no_corriente: new Map(),
+    pasivo_corriente: new Map(),
+    pasivo_no_corriente: new Map(),
+    patrimonio: new Map(),
+  };
+  let resultadoEjercicio = 0;
+  const unclassified: NiifEsfReport['unclassified'] = [];
+
+  rows.forEach((row) => {
+    resultadoEjercicio += row.profit - row.loss;
+    const bucket: 'activo' | 'pasivo' | 'patrimonio' | null = row.asset > 0 ? 'activo'
+      : row.liability > 0 ? 'pasivo'
+      : null;
+    if (!bucket) return;
+    const amount = row.asset > 0 ? row.asset : row.liability;
+    const account = owner
+      ? snapshot.accounts.find((item) => item.ownerId === owner.id && item.code === row.code)
+      : snapshot.accounts.find((item) => item.code === row.code);
+    const classificationId = account ? mapping[String(account.id)] : undefined;
+    if (!classificationId) {
+      unclassified.push({ code: row.code, name: row.name, amount, bucket });
+      return;
+    }
+    const group = niifGroupOf(row.code, row.category, bucket);
+    grouped[group].set(classificationId, (grouped[group].get(classificationId) ?? 0) + amount);
+  });
+
+  const toSection = (key: NiifEsfSection['key'], label: string): NiifEsfSection => {
+    const lines = [...grouped[key].entries()]
+      .map(([classificationId, amount]) => ({ classificationId, label: NIIF_LABELS[classificationId] ?? classificationId, amount }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    const total = Number(lines.reduce((sum, line) => sum + line.amount, 0).toFixed(2));
+    return { key, label, lines, total };
+  };
+
+  const activoCorriente = toSection('activo_corriente', 'Activos corrientes');
+  const activoNoCorriente = toSection('activo_no_corriente', 'Activos no corrientes');
+  const pasivoCorriente = toSection('pasivo_corriente', 'Pasivos corrientes');
+  const pasivoNoCorriente = toSection('pasivo_no_corriente', 'Pasivos no corrientes');
+  const patrimonio = toSection('patrimonio', 'Patrimonio');
+  const totalActivos = Number((activoCorriente.total + activoNoCorriente.total).toFixed(2));
+  const totalPasivos = Number((pasivoCorriente.total + pasivoNoCorriente.total).toFixed(2));
+  const patrimonioBase = patrimonio.total;
+  const totalPatrimonio = Number((patrimonioBase + resultadoEjercicio).toFixed(2));
+
+  return {
+    date,
+    sections: [activoCorriente, activoNoCorriente, pasivoCorriente, pasivoNoCorriente, patrimonio],
+    totalActivosCorrientes: activoCorriente.total,
+    totalActivosNoCorrientes: activoNoCorriente.total,
+    totalActivos,
+    totalPasivosCorrientes: pasivoCorriente.total,
+    totalPasivosNoCorrientes: pasivoNoCorriente.total,
+    totalPasivos,
+    patrimonioBase,
+    resultadoEjercicio: Number(resultadoEjercicio.toFixed(2)),
+    totalPatrimonio,
+    totalPasivoPatrimonio: Number((totalPasivos + totalPatrimonio).toFixed(2)),
+    unclassified,
+  };
+}
+
 export function paidAmount(snapshot: Snapshot, document: VcDocument): number {
   const accountCode = document.typeVc === 'V' ? '1010401' : '2010201';
   const column = document.typeVc === 'V' ? 'credit' : 'debit';

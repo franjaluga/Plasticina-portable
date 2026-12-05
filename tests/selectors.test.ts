@@ -126,7 +126,7 @@ function instantanea(cambios: Partial<Snapshot> = {}): Snapshot {
     journalEntries: [],
     templates: [],
     templateItems: [],
-    settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'] },
+    settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },
     ...cambios,
   };
 }
@@ -293,7 +293,7 @@ describe('selectores de documentos y contabilidad', () => {
 
   it('genera el libro de caja con movimientos, totales y control de documentos', () => {
     const captura = instantanea({
-      settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'] },
+      settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },
       documents: [
         documento(1, { folio: 1, net: 1000, total: 1190 }),
         documento(2, { folio: 2, typeVc: 'C', net: 500, exempt: 0, total: 500 }),
@@ -340,7 +340,7 @@ describe('selectores de documentos y contabilidad', () => {
 
   it('incluye asientos sin documento, aperturas y transferencias entre cuentas de efectivo', () => {
     const captura = instantanea({
-      settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101', '1010102'] },
+      settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101', '1010102'], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },
       documents: [],
       journals: [
         asiento(1, { date: '2025-06-02', description: 'Apertura', totalDebit: 1000, totalCredit: 1000 }),

@@ -6,6 +6,8 @@ const METHODS = [
   'getSnapshot',
   'setWorkingYear',
   'setCashAccounts',
+  'setNiifEsfMapping',
+  'setNiifErrMapping',
   'createOwner',
   'updateOwner',
   'activateOwner',

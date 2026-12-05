@@ -91,10 +91,16 @@ export interface TemplateItem {
   category: Category;
 }
 
+export type NiifEsfMapping = Record<string, string>;
+export type NiifErrMapping = Record<string, string>;
+
 export interface Settings {
   workingYear: number;
   activeOwnerId: number | null;
   cashAccountCodes: string[];
+  niifEsfMapping: NiifEsfMapping;
+  niifErrFuncionMapping: NiifErrMapping;
+  niifErrNaturalezaMapping: NiifErrMapping;
 }
 
 export interface Snapshot {
@@ -174,11 +180,15 @@ export type CsvKind =
   | 'documents'
   | 'journals'
   | 'journal-book'
-  | 'cash-book';
+  | 'cash-book'
+  | 'niif-financial-position'
+  | 'niif-income-statement';
 
 export interface PlasticinaApi {
   getSnapshot(): Promise<Snapshot>;
   setWorkingYear(payload: { year: number }): Promise<Snapshot>;
+  setNiifEsfMapping(payload: { mapping: NiifEsfMapping }): Promise<Snapshot>;
+  setNiifErrMapping(payload: { kind: 'funcion' | 'naturaleza'; mapping: NiifErrMapping }): Promise<Snapshot>;
   createOwner(payload: {
     rut: string;
     name: string;

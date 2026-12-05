@@ -18,6 +18,12 @@ import { CashBookPage } from '../features/reports/CashBookPage';
 import { LedgerContextPage } from '../features/reports/LedgerContextPage';
 import { JournalBookContextPage } from '../features/reports/JournalBookContextPage';
 import { JournalBookPage } from '../features/reports/JournalBookPage';
+import { NiifErrContextPage } from '../features/reports/NiifErrContextPage';
+import { NiifErrMappingPage } from '../features/reports/NiifErrMappingPage';
+import { NiifEsfContextPage } from '../features/reports/NiifEsfContextPage';
+import { NiifEsfMappingPage } from '../features/reports/NiifEsfMappingPage';
+import { NiifFinancialPositionPage } from '../features/reports/NiifFinancialPositionPage';
+import { NiifIncomeStatementPage } from '../features/reports/NiifIncomeStatementPage';
 import { SalesPurchasesBookPage } from '../features/reports/SalesPurchasesBookPage';
 import { SystemConfigPage } from '../features/system/SystemConfigPage';
 import { ExportPage } from '../features/system/ExportPage';
@@ -60,6 +66,12 @@ export function AppRoutes() {
         <Route path="/reports/analytics" element={<AnalyticsHubPage />} />
         <Route path="/reports/balance-context" element={<BalanceContextPage />} />
         <Route path="/reports/ledger-context" element={<LedgerContextPage />} />
+        <Route path="/reports/financial-position-niif/context" element={<NiifEsfContextPage />} />
+        <Route path="/reports/financial-position-niif/mapping" element={<NiifEsfMappingPage />} />
+        <Route path="/reports/financial-position-niif" element={<NiifFinancialPositionPage />} />
+        <Route path="/reports/income-statement/context" element={<NiifErrContextPage />} />
+        <Route path="/reports/income-statement/mapping" element={<NiifErrMappingPage />} />
+        <Route path="/reports/income-statement" element={<NiifIncomeStatementPage />} />
         <Route path="/reports/journal-book/context" element={<JournalBookContextPage />} />
         <Route path="/reports/journal-book" element={<JournalBookPage />} />
         <Route path="/reports/journal-book/export-csv" element={<ExportPage />} />

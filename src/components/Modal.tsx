@@ -9,9 +9,10 @@ export interface ModalProps extends ClassNameProps {
   title?: string;
   children: ReactNode;
   footer?: ReactNode;
+  bodyClassName?: string;
 }
 
-export function Modal({ open, onClose, title, children, footer, className = '' }: ModalProps) {
+export function Modal({ open, onClose, title, children, footer, className = '', bodyClassName }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
 
@@ -44,11 +45,11 @@ export function Modal({ open, onClose, title, children, footer, className = '' }
         aria-modal="true"
         aria-labelledby={title !== undefined ? titleId : undefined}
         tabIndex={-1}
-        className={`w-full max-w-2xl bg-white rounded-2xl shadow-xl border border-slate-200 ${className}`.trim()}
+        className={`w-full max-w-2xl max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden bg-white rounded-2xl shadow-xl border border-slate-200 ${className}`.trim()}
         onClick={(event) => event.stopPropagation()}
       >
         {title !== undefined && (
-          <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-slate-200">
+          <div className="flex shrink-0 items-center justify-between gap-4 px-6 py-5 border-b border-slate-200">
             <h2 id={titleId} className="text-base font-bold text-slate-900">{title}</h2>
             <button
               type="button"
@@ -60,9 +61,9 @@ export function Modal({ open, onClose, title, children, footer, className = '' }
             </button>
           </div>
         )}
-        <div className="p-6">{children}</div>
+        <div className={bodyClassName ?? 'p-6 overflow-y-auto min-h-0'}>{children}</div>
         {footer !== undefined && (
-          <div className="flex justify-end gap-3 px-6 py-4 border-t border-slate-200">{footer}</div>
+          <div className="flex shrink-0 justify-end gap-3 px-6 py-4 border-t border-slate-200">{footer}</div>
         )}
       </div>
     </div>,

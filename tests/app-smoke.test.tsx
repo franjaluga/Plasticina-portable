@@ -265,5 +265,8 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('Libro de Compras y Ventas');
     expect(container.textContent).toContain('Balance');
     expect(container.textContent).not.toContain('Balance de 8 columnas');
+    expect(container.textContent).toContain('Modelos NIIF Pyme');
+    expect(container.textContent).toContain('Estado de situación financiera');
+    expect(container.textContent).toContain('Estado de resultados');
   });
 });
