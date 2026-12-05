@@ -330,21 +330,25 @@ describe('servicio de base de datos', () => {
 
     const funcion = servicio.exportCsv({
       kind: 'niif-income-statement',
-      params: { month: 12, year: inicial.settings.workingYear, kind: 'funcion' },
+      params: { month: 12, year: inicial.settings.workingYear, kind: 'funcion', compare: 1 },
     }) as string;
     expect(funcion).toContain('Estado de resultados por función (NIIF Pyme)');
     expect(funcion).toContain('Ingresos de actividades ordinarias');
     expect(funcion).toContain('Ganancia Bruta');
     expect(funcion).toContain('Ganancias (pérdidas) del año');
     expect(funcion).toContain('Otros ingresos, por función');
+    expect(funcion).toContain(`01/12/${inicial.settings.workingYear} al 31/12/${inicial.settings.workingYear}`);
+    expect(funcion).toContain(`01/12/${inicial.settings.workingYear - 1} al 31/12/${inicial.settings.workingYear - 1}`);
 
     const naturaleza = servicio.exportCsv({
       kind: 'niif-income-statement',
-      params: { month: 12, year: inicial.settings.workingYear, kind: 'naturaleza' },
+      params: { month: 12, year: inicial.settings.workingYear, kind: 'naturaleza', compare: 1 },
     }) as string;
     expect(naturaleza).toContain('Estado de resultados por naturaleza (NIIF Pyme)');
     expect(naturaleza).toContain('Ganancias (pérdidas) de actividades operacionales');
     expect(naturaleza).toContain('Ganancia (pérdida) del periodo');
+    expect(naturaleza).toContain(`01/12/${inicial.settings.workingYear} al 31/12/${inicial.settings.workingYear}`);
+    expect(naturaleza).toContain(`01/12/${inicial.settings.workingYear - 1} al 31/12/${inicial.settings.workingYear - 1}`);
   });
 
   it('exporta documentos a CSV en formato de libro agrupado', () => {
