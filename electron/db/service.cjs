@@ -1635,6 +1635,314 @@ function createService(db) {
     return rows;
   }
 
+  function niifFinancialPositionRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const rawCompare = Number(param(params, ['compare'], 0));
+    const minYear = owner ? (owner.startMonth <= month ? owner.startYear : owner.startYear + 1) : year;
+    const maxCompare = Math.max(0, year - minYear);
+    const compare = Number.isInteger(rawCompare) ? Math.min(Math.max(rawCompare, 0), maxCompare) : 0;
+    const years = Array.from({ length: compare + 1 }, (_, index) => year - index);
+
+    const compute = (reportYear) => {
+      const dateFrom = `${reportYear}-01-01`;
+      const dateTo = utils.monthEnd(reportYear, month) || `${reportYear}-12-31`;
+      const totals = {};
+      if (owner) {
+        snap.journalEntries.forEach((entry) => {
+          const journal = snap.journals.find((item) => item.id === entry.journalId);
+          if (!journal || journal.ownerId !== owner.id || journal.year !== reportYear) return;
+          const date = closingDate(journal, snap);
+          if (date < dateFrom || date > dateTo) return;
+          const row = totals[entry.accountCode] || {
+            code: entry.accountCode,
+            name: accountName(snap, owner.id, entry.accountCode),
+            sumDebit: 0,
+            sumCredit: 0,
+          };
+          row.sumDebit += entry.debit;
+          row.sumCredit += entry.credit;
+          totals[entry.accountCode] = row;
+        });
+      }
+
+      const mapping = (snap.settings && snap.settings.niifEsfMapping) || {};
+      const groups = {
+        activo_corriente: new Map(),
+        activo_no_corriente: new Map(),
+        pasivo_corriente: new Map(),
+        pasivo_no_corriente: new Map(),
+        patrimonio: new Map(),
+      };
+      let totalGanancia = 0;
+      let totalPerdida = 0;
+      const unclassified = [];
+
+      Object.keys(totals).sort().forEach((code) => {
+        const row = totals[code];
+        const account = snap.accounts.find((item) => item.ownerId === owner.id && item.code === code);
+        const category = account ? account.category : (code.startsWith('2') ? 'pasivo' : (code.startsWith('3') ? 'patrimonio' : (code.startsWith('4') ? 'ganancia' : 'activo')));
+        const difference = row.sumDebit - row.sumCredit;
+        const balanceDebit = difference > 0 ? difference : 0;
+        const balanceCredit = difference < 0 ? Math.abs(difference) : 0;
+        const values = { activo: 0, pasivo: 0, perdida: 0, ganancia: 0 };
+        if (category === 'activo') values.activo = balanceDebit - balanceCredit;
+        else if (category === 'pasivo' || category === 'patrimonio') values.pasivo = balanceCredit - balanceDebit;
+        else if (category === 'ganancia') values.ganancia = balanceCredit - balanceDebit;
+        else values.perdida = balanceDebit - balanceCredit;
+        Object.keys(values).forEach((key) => {
+          if (values[key] < 0) {
+            const other = key === 'activo' ? 'pasivo' : (key === 'pasivo' ? 'activo' : (key === 'ganancia' ? 'perdida' : 'ganancia'));
+            values[other] = (values[other] || 0) + Math.abs(values[key]);
+            values[key] = 0;
+          }
+        });
+        totalGanancia += values.ganancia;
+        totalPerdida += values.perdida;
+
+        let bucket = null;
+        let amount = 0;
+        if (values.activo > 0) { bucket = 'activo'; amount = values.activo; }
+        else if (values.pasivo > 0) { bucket = 'pasivo'; amount = values.pasivo; }
+        else return;
+
+        const classificationId = account ? mapping[String(account.id)] : null;
+        if (!classificationId) {
+          unclassified.push([code, row.name, utils.round2(amount), bucket]);
+          return;
+        }
+        const group = niifGroupFor(code, category, bucket);
+        const target = groups[group];
+        const current = target.get(classificationId) || { label: niifClassificationLabel(classificationId), amount: 0 };
+        current.amount += amount;
+        target.set(classificationId, current);
+      });
+
+      return { groups, totalGanancia, totalPerdida, unclassified, dateTo };
+    };
+
+    const reports = years.map((reportYear) => ({ year: reportYear, data: compute(reportYear) }));
+    const headers = ['Clasificación', ...reports.map((report) => `Al ${report.data.dateTo.slice(8, 10)}/${String(month).padStart(2, '0')}/${report.year}`)];
+    const rows = [
+      ['Estado de situación financiera (NIIF Pyme)'],
+      ['Empresa', owner ? owner.name : 'Sin Empresa'],
+      ['RUT', owner ? owner.rut : 'N/A'],
+      [],
+      headers,
+    ];
+
+    const sectionRows = (title, groupKey) => {
+      const labels = new Map();
+      reports.forEach((report) => {
+        report.data.groups[groupKey].forEach((item, id) => labels.set(id, item.label));
+      });
+      rows.push([title, ...reports.map(() => '')]);
+      const ids = Array.from(labels.keys()).sort((a, b) => String(labels.get(a)).localeCompare(String(labels.get(b))));
+      if (ids.length === 0) rows.push(['', ...reports.map(() => '')]);
+      ids.forEach((id) => {
+        rows.push([`  ${labels.get(id)}`, ...reports.map((report) => utils.round2((report.data.groups[groupKey].get(id) || { amount: 0 }).amount))]);
+      });
+      const totals = reports.map((report) => {
+        let subtotal = 0;
+        report.data.groups[groupKey].forEach((item) => { subtotal += item.amount; });
+        return utils.round2(subtotal);
+      });
+      rows.push([`Total ${title.toLowerCase()}`, ...totals]);
+      rows.push([]);
+      return totals;
+    };
+
+    const totalActivoCorriente = sectionRows('Activos corrientes', 'activo_corriente');
+    const totalActivoNoCorriente = sectionRows('Activos no corrientes', 'activo_no_corriente');
+    rows.push(['TOTAL ACTIVOS', ...reports.map((_, index) => utils.round2(totalActivoCorriente[index] + totalActivoNoCorriente[index]))]);
+    rows.push([]);
+
+    const totalPasivoCorriente = sectionRows('Pasivos corrientes', 'pasivo_corriente');
+    const totalPasivoNoCorriente = sectionRows('Pasivos no corrientes', 'pasivo_no_corriente');
+    const totalPasivos = reports.map((_, index) => utils.round2(totalPasivoCorriente[index] + totalPasivoNoCorriente[index]));
+    rows.push(['TOTAL PASIVOS', ...totalPasivos]);
+    rows.push([]);
+
+    const patrimonyLabels = new Map();
+    reports.forEach((report) => {
+      report.data.groups.patrimonio.forEach((item, id) => patrimonyLabels.set(id, item.label));
+    });
+    rows.push(['Patrimonio', ...reports.map(() => '')]);
+    const patrimonyIds = Array.from(patrimonyLabels.keys()).sort((a, b) => String(patrimonyLabels.get(a)).localeCompare(String(patrimonyLabels.get(b))));
+    if (patrimonyIds.length === 0) rows.push(['', ...reports.map(() => '')]);
+    patrimonyIds.forEach((id) => {
+      rows.push([`  ${patrimonyLabels.get(id)}`, ...reports.map((report) => utils.round2((report.data.groups.patrimonio.get(id) || { amount: 0 }).amount))]);
+    });
+    const basePatrimonios = reports.map((report) => {
+      let subtotal = 0;
+      report.data.groups.patrimonio.forEach((item) => { subtotal += item.amount; });
+      return utils.round2(subtotal);
+    });
+    const resultados = reports.map((report) => utils.round2(report.data.totalGanancia - report.data.totalPerdida));
+    rows.push(['  Resultado del ejercicio', ...resultados]);
+    const totalPatrimonios = reports.map((_, index) => utils.round2(basePatrimonios[index] + resultados[index]));
+    rows.push(['Total patrimonio', ...totalPatrimonios]);
+    rows.push([]);
+    rows.push(['TOTAL PASIVOS Y PATRIMONIO', ...reports.map((_, index) => utils.round2(totalPasivos[index] + totalPatrimonios[index]))]);
+
+    const unclassified = reports.flatMap((report) => report.data.unclassified.map((item) => [`${report.year}`, `${item[0]} - ${item[1]} (${item[3]})`, item[2]]));
+    if (unclassified.length > 0) {
+      rows.push([]);
+      rows.push(['Año', 'Cuentas sin clasificar', 'Monto']);
+      unclassified.forEach((item) => rows.push(item));
+    }
+    return rows;
+  }
+
+  function cashBookRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
+    const rows = [[
+      'N° Correlativo', 'Tipo Operación', 'N° Documento', 'Tipo Documento',
+      'RUT Emisor', 'Fecha Operación', 'Glosa Operación', 'Monto Total Flujo',
+      'Monto Base Imponible',
+    ]];
+    const totals = { inflow: 0, outflow: 0, taxableInflow: 0, taxableOutflow: 0 };
+    const control = [];
+    if (owner) {
+      const cashCodes = new Set(Array.isArray(snap.settings.cashAccountCodes) ? snap.settings.cashAccountCodes : []);
+      const documents = new Map();
+      snap.documents.forEach((document) => {
+        if (document.ownerId === owner.id) documents.set(document.id, document);
+      });
+      const controlIds = [];
+      let correlative = 0;
+      snap.journals
+        .filter((journal) => journal.ownerId === owner.id)
+        .filter((journal) => Number(journal.date.slice(0, 4)) === year && Number(journal.date.slice(5, 7)) === month)
+        .filter((journal) => {
+          if (cashCodes.size === 0) return false;
+          return snap.journalEntries.some(
+            (entry) => entry.journalId === journal.id && cashCodes.has(entry.accountCode),
+          );
+        })
+        .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
+        .forEach((journal) => {
+          const document = journal.refDocPayed === null ? undefined : documents.get(journal.refDocPayed);
+          if (document) {
+            const entity = snap.entities.find((item) => item.id === document.entityId);
+            const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
+            const sale = document.typeVc === 'V';
+            const amount = journal.totalDebit !== 0 ? journal.totalDebit : journal.totalCredit;
+            const base = utils.round2(document.net + document.exempt);
+            const flow = sale ? amount : -amount;
+            const taxable = sale ? base : -base;
+            if (sale) {
+              totals.inflow += flow;
+              totals.taxableInflow += taxable;
+            } else {
+              totals.outflow += flow;
+              totals.taxableOutflow += taxable;
+            }
+            if (!controlIds.includes(document.id)) controlIds.push(document.id);
+            correlative += 1;
+            rows.push([
+              correlative,
+              sale ? 1 : 2,
+              document.folio,
+              type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
+              entity ? entity.rut : '',
+              utils.formatDate(journal.date),
+              sale ? 'Cobro a clientes' : 'Pago a Proveedores',
+              utils.round2(flow),
+              utils.round2(taxable),
+            ]);
+            return;
+          }
+          const glosa = String(journal.description || '').trim() || 'Asiento manual';
+          snap.journalEntries
+            .filter((entry) => entry.journalId === journal.id && cashCodes.has(entry.accountCode))
+            .sort((left, right) => left.id - right.id)
+            .forEach((entry) => {
+              if (entry.debit !== 0) {
+                const flow = utils.round2(entry.debit);
+                totals.inflow += flow;
+                correlative += 1;
+                rows.push([
+                  correlative,
+                  1,
+                  journal.entryNumber,
+                  'Asiento manual',
+                  '',
+                  utils.formatDate(journal.date),
+                  glosa,
+                  flow,
+                  0,
+                ]);
+              }
+              if (entry.credit !== 0) {
+                const flow = utils.round2(-entry.credit);
+                totals.outflow += flow;
+                correlative += 1;
+                rows.push([
+                  correlative,
+                  2,
+                  journal.entryNumber,
+                  'Asiento manual',
+                  '',
+                  utils.formatDate(journal.date),
+                  glosa,
+                  flow,
+                  0,
+                ]);
+              }
+            });
+        });
+      controlIds.forEach((documentId) => {
+        const document = documents.get(documentId);
+        if (!document) return;
+        const entity = snap.entities.find((item) => item.id === document.entityId);
+        const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
+        const sale = document.typeVc === 'V';
+        const paid = journalsRepo.paidAmount(
+          db,
+          owner.id,
+          document.id,
+          sale ? '1010401' : '2010201',
+          sale ? 'credit' : 'debit',
+        );
+        const balance = utils.round2(document.total - paid);
+        control.push([
+          sale ? 'RV' : 'RC',
+          type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
+          entity ? entity.rut : '',
+          entity ? entity.name : '',
+          document.folio,
+          utils.round2(document.total),
+          utils.round2(paid),
+          balance,
+          Math.abs(balance) < 0.01 ? 'Conciliado' : (paid > 0 ? 'Parcial' : 'Pendiente'),
+        ]);
+      });
+    }
+    rows.push([]);
+    rows.push(['Saldos totales y Libro de Caja']);
+    rows.push(['  Flujo de Ingreso y Egreso']);
+    rows.push(['    Total Monto Flujo de Ingresos', utils.round2(totals.inflow)]);
+    rows.push(['    Total Monto Flujo de Egresos', utils.round2(totals.outflow)]);
+    rows.push(['    Saldo Flujo de Caja', utils.round2(totals.inflow + totals.outflow)]);
+    rows.push(['  Montos que afectan a la Base Imponible']);
+    rows.push(['    Ingresos', utils.round2(totals.taxableInflow)]);
+    rows.push(['    Egresos', utils.round2(totals.taxableOutflow)]);
+    rows.push(['    Resultado Neto', utils.round2(totals.taxableInflow + totals.taxableOutflow)]);
+    rows.push([]);
+    rows.push(['Control de Documentos']);
+    rows.push([
+      'Registro', 'Tipo Documento', 'RUT', 'Razón Social', 'Folio',
+      'Total Facturado', 'Cobros/Pagos', 'Saldo Pendiente', 'Estado',
+    ]);
+    if (control.length === 0) rows.push(['Sin documentos conciliados en el periodo']);
+    control.forEach((row) => rows.push(row));
+    return rows;
+  }
+
   function exportCsv(payload) {
     const source = payload || {};
     const snap = snapshot();

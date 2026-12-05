@@ -314,7 +314,9 @@ describe('servicio de base de datos', () => {
   });
 
   it('guarda equivalencias y exporta estado de resultados por función y por naturaleza', () => {
-    servicio.createDocument(documento());
+    const anio = inicial.settings.workingYear;
+    servicio.setWorkingYear({ year: anio + 1 });
+    servicio.createDocument(documento({ yearRegister: anio + 1, date: `${anio + 1}-12-01` }));
     const id = (servicio.getSnapshot() as Snapshot).documents[0].id;
     servicio.postDocument({ id, netAccount: '4010110' });
 
@@ -330,25 +332,25 @@ describe('servicio de base de datos', () => {
 
     const funcion = servicio.exportCsv({
       kind: 'niif-income-statement',
-      params: { month: 12, year: inicial.settings.workingYear, kind: 'funcion', compare: 1 },
+      params: { month: 12, year: anio + 1, kind: 'funcion', compare: 1 },
     }) as string;
     expect(funcion).toContain('Estado de resultados por función (NIIF Pyme)');
     expect(funcion).toContain('Ingresos de actividades ordinarias');
     expect(funcion).toContain('Ganancia Bruta');
     expect(funcion).toContain('Ganancias (pérdidas) del año');
     expect(funcion).toContain('Otros ingresos, por función');
-    expect(funcion).toContain(`01/12/${inicial.settings.workingYear} al 31/12/${inicial.settings.workingYear}`);
-    expect(funcion).toContain(`01/12/${inicial.settings.workingYear - 1} al 31/12/${inicial.settings.workingYear - 1}`);
+    expect(funcion).toContain(`01/12/${anio + 1} al 31/12/${anio + 1}`);
+    expect(funcion).toContain(`01/12/${anio} al 31/12/${anio}`);
 
     const naturaleza = servicio.exportCsv({
       kind: 'niif-income-statement',
-      params: { month: 12, year: inicial.settings.workingYear, kind: 'naturaleza', compare: 1 },
+      params: { month: 12, year: anio + 1, kind: 'naturaleza', compare: 1 },
     }) as string;
     expect(naturaleza).toContain('Estado de resultados por naturaleza (NIIF Pyme)');
     expect(naturaleza).toContain('Ganancias (pérdidas) de actividades operacionales');
     expect(naturaleza).toContain('Ganancia (pérdida) del periodo');
-    expect(naturaleza).toContain(`01/12/${inicial.settings.workingYear} al 31/12/${inicial.settings.workingYear}`);
-    expect(naturaleza).toContain(`01/12/${inicial.settings.workingYear - 1} al 31/12/${inicial.settings.workingYear - 1}`);
+    expect(naturaleza).toContain(`01/12/${anio + 1} al 31/12/${anio + 1}`);
+    expect(naturaleza).toContain(`01/12/${anio} al 31/12/${anio}`);
   });
 
   it('exporta documentos a CSV en formato de libro agrupado', () => {
