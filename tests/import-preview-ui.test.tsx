@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/app/routes';
 import { AppProvider } from '../src/state/AppContext';
+import { ThemeProvider } from '../src/state/ThemeContext';
 import type { Snapshot } from '../src/types/api';
 
 type Servicio = {
@@ -40,9 +41,11 @@ describe('validación de la grilla de importación', () => {
   function renderizar() {
     return render(
       <MemoryRouter initialEntries={['/ingress/import/ventas/preview']}>
-        <AppProvider>
-          <AppRoutes />
-        </AppProvider>
+        <ThemeProvider>
+          <AppProvider>
+            <AppRoutes />
+          </AppProvider>
+        </ThemeProvider>
       </MemoryRouter>,
     );
   }

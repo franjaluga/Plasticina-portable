@@ -1,20 +1,20 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { FlashMessages, Modal } from '../components';
-import { applyTheme, getStoredTheme, THEMES } from '../lib/theme';
+import { FlashMessages, Icon, Modal } from '../components';
+import { THEMES } from '../lib/theme';
 import type { ThemeId } from '../lib/theme';
 import { useApp } from '../state/AppContext';
+import { useTheme } from '../state/ThemeContext';
 
 export function AppShell() {
   const { messages, dismiss } = useApp();
+  const { theme, setTheme } = useTheme();
   const location = useLocation();
   const [helpOpen, setHelpOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
-  const [theme, setTheme] = useState<ThemeId>(() => getStoredTheme());
   const isHome = location.pathname === '/';
 
   const selectTheme = (next: ThemeId) => {
-    applyTheme(next);
     setTheme(next);
     setThemeOpen(false);
   };
@@ -30,13 +30,11 @@ export function AppShell() {
       {!isHome && (
         <Link
           to="/"
-          className="fixed right-4 top-[72px] z-30 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 text-white shadow transition hover:bg-indigo-700"
+          className="fixed right-4 top-[72px] z-30 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 text-on-accent shadow transition hover:bg-indigo-700"
           aria-label="Ir al inicio"
           title="Inicio"
         >
-          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-          </svg>
+          <Icon name="home" className="h-5 w-5" />
         </Link>
       )}
 
@@ -44,26 +42,22 @@ export function AppShell() {
       <div className="fixed bottom-16 right-5 z-30 flex items-center gap-3">
         <button
           type="button"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 p-0 text-white shadow transition hover:bg-indigo-700"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 p-0 text-on-accent shadow transition hover:bg-indigo-700"
           aria-label="Cambiar tema"
           title="Tema"
           onClick={() => setThemeOpen(true)}
         >
-          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
-          </svg>
+          <Icon name="palette" className="h-5 w-5" />
         </button>
 
         <button
           type="button"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 p-0 text-white shadow transition hover:bg-indigo-700"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 p-0 text-on-accent shadow transition hover:bg-indigo-700"
           aria-label="Ayuda"
           title="Mini guía del sistema"
           onClick={() => setHelpOpen(true)}
         >
-          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 22a10 10 0 100-20 10 10 0 000 20zM9.6 9a2.5 2.5 0 114.1 1.9c-.9.7-1.7 1.2-1.7 2.4M12 17h.01" />
-          </svg>
+          <Icon name="help" className="h-5 w-5" />
         </button>
       </div>
 

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { AppRoutes } from './app/routes';
 import { AppProvider } from './state/AppContext';
+import { ThemeProvider } from './state/ThemeContext';
 import { applyTheme, getStoredTheme } from './lib/theme';
 import './styles/app.css';
 
@@ -27,9 +28,11 @@ if (!window.plasticina || typeof window.plasticina.call !== 'function') {
   createRoot(root).render(
     <StrictMode>
       <HashRouter>
-        <AppProvider>
-          <AppRoutes />
-        </AppProvider>
+        <ThemeProvider>
+          <AppProvider>
+            <AppRoutes />
+          </AppProvider>
+        </ThemeProvider>
       </HashRouter>
     </StrictMode>,
   );

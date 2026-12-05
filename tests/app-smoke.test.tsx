@@ -8,6 +8,7 @@ import { AppRoutes } from '../src/app/routes';
 import { APP_VERSION } from '../src/config/app';
 import { monthEnd } from '../src/lib/format';
 import { AppProvider } from '../src/state/AppContext';
+import { ThemeProvider } from '../src/state/ThemeContext';
 import type { Snapshot } from '../src/types/api';
 
 type Servicio = {
@@ -72,9 +73,11 @@ describe('recorrido de vistas de la aplicación', () => {
   function renderizar(ruta: string) {
     return render(
       <MemoryRouter initialEntries={[ruta]}>
-        <AppProvider>
-          <AppRoutes />
-        </AppProvider>
+        <ThemeProvider>
+          <AppProvider>
+            <AppRoutes />
+          </AppProvider>
+        </ThemeProvider>
       </MemoryRouter>,
     );
   }

@@ -138,7 +138,7 @@ export function OwnersIndexPage() {
         <div className="flex justify-end gap-1 whitespace-nowrap">
           <Link
             to={`/owners/${row.id}`}
-            className="px-2.5 py-1 bg-sky-600 text-white rounded-md text-xs font-semibold hover:bg-sky-700"
+            className="px-2.5 py-1 bg-indigo-600 text-white rounded-md text-xs font-semibold hover:bg-indigo-700"
           >
             Ver
           </Link>
@@ -187,10 +187,10 @@ export function OwnersIndexPage() {
         }
       />
 
-      <div className="mb-6 bg-sky-50 border border-sky-200 text-sky-800 p-4 rounded-xl text-xs font-medium shadow-sm flex items-center justify-between">
+      <div className="mb-6 bg-indigo-50 border border-indigo-200 text-indigo-900 p-4 rounded-xl text-xs font-medium shadow-sm flex items-center justify-between">
         <div>
-          <span className="font-bold uppercase tracking-wider text-sky-900">Empresa Activa Actual:</span>
-          <span className="font-semibold text-sky-950 ml-1">
+          <span className="font-bold uppercase tracking-wider text-indigo-700">Empresa Activa Actual:</span>
+          <span className="font-semibold text-indigo-900 ml-1">
             {owner ? `${owner.name} (${owner.rut})` : 'Ninguno activo'}
           </span>
         </div>

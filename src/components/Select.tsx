@@ -5,6 +5,7 @@ import type {
   MouseEvent as ReactMouseEvent,
 } from 'react';
 import type { SelectOption } from './types';
+import { Icon } from './Icon';
 
 const TRIGGER_CLASS = 'w-full text-xs border border-slate-300 rounded-lg shadow-sm px-3 py-2 bg-white transition';
 const openSelects = new Set<() => void>();
@@ -189,13 +190,7 @@ export function Select({
         onBlur={onTriggerFocusout}
       >
         <span className="ui-select-label truncate" title={selectedLabel}>{selectedLabel}</span>
-        <svg className="ui-select-arrow" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-          <path
-            fillRule="evenodd"
-            d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
-            clipRule="evenodd"
-          />
-        </svg>
+        <Icon name="chevron-down" className="ui-select-arrow" />
       </button>
       <ul
         ref={menuRef}

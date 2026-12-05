@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/app/routes';
 import { AppProvider } from '../src/state/AppContext';
+import { ThemeProvider } from '../src/state/ThemeContext';
 import type { Snapshot } from '../src/types/api';
 
 type Servicio = {
@@ -38,9 +39,11 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
   function renderizar(ruta: string) {
     return render(
       <MemoryRouter initialEntries={[ruta]}>
-        <AppProvider>
-          <AppRoutes />
-        </AppProvider>
+        <ThemeProvider>
+          <AppProvider>
+            <AppRoutes />
+          </AppProvider>
+        </ThemeProvider>
       </MemoryRouter>,
     );
   }

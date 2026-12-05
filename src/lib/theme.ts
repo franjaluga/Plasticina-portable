@@ -12,10 +12,10 @@ export const THEMES: ThemeOption[] = [
   { id: 'indigo', name: 'Índigo', color: '#4f46e5' },
   { id: 'oceano', name: 'Océano', color: '#0284c7' },
   { id: 'esmeralda', name: 'Esmeralda', color: '#059669' },
-  { id: 'vino', name: 'Vino', color: '#be123c' },
+  { id: 'vino', name: 'Vino', color: '#e11d48' },
   { id: 'rosa', name: 'Rosa', color: '#db2777' },
   { id: 'ambar', name: 'Ámbar', color: '#d97706' },
-  { id: 'grafito', name: 'Grafito', color: '#334155' },
+  { id: 'grafito', name: 'Grafito', color: '#475569' },
 ];
 
 export const DEFAULT_THEME: ThemeId = 'indigo';
