@@ -131,7 +131,7 @@ describe('recorrido de vistas de la aplicación', () => {
     fireEvent.change(entrada, { target: { value: 'Cuenta inexistente' } });
     fireEvent.submit(entrada.closest('form')!);
 
-    expect(await screen.findByText(/No existe una cuenta contable que coincida/)).toBeTruthy();
+    expect((await screen.findAllByText(/No existe una cuenta contable que coincida/)).length).toBeGreaterThan(0);
   });
 
   it('contabiliza un lote con una cuenta y glosa compartidas', async () => {

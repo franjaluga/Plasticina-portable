@@ -76,6 +76,34 @@ export function DocumentPendingPage() {
     );
   };
 
+  const resolveAccountCode = (raw: string, ownerId: number | null) => {
+    const term = String(raw || '').trim();
+    if (!term) return { code: '', error: 'Debe indicar la cuenta contable del Neto.' };
+    const base = snapshot.accounts;
+    const filtered = base.filter((account) =>
+      ownerId === null || ownerId === undefined || String(account.ownerId) === String(ownerId),
+    );
+    const source = filtered.length > 0 || base.length === 0 ? filtered : base;
+    const normalized = (value: unknown) => String(value ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+    const needle = normalized(term);
+    const exactCode = source.find((account) => normalized(account.code) === needle);
+    if (exactCode) return { code: exactCode.code, error: '' };
+    const exactNames = source.filter((account) => normalized(account.name) === needle);
+    if (exactNames.length === 1) return { code: exactNames[0].code, error: '' };
+    if (exactNames.length > 1) return { code: '', error: `La cuenta "${term}" es ambigua.` };
+    const matches = source.filter((account) =>
+      normalized(account.code).includes(needle) || normalized(account.name).includes(needle),
+    );
+    if (matches.length === 1) return { code: matches[0].code, error: '' };
+    if (matches.length > 1) return { code: '', error: `La cuenta "${term}" es ambigua.` };
+    return { code: '', error: `No existe una cuenta contable que coincida con "${term}".` };
+  };
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (selectedRows.length === 0) {
@@ -85,32 +113,44 @@ export function DocumentPendingPage() {
     const ids = selectedRows.map((row) => row.id);
     const accounts: Record<number, string> = {};
     if (postMode === 'lote') {
-      const sharedAccount = String(batchAccount).trim();
-      if (sharedAccount === '') {
-        flash('error', 'Debe indicar la cuenta contable del lote.');
+      const resolved = resolveAccountCode(batchAccount, activeOwnerId);
+      if (!resolved.code) {
+        flash('error', resolved.error || 'Debe indicar una cuenta contable válida para el lote.');
         return;
       }
       ids.forEach((id) => {
-        accounts[id] = sharedAccount;
+        accounts[id] = resolved.code;
       });
+      if (batchAccount !== resolved.code) setBatchAccount(resolved.code);
     } else {
-      ids.forEach((id) => {
-        accounts[id] = String(netAccounts[id] ?? '').trim();
-      });
-      if (ids.some((id) => accounts[id] === '')) {
-        flash('error', 'Debe indicar la cuenta contable del Neto en cada documento seleccionado.');
-        return;
+      const nextAccounts = { ...netAccounts };
+      for (const row of selectedRows) {
+        const resolved = resolveAccountCode(netAccounts[row.id] ?? '', row.ownerId);
+        if (!resolved.code) {
+          flash('error', `Documento folio ${row.folio}: ${resolved.error}`);
+          return;
+        }
+        accounts[row.id] = resolved.code;
+        nextAccounts[row.id] = resolved.code;
       }
+      setNetAccounts(nextAccounts);
     }
     void run('batchPostDocuments', { ids, netAccounts: accounts, description })
       .then(({ result }) => {
-        sessionStorage.setItem('plasticina.batchProcessed', String(result.processed.length));
-        if (result.errors.length > 0) {
-          flash('warning', `${result.processed.length} documentos contabilizados y ${result.errors.length} con errores.`);
-        } else {
-          flash('success', `${result.processed.length} documentos contabilizados correctamente.`);
+        const processed = result.processed.length;
+        const errors = result.errors.length;
+        if (processed === 0) {
+          const detail = result.errors[0]?.error ? ` ${result.errors[0].error}` : '';
+          flash('error', `No se contabilizó ningún documento.${detail}`);
+          return;
         }
-        navigate(`/vc-documents/contabilizados?processed=${result.processed.length}`);
+        sessionStorage.setItem('plasticina.batchProcessed', String(processed));
+        if (errors > 0) {
+          flash('warning', `${processed} documentos contabilizados y ${errors} con errores.`);
+        } else {
+          flash('success', `${processed} documentos contabilizados correctamente.`);
+        }
+        navigate(`/vc-documents/contabilizados?processed=${processed}`);
       })
       .catch(() => {});
   };

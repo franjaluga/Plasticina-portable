@@ -90,11 +90,12 @@ export function AccountPicker({
   const source = useMemo(() => {
     const list = accountSource(accounts);
     if (ownerId === null || ownerId === undefined || ownerId === '') return list;
-    return list.filter((account) =>
+    const filtered = list.filter((account) =>
       account.ownerId === undefined ||
       account.ownerId === null ||
       String(account.ownerId) === String(ownerId),
     );
+    return filtered.length > 0 || list.length === 0 ? filtered : list;
   }, [accounts, ownerId]);
 
   const searchAccounts = useCallback((term: string, limit: number): AccountOption[] => {
@@ -161,9 +162,10 @@ export function AccountPicker({
     if (hidden && hidden.value !== next) hidden.value = next;
   }, [value]);
 
-  const renderSuggestions = useCallback((): Suggestion[] => {
+  const renderSuggestions = useCallback((term?: string): Suggestion[] => {
     if (codeOnly) return [];
-    const next = searchAccounts(text, 8).map((account) => ({
+    const sourceText = term ?? inputRef.current?.value ?? text;
+    const next = searchAccounts(sourceText, 8).map((account) => ({
       account,
       code: String(account.code ?? ''),
       name: String(account.name || ''),
@@ -177,11 +179,11 @@ export function AccountPicker({
     return next;
   }, [codeOnly, text, searchAccounts, hide]);
 
-  const scheduleRender = useCallback(() => {
+  const scheduleRender = useCallback((term?: string) => {
     clearTimer();
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      renderSuggestions();
+      renderSuggestions(term);
     }, 60);
   }, [clearTimer, renderSuggestions]);
 
@@ -201,12 +203,18 @@ export function AccountPicker({
     onValueChange(code);
   }, [suggestions, hide, onValueChange]);
 
-  const normalize = useCallback((): NormalizeResult => {
+  const normalize = useCallback((options?: { showSuggestions?: boolean; reportError?: boolean }): NormalizeResult => {
     const input = inputRef.current;
     if (!input) return { valid: false, empty: true };
+    const showSuggestions = options?.showSuggestions !== false;
+    const reportError = options?.reportError === true;
     const raw = String(input.value || '').trim();
     if (!raw) {
       input.setCustomValidity('');
+      const hidden = hiddenRef.current;
+      if (hidden) hidden.value = '';
+      setText('');
+      onValueChange('');
       hide();
       return { valid: false, empty: true };
     }
@@ -226,8 +234,9 @@ export function AccountPicker({
       ? `La cuenta "${raw}" es ambigua; seleccione una coincidencia de la lista.`
       : `No existe una cuenta contable que coincida con "${raw}".`;
     input.setCustomValidity(message);
-    renderSuggestions();
-    onError?.(message);
+    if (showSuggestions) renderSuggestions(raw);
+    else hide();
+    if (reportError) onError?.(message);
     return { valid: false, ambiguous: result.ambiguous };
   }, [resolveAccount, hide, onValueChange, renderSuggestions, onError]);
 
@@ -235,7 +244,7 @@ export function AccountPicker({
     const form = rootRef.current?.closest('form');
     if (!form) return;
     const handler = (event: Event) => {
-      const result = normalize();
+      const result = normalize({ showSuggestions: true, reportError: true });
       if (!result.valid && !result.empty) event.preventDefault();
     };
     form.addEventListener('submit', handler, true);
@@ -262,7 +271,7 @@ export function AccountPicker({
     const hidden = hiddenRef.current;
     if (hidden) hidden.value = next;
     onValueChange(next);
-    if (codeOnly) hide(); else scheduleRender();
+    if (codeOnly) hide(); else scheduleRender(next);
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -271,7 +280,7 @@ export function AccountPicker({
       event.preventDefault();
       let list = suggestions;
       if (!list.length || !panelOpen) {
-        list = renderSuggestions();
+        list = renderSuggestions(event.currentTarget.value);
         if (!list.length) return;
         setActive(0);
         return;
@@ -294,7 +303,10 @@ export function AccountPicker({
       if (result.account) {
         event.preventDefault();
         const index = suggestions.findIndex((item) => item.account === result.account);
-        if (index >= 0) select(index);
+        if (index >= 0) {
+          select(index);
+          return;
+        }
         const code = String(result.account.code ?? '');
         const current = input ? input.value : text;
         if (current !== code) {
@@ -314,10 +326,14 @@ export function AccountPicker({
     if (event.key === 'Escape') hide();
   };
 
+  const handleFocus = () => {
+    if (!codeOnly) renderSuggestions(inputRef.current?.value ?? text);
+  };
+
   const handleFocusout = (event: ReactFocusEvent<HTMLInputElement>) => {
     const related = event.relatedTarget as Node | null;
     if (related && panelRef.current?.contains(related)) return;
-    hide();
+    normalize({ showSuggestions: false, reportError: false });
   };
 
   const handleSuggestionMouseDown = (event: ReactMouseEvent<HTMLButtonElement>, index: number) => {
@@ -347,6 +363,8 @@ export function AccountPicker({
           autoComplete="off"
           required={required}
           onChange={handleInput}
+          onFocus={handleFocus}
+          onMouseDown={() => { if (!codeOnly && !panelOpen) renderSuggestions(inputRef.current?.value ?? text); }}
           onKeyDown={handleKeyDown}
           onBlur={handleFocusout}
         />
