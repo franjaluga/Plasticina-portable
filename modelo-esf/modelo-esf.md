@@ -1,0 +1,16 @@
+- Efectivo y equivalentes
+- Deudores comerciales y otras cuentas por cobrar
+- Activos financieros
+- Inventarios
+- Impuestos por recuperar
+- Propiedades, planta y equipo
+- Propiedades de Inversión
+- Activos Intangibles
+- Activos biológicos
+- Inversiones en asociadas
+- Acreedores comerciales y otras cuentas por pagar
+- Pasivos financieros
+- Pasivos y activos por impuestos corrientes
+- Provisiones
+- Patrimonio
+- Resultado del ejercicio
