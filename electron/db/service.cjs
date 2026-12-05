@@ -1924,14 +1924,19 @@ function createService(db) {
     }
     rows.push([]);
     rows.push(['Saldos totales y Libro de Caja']);
-    rows.push(['  Flujo de Ingreso y Egreso']);
-    rows.push(['    Total Monto Flujo de Ingresos', utils.round2(totals.inflow)]);
-    rows.push(['    Total Monto Flujo de Egresos', utils.round2(totals.outflow)]);
-    rows.push(['    Saldo Flujo de Caja', utils.round2(totals.inflow + totals.outflow)]);
-    rows.push(['  Montos que afectan a la Base Imponible']);
-    rows.push(['    Ingresos', utils.round2(totals.taxableInflow)]);
-    rows.push(['    Egresos', utils.round2(totals.taxableOutflow)]);
-    rows.push(['    Resultado Neto', utils.round2(totals.taxableInflow + totals.taxableOutflow)]);
+    rows.push(['Flujo de Ingreso y Egreso', 'Montos que afectan a la Base Imponible']);
+    rows.push([
+      'Total Monto Flujo de Ingresos', 'Total Monto Flujo de Egresos', 'Saldo Flujo de Caja',
+      'Ingresos', 'Egresos', 'Resultado Neto',
+    ]);
+    rows.push([
+      utils.round2(totals.inflow),
+      utils.round2(totals.outflow),
+      utils.round2(totals.inflow + totals.outflow),
+      utils.round2(totals.taxableInflow),
+      utils.round2(totals.taxableOutflow),
+      utils.round2(totals.taxableInflow + totals.taxableOutflow),
+    ]);
     rows.push([]);
     rows.push(['Control de Documentos']);
     rows.push([

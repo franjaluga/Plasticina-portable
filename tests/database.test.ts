@@ -260,10 +260,11 @@ describe('servicio de base de datos', () => {
     expect(texto).toContain('Aporte de capital');
     expect(texto).toContain('5000');
     expect(texto).toContain('Saldos totales y Libro de Caja');
-    expect(texto).toContain('Flujo de Ingreso y Egreso');
-    expect(texto).toContain('Total Monto Flujo de Ingresos');
-    expect(texto).toContain('Montos que afectan a la Base Imponible');
-    expect(texto).toContain('Resultado Neto');
+    expect(texto).toContain('Flujo de Ingreso y Egreso;Montos que afectan a la Base Imponible');
+    expect(texto).toContain(
+      'Total Monto Flujo de Ingresos;Total Monto Flujo de Egresos;Saldo Flujo de Caja;Ingresos;Egresos;Resultado Neto',
+    );
+    expect(texto).toContain('124000;0;124000;100000;0;100000');
     expect(texto).toContain('Control de Documentos');
     expect(texto).toContain('Conciliado');
 

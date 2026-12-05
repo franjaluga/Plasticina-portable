@@ -31,12 +31,6 @@ function downloadCsv(text: string, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-interface SummaryTreeRow {
-  label: string;
-  level: number;
-  value: number | null;
-}
-
 const statusClass: Record<string, string> = {
   Conciliado: 'bg-emerald-100 text-emerald-700',
   Parcial: 'bg-amber-100 text-amber-700',
@@ -158,16 +152,13 @@ export function CashBookPage() {
     },
   ];
 
-  const summaryTree: SummaryTreeRow[] = [
-    { label: 'Saldos totales y Libro de Caja', level: 0, value: null },
-    { label: 'Flujo de Ingreso y Egreso', level: 1, value: null },
-    { label: 'Total Monto Flujo de Ingresos', level: 2, value: report.totals.inflow },
-    { label: 'Total Monto Flujo de Egresos', level: 2, value: report.totals.outflow },
-    { label: 'Saldo Flujo de Caja', level: 2, value: report.totals.flowBalance },
-    { label: 'Montos que afectan a la Base Imponible', level: 1, value: null },
-    { label: 'Ingresos', level: 2, value: report.totals.taxableInflow },
-    { label: 'Egresos', level: 2, value: report.totals.taxableOutflow },
-    { label: 'Resultado Neto', level: 2, value: report.totals.taxableResult },
+  const summaryValues = [
+    { label: 'Total Monto Flujo de Ingresos', value: report.totals.inflow, group: false },
+    { label: 'Total Monto Flujo de Egresos', value: report.totals.outflow, group: false },
+    { label: 'Saldo Flujo de Caja', value: report.totals.flowBalance, group: false },
+    { label: 'Ingresos', value: report.totals.taxableInflow, group: true },
+    { label: 'Egresos', value: report.totals.taxableOutflow, group: false },
+    { label: 'Resultado Neto', value: report.totals.taxableResult, group: false },
   ];
 
   return (
@@ -280,49 +271,49 @@ export function CashBookPage() {
       />
 
       <div className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full text-left text-xs">
-          <thead className="bg-gray-800 text-[11px] font-bold uppercase tracking-wider text-white">
-            <tr>
-              <th className="px-4 py-3">Concepto</th>
-              <th className="px-4 py-3 text-right">Monto</th>
-            </tr>
-          </thead>
+        <table className="w-full table-fixed text-left text-xs">
+          <colgroup>
+            <col className="w-1/6" />
+            <col className="w-1/6" />
+            <col className="w-1/6" />
+            <col className="w-1/6" />
+            <col className="w-1/6" />
+            <col className="w-1/6" />
+          </colgroup>
           <tbody className="divide-y divide-slate-100">
-            {summaryTree.map((row) => {
-              if (row.level === 0) {
-                return (
-                  <tr key={row.label} className="bg-slate-200">
-                    <td colSpan={2} className="px-4 py-3 font-bold uppercase tracking-wide text-slate-900">
-                      {row.label}
-                    </td>
-                  </tr>
-                );
-              }
-              if (row.level === 1) {
-                return (
-                  <tr key={row.label} className="bg-slate-50">
-                    <td colSpan={2} className="px-4 py-2 pl-6 font-semibold text-slate-800">
-                      {row.label}
-                    </td>
-                  </tr>
-                );
-              }
-              return (
-                <tr key={row.label}>
-                  <td className="px-4 py-2 pl-12 text-slate-700">
-                    <span className="mr-2 text-slate-300">└─</span>
-                    {row.label}
-                  </td>
-                  <td
-                    className={`px-4 py-2 text-right font-mono ${
-                      row.value !== null && row.value < 0 ? 'text-red-600' : 'text-slate-800'
-                    }`}
-                  >
-                    {row.value === null ? '' : money(row.value)}
-                  </td>
-                </tr>
-              );
-            })}
+            <tr className="bg-slate-200">
+              <td colSpan={6} className="px-4 py-3 font-bold uppercase tracking-wide text-slate-900">
+                Saldos totales y Libro de Caja
+              </td>
+            </tr>
+            <tr className="bg-slate-50">
+              <td colSpan={3} className="px-4 py-2 font-semibold text-slate-800">
+                Flujo de Ingreso y Egreso
+              </td>
+              <td colSpan={3} className="border-l border-slate-200 px-4 py-2 font-semibold text-slate-800">
+                Montos que afectan a la Base Imponible
+              </td>
+            </tr>
+            <tr className="bg-gray-800 text-[11px] font-bold uppercase tracking-wider text-white">
+              <th className="px-4 py-2 text-right">Total Monto Flujo de Ingresos</th>
+              <th className="px-4 py-2 text-right">Total Monto Flujo de Egresos</th>
+              <th className="px-4 py-2 text-right">Saldo Flujo de Caja</th>
+              <th className="border-l border-slate-600 px-4 py-2 text-right">Ingresos</th>
+              <th className="px-4 py-2 text-right">Egresos</th>
+              <th className="px-4 py-2 text-right">Resultado Neto</th>
+            </tr>
+            <tr>
+              {summaryValues.map((item) => (
+                <td
+                  key={item.label}
+                  className={`px-4 py-3 text-right font-mono font-semibold ${
+                    item.group ? 'border-l border-slate-200' : ''
+                  } ${item.value < 0 ? 'text-red-600' : 'text-slate-800'}`}
+                >
+                  {money(item.value)}
+                </td>
+              ))}
+            </tr>
           </tbody>
         </table>
       </div>
