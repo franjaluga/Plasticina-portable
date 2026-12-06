@@ -135,6 +135,22 @@ const sections: HubSection[] = [
     ],
   },
   {
+    id: 'especiales-financieros',
+    navLabel: 'Especiales Financieros',
+    title: 'Especiales Financieros',
+    description: 'Ratios financieros comunes de liquidez, endeudamiento, actividad, rentabilidad y cobertura, con su fuente y comparativo por año.',
+    featured: true,
+    links: [
+      {
+        title: 'Ratios financieros',
+        description: 'Calcula los ratios desde el estado de situación financiera y el estado de resultados por función, indicando la fuente y el periodo de cada valor.',
+        href: '/reports/financial-ratios/context',
+        icon: 'chart',
+        meta: 'Mes/año · Comparativo por años',
+      },
+    ],
+  },
+  {
     id: 'especiales-tributarios',
     navLabel: 'Especiales Tributarios',
     title: 'Especiales Tributarios',

@@ -1934,6 +1934,286 @@ function createService(db) {
     return rows;
   }
 
+  function financialRatiosRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const rawCompare = Number(param(params, ['compare'], 0));
+    const minYear = owner ? (owner.startMonth <= month ? owner.startYear : owner.startYear + 1) : year;
+    const maxCompare = Math.max(0, year - minYear);
+    const compare = Number.isInteger(rawCompare) ? Math.min(Math.max(rawCompare, 0), maxCompare) : 0;
+    const years = Array.from({ length: compare + 1 }, (_, index) => year - index);
+
+    const defs = [
+      ['Liquidez', 'Razón corriente', 'veces', 'Activos corrientes ÷ Pasivos corrientes', ['activo_corriente', 'pasivo_corriente']],
+      ['Liquidez', 'Prueba ácida', 'veces', '(Activos corrientes − Inventarios) ÷ Pasivos corrientes', ['activo_corriente', 'inventarios', 'pasivo_corriente']],
+      ['Liquidez', 'Razón de efectivo', 'veces', 'Efectivo y equivalentes ÷ Pasivos corrientes', ['efectivo_equivalentes', 'pasivo_corriente']],
+      ['Liquidez', 'Capital de trabajo neto', 'dinero', 'Activos corrientes − Pasivos corrientes', ['activo_corriente', 'pasivo_corriente']],
+      ['Endeudamiento y solvencia', 'Endeudamiento total', 'porcentaje', 'Pasivo total ÷ Activo total', ['pasivo_total', 'activo_total']],
+      ['Endeudamiento y solvencia', 'Deuda a patrimonio', 'veces', 'Pasivo total ÷ Patrimonio total', ['pasivo_total', 'patrimonio_total']],
+      ['Endeudamiento y solvencia', 'Concentración en el pasivo corriente', 'porcentaje', 'Pasivos corrientes ÷ Pasivo total', ['pasivo_corriente', 'pasivo_total']],
+      ['Actividad y gestión', 'Rotación de cuentas por cobrar', 'veces', 'Ingresos de actividades ordinarias ÷ Deudores comerciales', ['ingresos_ordinarios', 'deudores_comerciales']],
+      ['Actividad y gestión', 'Días de cobro', 'dias', 'Días del periodo × Deudores comerciales ÷ Ingresos de actividades ordinarias', ['dias_periodo', 'deudores_comerciales', 'ingresos_ordinarios']],
+      ['Actividad y gestión', 'Rotación de inventarios', 'veces', 'Costo de ventas ÷ Inventarios', ['costo_ventas', 'inventarios']],
+      ['Actividad y gestión', 'Días de inventario', 'dias', 'Días del periodo × Inventarios ÷ Costo de ventas', ['dias_periodo', 'inventarios', 'costo_ventas']],
+      ['Actividad y gestión', 'Rotación de cuentas por pagar', 'veces', 'Costo de ventas ÷ Acreedores comerciales', ['costo_ventas', 'acreedores_comerciales']],
+      ['Actividad y gestión', 'Días de pago', 'dias', 'Días del periodo × Acreedores comerciales ÷ Costo de ventas', ['dias_periodo', 'acreedores_comerciales', 'costo_ventas']],
+      ['Actividad y gestión', 'Rotación de activos totales', 'veces', 'Ingresos de actividades ordinarias ÷ Activo total', ['ingresos_ordinarios', 'activo_total']],
+      ['Rentabilidad', 'Margen bruto', 'porcentaje', 'Ganancia bruta ÷ Ingresos de actividades ordinarias', ['ganancia_bruta', 'ingresos_ordinarios']],
+      ['Rentabilidad', 'Margen antes de impuestos', 'porcentaje', 'Ganancias antes de impuesto ÷ Ingresos de actividades ordinarias', ['ganancias_antes_impuesto', 'ingresos_ordinarios']],
+      ['Rentabilidad', 'Margen neto', 'porcentaje', 'Resultado del ejercicio ÷ Ingresos de actividades ordinarias', ['resultado_ejercicio', 'ingresos_ordinarios']],
+      ['Rentabilidad', 'ROA (rentabilidad del activo)', 'porcentaje', 'Resultado del ejercicio ÷ Activo total', ['resultado_ejercicio', 'activo_total']],
+      ['Rentabilidad', 'ROE (rentabilidad del patrimonio)', 'porcentaje', 'Resultado del ejercicio ÷ Patrimonio total', ['resultado_ejercicio', 'patrimonio_total']],
+      ['Cobertura', 'Cobertura de intereses', 'veces', '(Ganancias antes de impuesto + Costos financieros − Ingresos financieros) ÷ Costos financieros', ['ganancias_antes_impuesto', 'costos_financieros', 'ingresos_financieros']],
+    ];
+
+    const compute = (reportYear) => {
+      const dateFrom = `${reportYear}-01-01`;
+      const dateTo = utils.monthEnd(reportYear, month) || `${reportYear}-12-31`;
+      const fechaCierre = `${dateTo.slice(8, 10)}/${dateTo.slice(5, 7)}/${reportYear}`;
+      const diasPeriodo = Math.round((Date.UTC(reportYear, month - 1, Number(dateTo.slice(8, 10))) - Date.UTC(reportYear, 0, 1)) / 86400000) + 1;
+      const totals = {};
+      if (owner) {
+        snap.journalEntries.forEach((entry) => {
+          const journal = snap.journals.find((item) => item.id === entry.journalId);
+          if (!journal || journal.ownerId !== owner.id || journal.year !== reportYear) return;
+          const date = closingDate(journal, snap);
+          if (date < dateFrom || date > dateTo) return;
+          const row = totals[entry.accountCode] || {
+            code: entry.accountCode,
+            name: accountName(snap, owner.id, entry.accountCode),
+            sumDebit: 0,
+            sumCredit: 0,
+          };
+          row.sumDebit += entry.debit;
+          row.sumCredit += entry.credit;
+          totals[entry.accountCode] = row;
+        });
+      }
+
+      const groups = {
+        activo_corriente: new Map(),
+        activo_no_corriente: new Map(),
+        pasivo_corriente: new Map(),
+        pasivo_no_corriente: new Map(),
+        patrimonio: new Map(),
+      };
+      const esfMapping = (snap.settings && snap.settings.niifEsfMapping) || {};
+      const errMapping = (snap.settings && snap.settings.niifErrFuncionMapping) || {};
+      const buckets = {};
+      const unclassifiedEsf = [];
+      const unclassifiedErr = [];
+      let totalGanancia = 0;
+      let totalPerdida = 0;
+
+      Object.keys(totals).sort().forEach((code) => {
+        const row = totals[code];
+        const account = owner ? snap.accounts.find((item) => item.ownerId === owner.id && item.code === code) : undefined;
+        const difference = row.sumDebit - row.sumCredit;
+        const balanceDebit = difference > 0 ? difference : 0;
+        const balanceCredit = difference < 0 ? Math.abs(difference) : 0;
+
+        const esfCategory = account ? account.category : (code.startsWith('2') ? 'pasivo' : (code.startsWith('3') ? 'patrimonio' : (code.startsWith('4') ? 'ganancia' : 'activo')));
+        const esfValues = { activo: 0, pasivo: 0, perdida: 0, ganancia: 0 };
+        if (esfCategory === 'activo') esfValues.activo = balanceDebit - balanceCredit;
+        else if (esfCategory === 'pasivo' || esfCategory === 'patrimonio') esfValues.pasivo = balanceCredit - balanceDebit;
+        else if (esfCategory === 'ganancia') esfValues.ganancia = balanceCredit - balanceDebit;
+        else esfValues.perdida = balanceDebit - balanceCredit;
+        Object.keys(esfValues).forEach((key) => {
+          if (esfValues[key] < 0) {
+            const other = key === 'activo' ? 'pasivo' : (key === 'pasivo' ? 'activo' : (key === 'ganancia' ? 'perdida' : 'ganancia'));
+            esfValues[other] = (esfValues[other] || 0) + Math.abs(esfValues[key]);
+            esfValues[key] = 0;
+          }
+        });
+        totalGanancia += esfValues.ganancia;
+        totalPerdida += esfValues.perdida;
+        let esfBucket = null;
+        let esfAmount = 0;
+        if (esfValues.activo > 0) { esfBucket = 'activo'; esfAmount = esfValues.activo; }
+        else if (esfValues.pasivo > 0) { esfBucket = 'pasivo'; esfAmount = esfValues.pasivo; }
+        if (esfBucket) {
+          const classificationId = account ? esfMapping[String(account.id)] : null;
+          if (!classificationId) {
+            unclassifiedEsf.push([code, row.name, utils.round2(esfAmount), esfBucket]);
+          } else {
+            const group = niifGroupFor(code, esfCategory, esfBucket);
+            const target = groups[group];
+            const current = target.get(classificationId) || { label: niifClassificationLabel(classificationId), amount: 0 };
+            current.amount += esfAmount;
+            target.set(classificationId, current);
+          }
+        }
+
+        const errCategory = account ? account.category : (code.startsWith('4') ? 'ganancia' : (code.startsWith('5') ? 'perdida' : null));
+        if (errCategory !== 'ganancia' && errCategory !== 'perdida') return;
+        const errValues = { ganancia: 0, perdida: 0 };
+        errValues.ganancia = balanceCredit - balanceDebit;
+        errValues.perdida = balanceDebit - balanceCredit;
+        if (errValues.ganancia < 0) { errValues.perdida += Math.abs(errValues.ganancia); errValues.ganancia = 0; }
+        if (errValues.perdida < 0) { errValues.ganancia += Math.abs(errValues.perdida); errValues.perdida = 0; }
+        const errAmount = errValues.ganancia > 0 ? errValues.ganancia : (errValues.perdida > 0 ? -errValues.perdida : 0);
+        if (!errAmount) return;
+        const lineId = account ? errMapping[String(account.id)] : null;
+        if (!lineId) {
+          unclassifiedErr.push([code, row.name, utils.round2(errAmount)]);
+          return;
+        }
+        buckets[lineId] = utils.round2((buckets[lineId] || 0) + errAmount);
+      });
+
+      const groupTotal = (keyName) => {
+        let sum = 0;
+        groups[keyName].forEach((item) => { sum += item.amount; });
+        return utils.round2(sum);
+      };
+      const classificationAmount = (classificationId) => {
+        let sum = 0;
+        Object.values(groups).forEach((group) => {
+          const item = group.get(classificationId);
+          if (item) sum += item.amount;
+        });
+        return utils.round2(sum);
+      };
+
+      const activoCorriente = groupTotal('activo_corriente');
+      const activoNoCorriente = groupTotal('activo_no_corriente');
+      const pasivoCorriente = groupTotal('pasivo_corriente');
+      const pasivoNoCorriente = groupTotal('pasivo_no_corriente');
+      const activoTotal = utils.round2(activoCorriente + activoNoCorriente);
+      const pasivoTotal = utils.round2(pasivoCorriente + pasivoNoCorriente);
+      const resultadoEjercicio = utils.round2(totalGanancia - totalPerdida);
+      const patrimonioTotal = utils.round2(groupTotal('patrimonio') + resultadoEjercicio);
+
+      const v = (id) => Number(buckets[id] || 0);
+      const ingresos = v('ingresos_ordinarios');
+      const costoVentas = Math.abs(v('costo_ventas'));
+      const gananciaBruta = utils.round2(ingresos - costoVentas);
+      const antesImp = utils.round2(
+        gananciaBruta + v('otros_ingresos_funcion') - Math.abs(v('gastos_administracion'))
+        - Math.abs(v('gastos_ventas')) + v('ingresos_financieros') - Math.abs(v('costos_financieros'))
+        + v('resultado_reajuste'),
+      );
+      const costosFinancieros = Math.abs(v('costos_financieros'));
+
+      const esfSource = (concepto) => `Estado de situación financiera NIIF Pyme, ${concepto}, al ${fechaCierre}`;
+      const errSource = (concepto) => `Estado de resultados por función NIIF Pyme, ${concepto}, del 01/01/${reportYear} al ${fechaCierre}`;
+      const makeInput = (id, label, amount, source) => ({ id, label, amount: utils.round2(amount), source });
+      const inputs = {
+        activo_corriente: makeInput('activo_corriente', 'Activos corrientes', activoCorriente, esfSource('sección Activos corrientes')),
+        pasivo_corriente: makeInput('pasivo_corriente', 'Pasivos corrientes', pasivoCorriente, esfSource('sección Pasivos corrientes')),
+        activo_total: makeInput('activo_total', 'Activo total', activoTotal, esfSource('total de activos')),
+        pasivo_total: makeInput('pasivo_total', 'Pasivo total', pasivoTotal, esfSource('total de pasivos')),
+        patrimonio_total: makeInput('patrimonio_total', 'Patrimonio total', patrimonioTotal, esfSource('total patrimonio')),
+        resultado_ejercicio: makeInput('resultado_ejercicio', 'Resultado del ejercicio', resultadoEjercicio, esfSource('resultado del ejercicio')),
+        efectivo_equivalentes: makeInput('efectivo_equivalentes', 'Efectivo y equivalentes', classificationAmount('efectivo_equivalentes'), esfSource('clasificación Efectivo y equivalentes')),
+        inventarios: makeInput('inventarios', 'Inventarios', classificationAmount('inventarios'), esfSource('clasificación Inventarios')),
+        deudores_comerciales: makeInput('deudores_comerciales', 'Deudores comerciales y otras cuentas por cobrar', classificationAmount('deudores_comerciales'), esfSource('clasificación Deudores comerciales y otras cuentas por cobrar')),
+        acreedores_comerciales: makeInput('acreedores_comerciales', 'Acreedores comerciales y otras cuentas por pagar', classificationAmount('acreedores_comerciales'), esfSource('clasificación Acreedores comerciales y otras cuentas por pagar')),
+        ingresos_ordinarios: makeInput('ingresos_ordinarios', 'Ingresos de actividades ordinarias', ingresos, errSource('Ingresos de actividades ordinarias')),
+        costo_ventas: makeInput('costo_ventas', 'Costo de ventas', costoVentas, errSource('Costo de ventas')),
+        ganancia_bruta: makeInput('ganancia_bruta', 'Ganancia Bruta', gananciaBruta, errSource('Ganancia Bruta')),
+        ganancias_antes_impuesto: makeInput('ganancias_antes_impuesto', 'Ganancias antes de impuesto (pérdida)', antesImp, errSource('Ganancias antes de impuesto (pérdida)')),
+        costos_financieros: makeInput('costos_financieros', 'Costos financieros', costosFinancieros, errSource('Costos financieros')),
+        ingresos_financieros: makeInput('ingresos_financieros', 'Ingresos financieros', v('ingresos_financieros'), errSource('Ingresos financieros')),
+        dias_periodo: makeInput('dias_periodo', 'Días del periodo', diasPeriodo, `Periodo acumulado del 01/01/${reportYear} al ${fechaCierre}`),
+      };
+
+      const divide = (numerator, denominator) => (denominator === 0 ? null : Number((numerator / denominator).toFixed(4)));
+      const values = {
+        'Razón corriente': divide(inputs.activo_corriente.amount, inputs.pasivo_corriente.amount),
+        'Prueba ácida': divide(inputs.activo_corriente.amount - inputs.inventarios.amount, inputs.pasivo_corriente.amount),
+        'Razón de efectivo': divide(inputs.efectivo_equivalentes.amount, inputs.pasivo_corriente.amount),
+        'Capital de trabajo neto': utils.round2(inputs.activo_corriente.amount - inputs.pasivo_corriente.amount),
+        'Endeudamiento total': divide(inputs.pasivo_total.amount, inputs.activo_total.amount),
+        'Deuda a patrimonio': divide(inputs.pasivo_total.amount, inputs.patrimonio_total.amount),
+        'Concentración en el pasivo corriente': divide(inputs.pasivo_corriente.amount, inputs.pasivo_total.amount),
+        'Rotación de cuentas por cobrar': divide(inputs.ingresos_ordinarios.amount, inputs.deudores_comerciales.amount),
+        'Días de cobro': divide(diasPeriodo * inputs.deudores_comerciales.amount, inputs.ingresos_ordinarios.amount),
+        'Rotación de inventarios': divide(inputs.costo_ventas.amount, inputs.inventarios.amount),
+        'Días de inventario': divide(diasPeriodo * inputs.inventarios.amount, inputs.costo_ventas.amount),
+        'Rotación de cuentas por pagar': divide(inputs.costo_ventas.amount, inputs.acreedores_comerciales.amount),
+        'Días de pago': divide(diasPeriodo * inputs.acreedores_comerciales.amount, inputs.costo_ventas.amount),
+        'Rotación de activos totales': divide(inputs.ingresos_ordinarios.amount, inputs.activo_total.amount),
+        'Margen bruto': divide(inputs.ganancia_bruta.amount, inputs.ingresos_ordinarios.amount),
+        'Margen antes de impuestos': divide(inputs.ganancias_antes_impuesto.amount, inputs.ingresos_ordinarios.amount),
+        'Margen neto': divide(inputs.resultado_ejercicio.amount, inputs.ingresos_ordinarios.amount),
+        'ROA (rentabilidad del activo)': divide(inputs.resultado_ejercicio.amount, inputs.activo_total.amount),
+        'ROE (rentabilidad del patrimonio)': divide(inputs.resultado_ejercicio.amount, inputs.patrimonio_total.amount),
+        'Cobertura de intereses': divide(
+          inputs.ganancias_antes_impuesto.amount + inputs.costos_financieros.amount - inputs.ingresos_financieros.amount,
+          inputs.costos_financieros.amount,
+        ),
+      };
+
+      return { year: reportYear, fechaCierre, inputs, values, unclassifiedEsf, unclassifiedErr };
+    };
+
+    const reports = years.map((reportYear) => compute(reportYear));
+    const yearHeaders = reports.map((report) => `${report.year} · ESF al ${report.fechaCierre} · ERR 01/01/${report.year} al ${report.fechaCierre}`);
+    const sourceFor = (inputIds) => reports
+      .map((report) => `${report.year}: ${inputIds.map((id) => report.inputs[id].source).join(' | ')}`)
+      .join(' || ');
+    const rows = [
+      ['Ratios financieros (Especiales financieros)'],
+      ['Empresa', owner ? owner.name : 'Sin Empresa'],
+      ['RUT', owner ? owner.rut : 'N/A'],
+      [],
+      ['Grupo', 'Ratio', 'Formato', 'Fórmula', ...yearHeaders, 'Fuente'],
+    ];
+    defs.forEach((def) => {
+      const [group, label, format, formula, inputIds] = def;
+      rows.push([
+        group,
+        label,
+        format,
+        formula,
+        ...reports.map((report) => {
+          const value = report.values[label];
+          return value === null || value === undefined ? '' : utils.round2(value);
+        }),
+        sourceFor(inputIds),
+      ]);
+    });
+    rows.push([]);
+    rows.push(['Detalle de cálculo']);
+    rows.push(['Ratio', 'Concepto', 'Fuente', ...yearHeaders]);
+    defs.forEach((def) => {
+      const [group, label, format, formula, inputIds] = def;
+      void group;
+      void format;
+      void formula;
+      inputIds.forEach((inputId) => {
+        rows.push([
+          label,
+          reports[0].inputs[inputId].label,
+          reports.map((report) => `${report.year}: ${report.inputs[inputId].source}`).join(' || '),
+          ...reports.map((report) => utils.round2(report.inputs[inputId].amount)),
+        ]);
+      });
+    });
+    rows.push([]);
+    rows.push(['Notas metodológicas']);
+    rows.push(['Saldos de balance al cierre del mes seleccionado de cada año; sin promedios.']);
+    rows.push(['Flujos del estado de resultados acumulados del 01/01 al cierre del mes seleccionado de cada año.']);
+    rows.push(['Días de cobro, inventario y pago calculados con los días transcurridos del periodo acumulado.']);
+    rows.push(['Rotación de cuentas por pagar usa el costo de ventas como aproximación.']);
+    rows.push(['Cobertura de intereses aproxima el EBIT como ganancias antes de impuesto más costos financieros menos ingresos financieros.']);
+    const unclassifiedEsf = reports.flatMap((report) => report.unclassifiedEsf.map((item) => [`${report.year}`, `${item[0]} - ${item[1]} (${item[3]})`, item[2]]));
+    if (unclassifiedEsf.length > 0) {
+      rows.push([]);
+      rows.push(['Año', 'Cuentas sin clasificar (ESF)', 'Monto']);
+      unclassifiedEsf.forEach((item) => rows.push(item));
+    }
+    const unclassifiedErr = reports.flatMap((report) => report.unclassifiedErr.map((item) => [`${report.year}`, `${item[0]} - ${item[1]}`, item[2]]));
+    if (unclassifiedErr.length > 0) {
+      rows.push([]);
+      rows.push(['Año', 'Cuentas de resultado sin clasificar (ERR)', 'Monto']);
+      unclassifiedErr.forEach((item) => rows.push(item));
+    }
+    return rows;
+  }
+
   function cashBookRows(snap, params) {
     const owner = activeOwnerFrom(snap);
     const year = Number(param(params, ['year'], snap.settings.workingYear));
@@ -2188,6 +2468,9 @@ function createService(db) {
         break;
       case 'niif-income-statement':
         rows = niifIncomeStatementRows(snap, source.params);
+        break;
+      case 'financial-ratios':
+        rows = financialRatiosRows(snap, source.params);
         break;
       default:
         throw new Error(`Tipo de exportación no soportado: ${source.kind}.`);

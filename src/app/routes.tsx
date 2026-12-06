@@ -24,6 +24,8 @@ import { NiifEsfContextPage } from '../features/reports/NiifEsfContextPage';
 import { NiifEsfMappingPage } from '../features/reports/NiifEsfMappingPage';
 import { NiifFinancialPositionPage } from '../features/reports/NiifFinancialPositionPage';
 import { NiifIncomeStatementPage } from '../features/reports/NiifIncomeStatementPage';
+import { FinancialRatiosContextPage } from '../features/reports/FinancialRatiosContextPage';
+import { FinancialRatiosPage } from '../features/reports/FinancialRatiosPage';
 import { SalesPurchasesBookPage } from '../features/reports/SalesPurchasesBookPage';
 import { SystemConfigPage } from '../features/system/SystemConfigPage';
 import { ExportPage } from '../features/system/ExportPage';
@@ -72,6 +74,8 @@ export function AppRoutes() {
         <Route path="/reports/income-statement/context" element={<NiifErrContextPage />} />
         <Route path="/reports/income-statement/mapping" element={<NiifErrMappingPage />} />
         <Route path="/reports/income-statement" element={<NiifIncomeStatementPage />} />
+        <Route path="/reports/financial-ratios/context" element={<FinancialRatiosContextPage />} />
+        <Route path="/reports/financial-ratios" element={<FinancialRatiosPage />} />
         <Route path="/reports/journal-book/context" element={<JournalBookContextPage />} />
         <Route path="/reports/journal-book" element={<JournalBookPage />} />
         <Route path="/reports/journal-book/export-csv" element={<ExportPage />} />

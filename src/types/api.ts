@@ -196,7 +196,8 @@ export type CsvKind =
   | 'journal-book'
   | 'cash-book'
   | 'niif-financial-position'
-  | 'niif-income-statement';
+  | 'niif-income-statement'
+  | 'financial-ratios';
 
 export interface PlasticinaApi {
   getSnapshot(): Promise<Snapshot>;

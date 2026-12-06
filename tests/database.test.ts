@@ -501,6 +501,55 @@ describe('servicio de base de datos', () => {
     expect(naturaleza).toContain(`01/12/${anio} al 31/12/${anio}`);
   });
 
+  it('exporta ratios financieros con comparativo por año, fuentes y detalle', () => {
+    const anio = inicial.settings.workingYear;
+    const snap = servicio.getSnapshot() as Snapshot;
+    const porCodigo = (codigo: string) => snap.accounts.find((account) => account.code === codigo)!;
+    servicio.setNiifEsfMapping({
+      mapping: {
+        [String(porCodigo('1010101').id)]: 'efectivo_equivalentes',
+        [String(porCodigo('1010401').id)]: 'deudores_comerciales',
+        [String(porCodigo('2010201').id)]: 'acreedores_comerciales',
+      },
+    });
+    servicio.setNiifErrMapping({
+      kind: 'funcion',
+      mapping: { [String(porCodigo('4010110').id)]: 'ingresos_ordinarios' },
+    });
+    [anio, anio + 1].forEach((anioAsiento) => {
+      servicio.createManualJournal({
+        date: `${anioAsiento}-03-31`,
+        description: 'Asiento ratios',
+        entries: [
+          { accountCode: '1010101', debit: 1000, credit: 0 },
+          { accountCode: '1010401', debit: 600, credit: 0 },
+          { accountCode: '2010201', debit: 0, credit: 800 },
+          { accountCode: '4010110', debit: 0, credit: 800 },
+        ],
+      });
+    });
+
+    const texto = servicio.exportCsv({
+      kind: 'financial-ratios',
+      params: { month: 12, year: anio + 1, compare: 1 },
+    }) as string;
+
+    expect(texto).toContain('Ratios financieros (Especiales financieros)');
+    expect(texto).toContain('Razón corriente');
+    expect(texto).toContain('Prueba ácida');
+    expect(texto).toContain('Cobertura de intereses');
+    expect(texto).toContain('Detalle de cálculo');
+    expect(texto).toContain(`31/12/${anio + 1}`);
+    expect(texto).toContain(`31/12/${anio}`);
+    expect(texto).toContain(`del 01/01/${anio + 1} al 31/12/${anio + 1}`);
+    expect(texto).toContain(`del 01/01/${anio} al 31/12/${anio}`);
+    expect(texto).toContain('Estado de situación financiera NIIF Pyme, sección Activos corrientes');
+    expect(texto).toContain('Estado de resultados por función NIIF Pyme, Ingresos de actividades ordinarias');
+    const linea = texto.split('\r\n').find((item) => item.startsWith('Liquidez;Razón corriente;veces;'));
+    expect(linea).toBeTruthy();
+    expect(linea).toContain(';2;2;');
+  });
+
   it('exporta documentos a CSV en formato de libro agrupado', () => {
     servicio.createDocument(documento());
     servicio.createDocument(documento({

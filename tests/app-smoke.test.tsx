@@ -568,6 +568,7 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('Gestión de cobros y pagos');
     expect(container.textContent).toContain('Libros contables y control');
     expect(container.textContent).toContain('Comprobación tributaria');
+    expect(container.textContent).toContain('Especiales Financieros');
     expect(container.textContent).toContain('Especiales Tributarios');
     expect(container.textContent).toContain('Libro Diario');
     expect(container.textContent).toContain('Libro Mayor');
@@ -590,6 +591,7 @@ describe('recorrido de vistas de la aplicación', () => {
       'Estado de situación financiera',
       'Estado de resultados',
       'Balance de 8 columnas',
+      'Ratios financieros',
       'Libro de Caja 14D',
     ];
     let posicion = 0;
@@ -598,5 +600,21 @@ describe('recorrido de vistas de la aplicación', () => {
       expect(indice).toBeGreaterThanOrEqual(0);
       posicion = indice + titulo.length;
     });
+  });
+
+  it('muestra los ratios financieros con fuentes desde su contexto', async () => {
+    const { container } = renderizar('/reports/financial-ratios/context');
+    expect(await screen.findByRole('heading', { name: 'Ratios financieros' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generar ratios financieros' }));
+
+    expect(await screen.findByRole('heading', { name: 'Detalle de cálculo y fuentes' })).toBeTruthy();
+    expect(container.textContent).toContain('Razón corriente');
+    expect(container.textContent).toContain('Prueba ácida');
+    expect(container.textContent).toContain('Cobertura de intereses');
+    expect(container.textContent).toContain('Sin datos');
+    expect(container.textContent).toContain('Estado de situación financiera NIIF Pyme');
+    expect(container.textContent).toContain('Estado de resultados por función NIIF Pyme');
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
   });
 });

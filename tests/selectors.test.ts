@@ -5,6 +5,7 @@ import {
   documentRows,
   filterDocuments,
   financialPositionNiif,
+  financialRatios,
   paidAmount,
   paymentsPending,
   pendingDocuments,
@@ -132,6 +133,71 @@ function instantanea(cambios: Partial<Snapshot> = {}): Snapshot {
     settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },
     ...cambios,
   };
+}
+
+function instantaneaRatios(conInventarios = true, conCostosFinancieros = true): Snapshot {
+  const cuentas: Account[] = [
+    { id: 1, ownerId: 1, code: '1010101', name: 'Caja', category: 'activo' },
+    { id: 3, ownerId: 1, code: '1010401', name: 'Clientes', category: 'activo' },
+    { id: 4, ownerId: 1, code: '1020801', name: 'Propiedades, planta y equipo', category: 'activo' },
+    { id: 5, ownerId: 1, code: '2010201', name: 'Proveedores', category: 'pasivo' },
+    { id: 6, ownerId: 1, code: '2010101', name: 'Banco', category: 'pasivo' },
+    { id: 7, ownerId: 1, code: '30101', name: 'Capital', category: 'patrimonio' },
+    { id: 8, ownerId: 1, code: '4010110', name: 'Ventas', category: 'ganancia' },
+    { id: 9, ownerId: 1, code: '4010210', name: 'Costo de ventas', category: 'perdida' },
+    { id: 11, ownerId: 1, code: '4010701', name: 'Gastos de administración', category: 'perdida' },
+  ];
+  const niifEsfMapping: Record<string, string> = {
+    '1': 'efectivo_equivalentes',
+    '3': 'deudores_comerciales',
+    '4': 'ppe',
+    '5': 'acreedores_comerciales',
+    '6': 'pasivos_financieros',
+    '7': 'patrimonio',
+  };
+  const niifErrFuncionMapping: Record<string, string> = {
+    '8': 'ingresos_ordinarios',
+    '9': 'costo_ventas',
+    '11': 'gastos_administracion',
+  };
+  if (conInventarios) {
+    cuentas.push({ id: 2, ownerId: 1, code: '1010601', name: 'Inventarios', category: 'activo' });
+    niifEsfMapping['2'] = 'inventarios';
+  }
+  if (conCostosFinancieros) {
+    cuentas.push({ id: 10, ownerId: 1, code: '4012210', name: 'Costos financieros', category: 'perdida' });
+    niifErrFuncionMapping['10'] = 'costos_financieros';
+  }
+
+  let siguiente = 1;
+  const agregar = (code: string, debit: number, credit: number) => partida(siguiente++, 1, code, debit, credit);
+  const entradas: JournalEntry[] = [
+    agregar('1010101', 1000, 0),
+    agregar('1010401', 600, 0),
+    agregar('1020801', 2000, 0),
+    agregar('2010201', 0, 500),
+    agregar('2010101', 0, 300),
+    agregar('30101', 0, 2300),
+    agregar('4010110', 0, 2000),
+    agregar('4010210', 800, 0),
+    agregar('4010701', 200, 0),
+  ];
+  if (conInventarios) entradas.push(agregar('1010601', 400, 0));
+  if (conCostosFinancieros) entradas.push(agregar('4012210', 100, 0));
+
+  return instantanea({
+    accounts: cuentas,
+    journals: [asiento(1, { date: '2025-12-31', year: 2025 })],
+    journalEntries: entradas,
+    settings: {
+      workingYear: 2025,
+      activeOwnerId: 1,
+      cashAccountCodes: ['1010101'],
+      niifEsfMapping,
+      niifErrFuncionMapping,
+      niifErrNaturalezaMapping: {},
+    },
+  });
 }
 
 describe('selectores de documentos y contabilidad', () => {
@@ -373,6 +439,72 @@ describe('selectores de documentos y contabilidad', () => {
     expect(reporte.patrimonioBase).toBe(500);
     expect(reporte.totalPasivosCorrientes).toBe(300);
     expect(reporte.unclassified).toEqual([]);
+  });
+
+  it('calcula los ratios financieros con su fuente y periodo por input', () => {
+    const reporte = financialRatios(instantaneaRatios(), 2025, 12);
+    const porId = new Map(reporte.ratios.map((ratio) => [ratio.id, ratio.value]));
+
+    expect(reporte.diasPeriodo).toBe(365);
+    expect(reporte.ratios).toHaveLength(20);
+    expect(porId.get('razon_corriente')).toBeCloseTo(2.5);
+    expect(porId.get('prueba_acida')).toBeCloseTo(2);
+    expect(porId.get('razon_efectivo')).toBeCloseTo(1.25);
+    expect(porId.get('capital_trabajo_neto')).toBe(1200);
+    expect(porId.get('endeudamiento_total')).toBeCloseTo(0.2);
+    expect(porId.get('deuda_patrimonio')).toBeCloseTo(0.25);
+    expect(porId.get('concentracion_corriente')).toBeCloseTo(1);
+    expect(porId.get('rotacion_cxc')).toBeCloseTo(2000 / 600, 3);
+    expect(porId.get('dias_cobro')).toBeCloseTo(109.5);
+    expect(porId.get('rotacion_inventarios')).toBeCloseTo(2);
+    expect(porId.get('dias_inventario')).toBeCloseTo(182.5);
+    expect(porId.get('rotacion_cxp')).toBeCloseTo(1.6);
+    expect(porId.get('dias_pago')).toBeCloseTo(228.125, 3);
+    expect(porId.get('rotacion_activos')).toBeCloseTo(0.5);
+    expect(porId.get('margen_bruto')).toBeCloseTo(0.6);
+    expect(porId.get('margen_antes_impuesto')).toBeCloseTo(0.45);
+    expect(porId.get('margen_neto')).toBeCloseTo(0.45);
+    expect(porId.get('roa')).toBeCloseTo(0.225);
+    expect(porId.get('roe')).toBeCloseTo(900 / 3200, 3);
+    expect(porId.get('cobertura_intereses')).toBeCloseTo(10);
+
+    const razonCorriente = reporte.ratios.find((ratio) => ratio.id === 'razon_corriente')!;
+    expect(razonCorriente.inputs).toEqual([
+      expect.objectContaining({
+        id: 'activo_corriente',
+        amount: 2000,
+        source: 'Estado de situación financiera NIIF Pyme, sección Activos corrientes, al 31/12/2025',
+      }),
+      expect.objectContaining({ id: 'pasivo_corriente', amount: 800 }),
+    ]);
+    const pruebaAcida = reporte.ratios.find((ratio) => ratio.id === 'prueba_acida')!;
+    expect(pruebaAcida.inputs.find((item) => item.id === 'inventarios')).toMatchObject({
+      amount: 400,
+      source: 'Estado de situación financiera NIIF Pyme, clasificación Inventarios, al 31/12/2025',
+    });
+    const margenBruto = reporte.ratios.find((ratio) => ratio.id === 'margen_bruto')!;
+    expect(margenBruto.inputs.find((item) => item.id === 'ingresos_ordinarios')).toMatchObject({
+      amount: 2000,
+      source: 'Estado de resultados por función NIIF Pyme, Ingresos de actividades ordinarias, del 01/01/2025 al 31/12/2025',
+    });
+    reporte.ratios.forEach((ratio) => {
+      expect(ratio.inputs.length).toBeGreaterThan(0);
+      ratio.inputs.forEach((item) => expect(item.source).toContain('2025'));
+    });
+  });
+
+  it('deja en sin datos los ratios con denominador cero', () => {
+    const reporte = financialRatios(instantaneaRatios(false, false), 2025, 12);
+    const porId = new Map(reporte.ratios.map((ratio) => [ratio.id, ratio.value]));
+
+    expect(porId.get('rotacion_inventarios')).toBeNull();
+    expect(porId.get('cobertura_intereses')).toBeNull();
+    expect(porId.get('razon_corriente')).toBeCloseTo(2);
+    const cobertura = reporte.ratios.find((ratio) => ratio.id === 'cobertura_intereses')!;
+    expect(cobertura.inputs.find((item) => item.id === 'costos_financieros')).toMatchObject({
+      amount: 0,
+      source: 'Estado de resultados por función NIIF Pyme, Costos financieros, del 01/01/2025 al 31/12/2025',
+    });
   });
 
   it('calcula los pagos pendientes descontando los abonos registrados', () => {
