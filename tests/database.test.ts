@@ -198,6 +198,55 @@ describe('servicio de base de datos', () => {
     expect(conAsiento.journalEntries.filter((entry) => entry.journalId === manual.id)).toHaveLength(2);
   });
 
+  it('exporta el balance tributario de 8 columnas con el patrimonio en el pasivo y el resultado cuadrado', () => {
+    const anio = inicial.settings.workingYear;
+    servicio.createManualJournal({
+      date: `${anio}-03-31`,
+      description: 'Ejemplo balance 8 columnas',
+      entries: [
+        { accountCode: '1010101', debit: 1200, credit: 0 },
+        { accountCode: '4010210', debit: 300, credit: 0 },
+        { accountCode: '2010201', debit: 0, credit: 300 },
+        { accountCode: '30101', debit: 0, credit: 500 },
+        { accountCode: '4010110', debit: 0, credit: 700 },
+      ],
+    });
+
+    const texto = servicio.exportCsv({
+      kind: 'tax-balance', params: { month: 3, year: anio },
+    }) as string;
+    const lineas = texto.replace(/^\uFEFF/, '').split('\r\n').map((linea) => linea.split(';'));
+    const filaPorCodigo = (codigo: string) => lineas.find((linea) => linea[0] === codigo)!;
+    const filaPorEtiqueta = (etiqueta: string) => lineas.find((linea) => linea[0] === etiqueta)!;
+
+    expect(filaPorCodigo('30101')).toEqual(['30101', 'CAPITAL', '0', '500', '0', '500', '0', '500', '0', '0']);
+    expect(filaPorCodigo('4010210').slice(6)).toEqual(['0', '0', '300', '0']);
+    expect(filaPorEtiqueta('Sumas').slice(2).map(Number)).toEqual([1500, 1500, 1500, 1500, 1200, 800, 300, 700]);
+    expect(filaPorEtiqueta('Resultado del Ejercicio (Utilidad)').slice(6).map(Number)).toEqual([0, 400, 400, 0]);
+    expect(filaPorEtiqueta('Sumas Iguales').slice(2).map(Number)).toEqual([1500, 1500, 1500, 1500, 1200, 1200, 700, 700]);
+    expect(texto).toContain('Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.');
+
+    const sinGlosa = servicio.exportCsv({
+      kind: 'tax-balance', params: { month: 3, year: anio, withArt100: false },
+    }) as string;
+    expect(sinGlosa).not.toContain('Art. 100 del Código Tributario');
+
+    const sinGlosaTexto = servicio.exportCsv({
+      kind: 'tax-balance', params: { month: 3, year: anio, withArt100: 'false' },
+    }) as string;
+    expect(sinGlosaTexto).not.toContain('Art. 100 del Código Tributario');
+
+    const sinGlosaCero = servicio.exportCsv({
+      kind: 'tax-balance', params: { month: 3, year: anio, withArt100: '0' },
+    }) as string;
+    expect(sinGlosaCero).not.toContain('Art. 100 del Código Tributario');
+
+    const conGlosa = servicio.exportCsv({
+      kind: 'tax-balance', params: { month: 3, year: anio, withArt100: '1' },
+    }) as string;
+    expect(conGlosa).toContain('Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.');
+  });
+
   it('reduce el saldo pendiente al registrar pagos', () => {
     servicio.createDocument(documento());
     const id = (servicio.getSnapshot() as Snapshot).documents[0].id;

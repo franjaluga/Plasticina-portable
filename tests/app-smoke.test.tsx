@@ -203,6 +203,14 @@ describe('recorrido de vistas de la aplicación', () => {
         { accountCode: '4010110', debit: 0, credit: 500 },
       ],
     });
+    servicio.createManualJournal({
+      date: `${anio}-${mes}-16`,
+      description: 'Aporte de capital para el balance',
+      entries: [
+        { accountCode: '1010101', debit: 500, credit: 0 },
+        { accountCode: '30101', debit: 0, credit: 500 },
+      ],
+    });
 
     const { container } = renderizar(`/vc-documents/balance-tributario?year=${anio}&month=${month}`);
 
@@ -219,10 +227,58 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('Sumas Iguales');
     expect(container.textContent).not.toContain('Categoría');
     expect(container.textContent).not.toContain('sistemas@tributacion-nacional.cl');
+    const filasCuerpo = [...container.querySelectorAll('tbody tr')];
+    const filaCapital = filasCuerpo.find((fila) => fila.textContent?.includes('30101'));
+    const celdasCapital = [...(filaCapital?.querySelectorAll('td') ?? [])].map((celda) => celda.textContent?.trim());
+    expect(celdasCapital[7]).toBe('500');
+    const filasPie = [...container.querySelectorAll('tfoot tr')];
+    const celdasSumasIguales = [...(filasPie[filasPie.length - 1]?.querySelectorAll('td') ?? [])]
+      .map((celda) => celda.textContent?.trim());
+    expect(celdasSumasIguales[5]).toBe('1.000');
+    expect(celdasSumasIguales[6]).toBe('1.000');
+    expect(celdasSumasIguales[7]).toBe('500');
+    expect(celdasSumasIguales[8]).toBe('500');
     expect(screen.getByRole('link', { name: 'Exportar CSV' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Volver/ })).toBeTruthy();
     expect(container.querySelector('[data-name="year"] [role="combobox"]')).toBeTruthy();
     expect(container.querySelector('[data-name="month"] [role="combobox"]')).toBeTruthy();
+    expect(container.textContent).toContain(
+      'Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.',
+    );
+  });
+
+  it('oculta la glosa del Art. 100 en pantalla cuando withArt100 es 0', async () => {
+    const inicial = servicio.getSnapshot() as Snapshot;
+    const anio = inicial.settings.workingYear;
+
+    const { container } = renderizar(`/vc-documents/balance-tributario?year=${anio}&month=1&withArt100=0`);
+
+    await waitFor(() => expect(container.textContent).toContain('Balance Tributario de 8 Columnas'));
+    expect(container.textContent).not.toContain('Art. 100 del Código Tributario');
+    const exportarCsv = screen.getByRole('link', { name: 'Exportar CSV' }) as HTMLAnchorElement;
+    expect(exportarCsv.getAttribute('href')).toContain('withArt100=0');
+  });
+
+  it('propaga el check desmarcado desde el periodo a la pantalla y al CSV', async () => {
+    const { container } = renderizar('/reports/balance-context');
+
+    await waitFor(() => expect(container.textContent).toContain('Selecciona el periodo'));
+    const check = screen.getByRole('checkbox', {
+      name: 'Incluir glosa del Art. 100 del Código Tributario',
+    }) as HTMLInputElement;
+    expect(check.checked).toBe(true);
+
+    fireEvent.click(check);
+    expect(check.checked).toBe(false);
+
+    const verBalance = screen.getByRole('link', { name: /Ver balance tributario/ }) as HTMLAnchorElement;
+    expect(verBalance.getAttribute('href')).toContain('withArt100=0');
+    fireEvent.click(verBalance);
+
+    await waitFor(() => expect(container.textContent).toContain('Balance Tributario de 8 Columnas'));
+    expect(container.textContent).not.toContain('Art. 100 del Código Tributario');
+    const exportarCsv = screen.getByRole('link', { name: 'Exportar CSV' }) as HTMLAnchorElement;
+    expect(exportarCsv.getAttribute('href')).toContain('withArt100=0');
   });
 
   it.each(rutas.filter((ruta) => ruta !== '/'))(

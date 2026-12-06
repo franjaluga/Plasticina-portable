@@ -1414,6 +1414,8 @@ function createService(db) {
     const owner = activeOwnerFrom(snap);
     const month = Number(param(params, ['month'], new Date().getMonth() + 1));
     const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const rawWithArt100 = param(params, ['withArt100', 'includeArt100'], true);
+    const withArt100 = !(rawWithArt100 === false || rawWithArt100 === 0 || rawWithArt100 === 'false' || rawWithArt100 === '0');
     const dateFrom = `${year}-01-01`;
     const dateTo = utils.monthEnd(year, month) || `${year}-12-31`;
     const totals = {};
@@ -1441,7 +1443,7 @@ function createService(db) {
     const dataRows = Object.keys(totals).sort().map((code) => {
       const row = totals[code];
       const account = snap.accounts.find((item) => item.ownerId === owner.id && item.code === code);
-      const category = account ? account.category : (code.startsWith('2') ? 'pasivo' : (code.startsWith('3') ? 'patrimonio' : (code.startsWith('4') ? 'ganancia' : 'activo')));
+      const category = account ? account.category : (code.startsWith('1') ? 'activo' : (code.startsWith('2') ? 'pasivo' : (code.startsWith('3') ? 'patrimonio' : null)));
       const difference = row.sumDebit - row.sumCredit;
       const balanceDebit = difference > 0 ? difference : 0;
       const balanceCredit = difference < 0 ? Math.abs(difference) : 0;
@@ -1449,7 +1451,7 @@ function createService(db) {
       if (category === 'activo') values.activo = balanceDebit - balanceCredit;
       else if (category === 'pasivo' || category === 'patrimonio') values.pasivo = balanceCredit - balanceDebit;
       else if (category === 'ganancia') values.ganancia = balanceCredit - balanceDebit;
-      else values.perdida = balanceDebit - balanceCredit;
+      else if (category === 'perdida') values.perdida = balanceDebit - balanceCredit;
       Object.keys(values).forEach((key) => {
         if (values[key] < 0) {
           const other = key === 'activo' ? 'pasivo' : (key === 'pasivo' ? 'activo' : (key === 'ganancia' ? 'perdida' : 'ganancia'));
@@ -1483,10 +1485,22 @@ function createService(db) {
     ];
     dataRows.forEach((row) => rows.push(row));
     if (dataRows.length) {
+      const diferenciaResultado = Math.abs(figures.ganancia - figures.perdida);
+      const resultado = { activo: 0, pasivo: 0, perdida: 0, ganancia: 0 };
+      if (figures.ganancia > figures.perdida) {
+        resultado.perdida = diferenciaResultado;
+        resultado.pasivo = diferenciaResultado;
+      } else if (figures.perdida > figures.ganancia) {
+        resultado.ganancia = diferenciaResultado;
+        resultado.activo = diferenciaResultado;
+      }
       rows.push(['Sumas', '', utils.round2(figures.sumSd), utils.round2(figures.sumSc), utils.round2(figures.sumBd), utils.round2(figures.sumBc), utils.round2(figures.activo), utils.round2(figures.pasivo), utils.round2(figures.perdida), utils.round2(figures.ganancia)]);
-      rows.push(['Sumas Iguales', '', utils.round2(figures.sumSd), utils.round2(figures.sumSc), utils.round2(figures.sumBd), utils.round2(figures.sumBc), utils.round2(figures.activo + figures.perdida), utils.round2(figures.pasivo + figures.ganancia), utils.round2(figures.perdida + figures.ganancia), utils.round2(figures.activo + figures.pasivo)]);
+      rows.push([`Resultado del Ejercicio (${figures.ganancia > figures.perdida ? 'Utilidad' : 'Pérdida'})`, '', '', '', '', '', utils.round2(resultado.activo), utils.round2(resultado.pasivo), utils.round2(resultado.perdida), utils.round2(resultado.ganancia)]);
+      rows.push(['Sumas Iguales', '', utils.round2(figures.sumSd), utils.round2(figures.sumSc), utils.round2(figures.sumBd), utils.round2(figures.sumBc), utils.round2(figures.activo + resultado.activo), utils.round2(figures.pasivo + resultado.pasivo), utils.round2(figures.perdida + resultado.perdida), utils.round2(figures.ganancia + resultado.ganancia)]);
     }
-    rows.push(['Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.']);
+    if (withArt100) {
+      rows.push(['Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.']);
+    }
     return rows;
   }
 

@@ -4,6 +4,7 @@ import {
   documentBookGroups,
   documentRows,
   filterDocuments,
+  financialPositionNiif,
   paidAmount,
   paymentsPending,
   pendingDocuments,
@@ -260,6 +261,117 @@ describe('selectores de documentos y contabilidad', () => {
     expect(taxBalance(captura, 2025, 3)[0]).toMatchObject({
       code: '1010401', category: 'activo', balance: 50, asset: 0, liability: 50,
     });
+  });
+
+  it('clasifica el patrimonio acreedor en el pasivo del inventario y el deudor en el activo', () => {
+    const captura = instantanea({
+      accounts: [
+        cuenta('1010101', 'activo', 'Caja'),
+        cuenta('2010201', 'pasivo', 'Proveedores'),
+        cuenta('30101', 'patrimonio', 'CAPITAL'),
+        cuenta('30201', 'patrimonio', 'PERDIDAS ACUMULADAS'),
+        cuenta('4010110', 'ganancia', 'Ventas'),
+        cuenta('4010210', 'perdida', 'COSTO VENTAS AFECTAS'),
+      ],
+      journals: [asiento(1, { date: '2025-03-31' })],
+      journalEntries: [
+        partida(1, 1, '1010101', 1200, 0),
+        partida(2, 1, '4010210', 300, 0),
+        partida(3, 1, '2010201', 0, 300),
+        partida(4, 1, '30101', 0, 500),
+        partida(5, 1, '4010110', 0, 700),
+        partida(6, 1, '30201', 50, 0),
+        partida(7, 1, '1010101', 0, 50),
+      ],
+    });
+
+    const saldo = taxBalance(captura, 2025, 3);
+    const porCodigo = new Map(saldo.map((fila) => [fila.code, fila]));
+    expect(porCodigo.get('30101')).toMatchObject({
+      category: 'patrimonio', balance: 500, asset: 0, liability: 500, loss: 0, profit: 0,
+    });
+    expect(porCodigo.get('30201')).toMatchObject({
+      category: 'patrimonio', balance: 50, asset: 50, liability: 0,
+    });
+    expect(saldo.reduce((sum, fila) => sum + fila.asset, 0)).toBe(1200);
+    expect(saldo.reduce((sum, fila) => sum + fila.liability, 0)).toBe(800);
+    expect(saldo.reduce((sum, fila) => sum + fila.loss, 0)).toBe(300);
+    expect(saldo.reduce((sum, fila) => sum + fila.profit, 0)).toBe(700);
+  });
+
+  it('voltea los saldos contrarios a la naturaleza en pasivo, ganancia y pérdida', () => {
+    const captura = instantanea({
+      accounts: [
+        cuenta('2010201', 'pasivo', 'Proveedores'),
+        cuenta('4010110', 'ganancia', 'Ventas'),
+        cuenta('4010210', 'perdida', 'COSTO VENTAS AFECTAS'),
+      ],
+      journals: [asiento(1, { date: '2025-03-31' })],
+      journalEntries: [
+        partida(1, 1, '2010201', 80, 0),
+        partida(2, 1, '4010110', 30, 0),
+        partida(3, 1, '4010210', 0, 20),
+      ],
+    });
+
+    const saldo = taxBalance(captura, 2025, 3);
+    expect(saldo.find((fila) => fila.code === '2010201')).toMatchObject({ asset: 80, liability: 0 });
+    expect(saldo.find((fila) => fila.code === '4010110')).toMatchObject({ loss: 30, profit: 0 });
+    expect(saldo.find((fila) => fila.code === '4010210')).toMatchObject({ loss: 0, profit: 20 });
+  });
+
+  it('usa el nombre y la categoría de la empresa activa cuando otra empresa comparte el código', () => {
+    const captura = instantanea({
+      owners: [empresa(), empresa({ id: 2, rut: '66.666.666-6', name: 'Otra empresa' })],
+      accounts: [
+        { id: 99, ownerId: 2, code: '1010101', name: 'Caja de otra empresa', category: 'pasivo' },
+        cuenta('1010101', 'activo', 'Caja activa'),
+      ],
+      journals: [asiento(1, { date: '2025-03-31' })],
+      journalEntries: [partida(1, 1, '1010101', 100, 0)],
+    });
+
+    expect(taxBalance(captura, 2025, 3)[0]).toMatchObject({
+      name: 'Caja activa', category: 'activo', asset: 100, liability: 0,
+    });
+  });
+
+  it('no adivina ganancia o pérdida para un código 4xxxx sin cuenta de la empresa activa', () => {
+    const captura = instantanea({
+      accounts: [cuenta('1010101', 'activo', 'Caja')],
+      journals: [asiento(1, { date: '2025-03-31' })],
+      journalEntries: [partida(1, 1, '4010210', 300, 0)],
+    });
+
+    const fila = taxBalance(captura, 2025, 3)[0];
+    expect(fila).toMatchObject({ balance: 300, asset: 0, liability: 0, loss: 0, profit: 0 });
+    expect(fila.category).toBeNull();
+  });
+
+  it('mantiene el patrimonio fuera de los pasivos corrientes en la posición financiera NIIF', () => {
+    const captura = instantanea({
+      accounts: [
+        { id: 1, ownerId: 1, code: '1010101', name: 'Caja', category: 'activo' },
+        { id: 2, ownerId: 1, code: '30101', name: 'CAPITAL', category: 'patrimonio' },
+        { id: 3, ownerId: 1, code: '2010201', name: 'Proveedores', category: 'pasivo' },
+      ],
+      journals: [asiento(1, { date: '2025-03-31' })],
+      journalEntries: [
+        partida(1, 1, '1010101', 800, 0),
+        partida(2, 1, '30101', 0, 500),
+        partida(3, 1, '2010201', 0, 300),
+      ],
+      settings: {
+        workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'],
+        niifEsfMapping: { '1': 'efectivo_equivalentes', '2': 'patrimonio', '3': 'acreedores_comerciales' },
+        niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {},
+      },
+    });
+
+    const reporte = financialPositionNiif(captura, 2025, 3);
+    expect(reporte.patrimonioBase).toBe(500);
+    expect(reporte.totalPasivosCorrientes).toBe(300);
+    expect(reporte.unclassified).toEqual([]);
   });
 
   it('calcula los pagos pendientes descontando los abonos registrados', () => {

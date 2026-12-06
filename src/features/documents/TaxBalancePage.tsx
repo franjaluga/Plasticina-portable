@@ -109,13 +109,15 @@ export function TaxBalancePage() {
   const month = Number.isInteger(rawMonth) && rawMonth >= 1 && rawMonth <= 12
     ? rawMonth
     : Number(today().slice(5, 7));
+  const rawWithArt100 = searchParams.get('withArt100');
+  const withArt100 = rawWithArt100 !== '0' && rawWithArt100 !== 'false';
   const rows = taxBalance(snapshot, year, month);
   const figures = balanceFigures(rows);
   const periodEnd = monthEnd(year, month);
-  const csvHref = `/vc-documents/balance-tributario/export-csv?year=${year}&month=${month}`;
+  const csvHref = `/vc-documents/balance-tributario/export-csv?year=${year}&month=${month}&withArt100=${withArt100 ? '1' : '0'}`;
 
   const handleDownload = () => {
-    void run('exportCsv', { kind: 'tax-balance', params: { year, month } })
+    void run('exportCsv', { kind: 'tax-balance', params: { year, month, withArt100 } })
       .then((text) => {
         downloadCsv(text, `balance-tributario-${year}-${month}.csv`);
         flash('success', 'CSV del balance tributario generado correctamente.');
@@ -166,7 +168,7 @@ export function TaxBalancePage() {
               name="year"
               options={yearOptions(Math.min(year, currentYear() + 1) - 4, currentYear() + 1)}
               value={year}
-              onValueChange={(value) => setSearchParams({ year: value, month: String(month) })}
+              onValueChange={(value) => setSearchParams({ year: value, month: String(month), withArt100: withArt100 ? '1' : '0' })}
             />
           </Field>
           <Field label="Mes" htmlFor="balanceMonth">
@@ -174,7 +176,7 @@ export function TaxBalancePage() {
               name="month"
               options={monthOptions()}
               value={month}
-              onValueChange={(value) => setSearchParams({ year: String(year), month: value })}
+              onValueChange={(value) => setSearchParams({ year: String(year), month: value, withArt100: withArt100 ? '1' : '0' })}
             />
           </Field>
           <div className="mb-4 flex justify-end">
@@ -272,6 +274,11 @@ export function TaxBalancePage() {
           )}
         </table>
       </div>
+      {withArt100 && (
+        <p className="mt-4 text-xs text-slate-600">
+          Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.
+        </p>
+      )}
     </div>
   );
 }

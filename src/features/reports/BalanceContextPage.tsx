@@ -18,6 +18,7 @@ export function BalanceContextPage() {
       : Number(today().slice(5, 7));
   });
   const [touched, setTouched] = useState(false);
+  const [withArt100, setWithArt100] = useState(true);
   const owner = snapshot ? activeOwner(snapshot) : null;
   const workingYear = snapshot?.settings.workingYear ?? currentYear();
 
@@ -33,7 +34,7 @@ export function BalanceContextPage() {
 
   const since = owner ? owner.startYear * 12 + owner.startMonth : 0;
   const blocked = year * 12 + month < since;
-  const href = `/vc-documents/balance-tributario?year=${year}&month=${month}`;
+  const href = `/vc-documents/balance-tributario?year=${year}&month=${month}&withArt100=${withArt100 ? '1' : '0'}`;
   const years = yearOptions(Math.min(owner?.startYear ?? workingYear, workingYear), workingYear);
 
   const blockPeriod = () => {
@@ -88,6 +89,23 @@ export function BalanceContextPage() {
                 />
               </Field>
             </div>
+            <label htmlFor="balanceArt100" className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+              <input
+                id="balanceArt100"
+                type="checkbox"
+                name="withArt100"
+                aria-label="Incluir glosa del Art. 100 del Código Tributario"
+                checked={withArt100}
+                onChange={(event) => setWithArt100(event.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600"
+              />
+              <span>
+                Incluir glosa del Art. 100 del Código Tributario
+                <span className="block text-xs text-slate-500">
+                  Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.
+                </span>
+              </span>
+            </label>
             {owner && (
               <p className="mt-3 text-xs text-slate-500">
                 Empresa activa: {owner.name} · Inicio de actividades: {monthName(owner.startMonth)} {owner.startYear}

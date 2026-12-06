@@ -64,7 +64,7 @@ export interface LedgerRow {
 export interface TaxBalanceRow {
   code: string;
   name: string;
-  category: Category;
+  category: Category | null;
   debit: number;
   credit: number;
   balance: number;
@@ -262,21 +262,23 @@ export function ledgerRows(snapshot: Snapshot, year: number, month: number, acco
     });
 }
 
-function categoryFor(snapshot: Snapshot, code: string): Category {
-  const ownerId = snapshot.settings.activeOwnerId;
-  const account = snapshot.accounts.find((item) => item.code === code && item.ownerId === ownerId);
+function categoryFor(account: Account | undefined, code: string): Category | null {
   if (account) return account.category;
   const first = code.charAt(0);
   if (first === '1') return 'activo';
   if (first === '2') return 'pasivo';
   if (first === '3') return 'patrimonio';
-  if (first === '4') return 'ganancia';
-  return 'perdida';
+  return null;
 }
 
 export function taxBalance(snapshot: Snapshot, year: number, month: number): TaxBalanceRow[] {
   const owner = activeOwner(snapshot);
   if (!owner || year * 12 + month < owner.startYear * 12 + owner.startMonth) return [];
+  const accountByCode = new Map(
+    snapshot.accounts
+      .filter((item) => item.ownerId === owner.id)
+      .map((item) => [item.code, item]),
+  );
   const totals = new Map<string, { debit: number; credit: number; name: string }>();
   snapshot.journals
     .filter((journal) => journal.ownerId === owner.id && journal.year === year && Number(journal.date.slice(5, 7)) <= month)
@@ -285,7 +287,7 @@ export function taxBalance(snapshot: Snapshot, year: number, month: number): Tax
         const current = totals.get(entry.accountCode) ?? {
           debit: 0,
           credit: 0,
-          name: snapshot.accounts.find((item) => item.code === entry.accountCode)?.name ?? 'Cuenta Sin Nombre',
+          name: accountByCode.get(entry.accountCode)?.name ?? 'Cuenta Sin Nombre',
         };
         current.debit += entry.debit;
         current.credit += entry.credit;
@@ -294,12 +296,14 @@ export function taxBalance(snapshot: Snapshot, year: number, month: number): Tax
     });
 
   return [...totals.entries()].map(([code, values]) => {
-    const category = categoryFor(snapshot, code);
+    const category = categoryFor(accountByCode.get(code), code);
     const signed = category === 'activo' || category === 'perdida'
       ? values.debit - values.credit
       : values.credit - values.debit;
     const bucket = category === 'activo' && signed < 0 ? 'pasivo'
       : category === 'pasivo' && signed < 0 ? 'activo'
+      : category === 'patrimonio' && signed < 0 ? 'activo'
+      : category === 'patrimonio' ? 'pasivo'
       : category === 'ganancia' && signed < 0 ? 'perdida'
       : category === 'perdida' && signed < 0 ? 'ganancia'
       : category;
@@ -366,7 +370,7 @@ const NIIF_LABELS: Record<string, string> = {
   patrimonio: 'Patrimonio',
 };
 
-function niifGroupOf(code: string, _category: Category, bucket: 'activo' | 'pasivo' | 'patrimonio'): NiifEsfSection['key'] {
+function niifGroupOf(code: string, _category: Category | null, bucket: 'activo' | 'pasivo' | 'patrimonio'): NiifEsfSection['key'] {
   if (bucket === 'patrimonio') return 'patrimonio';
   const prefix3 = code.slice(0, 3);
   if (bucket === 'activo') return prefix3 === '102' ? 'activo_no_corriente' : 'activo_corriente';
@@ -488,11 +492,15 @@ export function financialPositionNiif(snapshot: Snapshot, year: number, month: n
 
   rows.forEach((row) => {
     resultadoEjercicio += row.profit - row.loss;
-    const bucket: 'activo' | 'pasivo' | 'patrimonio' | null = row.asset > 0 ? 'activo'
+    const bucket: 'activo' | 'pasivo' | 'patrimonio' | null = row.category === 'patrimonio' ? 'patrimonio'
+      : row.asset > 0 ? 'activo'
       : row.liability > 0 ? 'pasivo'
       : null;
     if (!bucket) return;
-    const amount = row.asset > 0 ? row.asset : row.liability;
+    const amount = row.category === 'patrimonio'
+      ? row.liability - row.asset
+      : row.asset > 0 ? row.asset : row.liability;
+    if (!amount) return;
     const account = owner
       ? snapshot.accounts.find((item) => item.ownerId === owner.id && item.code === row.code)
       : snapshot.accounts.find((item) => item.code === row.code);
