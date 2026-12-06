@@ -20,6 +20,17 @@ const NAMES: IconName[] = [
   'settings',
   'mail',
   'chevron-down',
+  'clock',
+  'banknotes',
+  'book-open',
+  'clipboard-document-list',
+  'arrows-right-left',
+  'queue-list',
+  'magnifying-glass',
+  'scale',
+  'presentation-chart-line',
+  'calculator',
+  'wallet',
 ];
 
 function walk(dir: string): string[] {

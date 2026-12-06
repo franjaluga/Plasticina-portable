@@ -336,14 +336,46 @@ describe('recorrido de vistas de la aplicación', () => {
     const { container } = renderizar(redireccion.ruta);
 
     expect(await screen.findByRole('heading', { name: 'Reportes y Análisis' })).toBeTruthy();
+    expect(container.textContent).toContain('Sin contabilizar');
+    expect(container.textContent).toContain('Saldos pendientes');
+    expect(container.textContent).toContain('Asientos descuadrados');
+    expect(container.textContent).toContain('Permanecen hasta cobrarse o pagarse');
+    expect(container.textContent).toContain('en el Ejercicio');
+    expect(container.textContent).not.toContain('Contexto');
+    expect(screen.getByRole('button', { name: 'Libros y control' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Balance 8 columnas' })).toBeTruthy();
+    expect(container.textContent).toContain('Gestión de cobros y pagos');
+    expect(container.textContent).toContain('Libros contables y control');
+    expect(container.textContent).toContain('Comprobación tributaria');
+    expect(container.textContent).toContain('Especiales Tributarios');
     expect(container.textContent).toContain('Libro Diario');
     expect(container.textContent).toContain('Libro Mayor');
     expect(container.textContent).toContain('Libro de Caja 14D');
     expect(container.textContent).toContain('Libro de Compras y Ventas');
-    expect(container.textContent).toContain('Balance');
-    expect(container.textContent).not.toContain('Balance de 8 columnas');
+    expect(container.textContent).toContain('Balance de 8 columnas');
+    expect(container.textContent).toContain('Auditoría Ventas y Compras');
     expect(container.textContent).toContain('Modelos NIIF Pyme');
     expect(container.textContent).toContain('Estado de situación financiera');
     expect(container.textContent).toContain('Estado de resultados');
+
+    const texto = container.textContent ?? '';
+    const orden = [
+      'Cobros y pagos',
+      'Libro Diario',
+      'Libro Mayor',
+      'Libro de Compras y Ventas',
+      'Asientos del Sistema',
+      'Auditoría Ventas y Compras',
+      'Balance de 8 columnas',
+      'Estado de situación financiera',
+      'Estado de resultados',
+      'Libro de Caja 14D',
+    ];
+    let posicion = 0;
+    orden.forEach((titulo) => {
+      const indice = texto.indexOf(titulo, posicion);
+      expect(indice).toBeGreaterThanOrEqual(0);
+      posicion = indice + titulo.length;
+    });
   });
 });
