@@ -386,6 +386,34 @@ describe('servicio de base de datos', () => {
     expect(texto).toContain('Art. 21 no gravado inciso segundo');
     expect(texto).toContain('Reposición art. 21 (a/c);6000');
 
+    servicio.createManualJournal({
+      date: `${anio}-11-11`,
+      description: 'Otro gasto rechazado',
+      entries: [
+        { accountCode: '50101', debit: 3000, credit: 0 },
+        { accountCode: '1010101', debit: 0, credit: 3000 },
+      ],
+    });
+    const segundo = (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101' && entry.credit === 3000)!;
+    const conB = servicio.setCashBookTaxBaseExpanded({
+      entryId: segundo.id, taxBase: -3000, kind: 'b',
+    }) as Snapshot;
+    const ajusteBId = conB.closingAdjustments.find((item) => item.sourceEntryId === segundo.id)!.id;
+    servicio.updateClosingAdjustment({ id: ajusteId, kind: 'd', amount: -2000 });
+    const textoAnexo = servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    }) as string;
+    expect(textoAnexo).toContain('Ajustes al cierre (art. 21)');
+    expect(textoAnexo).toContain(
+      `31/12/${anio};Art. 21 inciso tercero;-2000;2000;Base gasto rechazado que afecta a los dueños;200`,
+    );
+    expect(textoAnexo).toContain('Art. 21 afecto inciso primero;-3000;3000;Base impuesto adicional 40%');
+    expect(textoAnexo).toContain('Base impuesto adicional 40%;3000');
+    expect(textoAnexo).toContain('Impuesto adicional 40%;1200');
+    servicio.deleteClosingAdjustment({ id: ajusteBId });
+    servicio.updateClosingAdjustment({ id: ajusteId, kind: 'c', amount: -6000 });
+
     servicio.deleteClosingAdjustment({ id: ajusteId });
     const revertido = servicio.getSnapshot() as Snapshot;
     expect(revertido.closingAdjustments).toHaveLength(0);

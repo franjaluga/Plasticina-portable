@@ -4,7 +4,7 @@ import type { IconName } from '../../components';
 import { activeOwner, paymentsPending, pendingDocuments } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
-type HubKpiKey = 'paymentsPending' | 'journals' | 'unbalanced';
+type HubKpiKey = 'paymentsPending' | 'journals' | 'unbalanced' | 'ajustesCierre';
 type HubKpiTone = 'indigo' | 'emerald' | 'amber' | 'red';
 
 interface HubKpi {
@@ -95,22 +95,6 @@ const sections: HubSection[] = [
     ],
   },
   {
-    id: 'balance',
-    navLabel: 'Balance 8 columnas',
-    title: 'Comprobación tributaria',
-    description: 'Cuadre de saldos, inventario y resultados del periodo.',
-    featured: true,
-    links: [
-      {
-        title: 'Balance de 8 columnas',
-        description: 'Balance tributario de 8 columnas: sumas, saldos, inventario y resultados por mes y año.',
-        href: '/reports/balance-context',
-        icon: 'scale',
-        meta: 'Mes/año',
-      },
-    ],
-  },
-  {
     id: 'niif',
     navLabel: 'NIIF Pyme',
     title: 'Modelos NIIF Pyme',
@@ -135,6 +119,22 @@ const sections: HubSection[] = [
     ],
   },
   {
+    id: 'balance',
+    navLabel: 'Balance 8 columnas',
+    title: 'Comprobación tributaria',
+    description: 'Cuadre de saldos, inventario y resultados del periodo.',
+    featured: true,
+    links: [
+      {
+        title: 'Balance de 8 columnas',
+        description: 'Balance tributario de 8 columnas: sumas, saldos, inventario y resultados por mes y año.',
+        href: '/reports/balance-context',
+        icon: 'scale',
+        meta: 'Mes/año',
+      },
+    ],
+  },
+  {
     id: 'especiales-tributarios',
     navLabel: 'Especiales Tributarios',
     title: 'Especiales Tributarios',
@@ -148,6 +148,7 @@ const sections: HubSection[] = [
         icon: 'wallet',
         badge: 'Prototipo (en desarrollo)',
         meta: 'Mes/año · Base percibida',
+        kpiKey: 'ajustesCierre',
       },
     ],
   },
@@ -267,6 +268,10 @@ export function AnalyticsHubPage() {
       descuadrados === 0
         ? { text: 'Sin asientos descuadrados', tone: 'emerald' }
         : { text: `${descuadrados} ${descuadrados === 1 ? 'descuadrado' : 'descuadrados'}`, tone: 'red' },
+    ajustesCierre: {
+      text: `${ajustesCierre} ${ajustesCierre === 1 ? 'ajuste al cierre' : 'ajustes al cierre'}`,
+      tone: ajustesCierre > 0 ? 'indigo' : 'emerald',
+    },
   };
 
   const irASeccion = (id: string) => {
@@ -280,7 +285,7 @@ export function AnalyticsHubPage() {
         subtitle={owner ? `${owner.name} · Ejercicio ${year}` : `Ejercicio ${year}`}
       />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           label="Sin contabilizar"
           value={sinContabilizar}
@@ -301,13 +306,6 @@ export function AnalyticsHubPage() {
           hint={`${asientosEjercicio} ${asientosEjercicio === 1 ? 'asiento' : 'asientos'} en el Ejercicio ${year}`}
           icon={<Icon name="warning" className="h-5 w-5" />}
           tone={descuadrados > 0 ? 'red' : 'emerald'}
-        />
-        <StatCard
-          label="Ajustes al cierre"
-          value={ajustesCierre}
-          hint={`Registros especiales art. 21 · Ejercicio ${year}`}
-          icon={<Icon name="calculator" className="h-5 w-5" />}
-          tone={ajustesCierre > 0 ? 'indigo' : 'emerald'}
         />
       </div>
 

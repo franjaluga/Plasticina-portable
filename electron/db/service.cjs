@@ -1946,6 +1946,10 @@ function createService(db) {
     const totals = { inflow: 0, outflow: 0, taxableInflow: 0, taxableOutflow: 0 };
     const control = [];
     let closingRepositionAC = 0;
+    let hasClosingAC = false;
+    let closingItems = [];
+    let closingBase40 = 0;
+    let closingTax40 = 0;
     if (owner) {
       const cashCodes = new Set(Array.isArray(snap.settings.cashAccountCodes) ? snap.settings.cashAccountCodes : []);
       const documents = new Map();
@@ -2041,10 +2045,17 @@ function createService(db) {
             });
         });
       if (month === 12) {
-        (snap.closingAdjustments || [])
-          .filter((item) => item.ownerId === owner.id && item.year === year && ['a', 'c'].includes(item.kind))
-          .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
+        closingItems = (snap.closingAdjustments || [])
+          .filter((item) => item.ownerId === owner.id && item.year === year)
+          .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id);
+        closingBase40 = utils.round2(closingItems
+          .filter((item) => item.kind === 'b')
+          .reduce((sum, item) => sum + utils.round2(-item.amount), 0));
+        closingTax40 = utils.round2(closingBase40 * 0.4);
+        closingItems
+          .filter((item) => ['a', 'c'].includes(item.kind))
           .forEach((item) => {
+            hasClosingAC = true;
             const reposition = utils.round2(-item.amount);
             closingRepositionAC = utils.round2(closingRepositionAC + reposition);
             correlative += 1;
@@ -2109,11 +2120,31 @@ function createService(db) {
       utils.round2(totals.taxableOutflow),
       utils.round2(totals.taxableInflow + totals.taxableOutflow),
     ]);
-    if (month === 12 && closingRepositionAC !== 0) {
+    if (month === 12 && hasClosingAC) {
       rows.push(['Reposición art. 21 (a/c)', closingRepositionAC]);
       rows.push(['Resultado Neto con reposición', utils.round2(
         totals.taxableInflow + totals.taxableOutflow + closingRepositionAC,
       )]);
+    }
+    if (month === 12 && closingItems.length > 0) {
+      rows.push([]);
+      rows.push(['Ajustes al cierre (art. 21)']);
+      rows.push(['Fecha', 'Glosa', 'Monto origen', 'Reposición', 'Destino', 'Débito especial 10%']);
+      closingItems.forEach((item) => {
+        const reposition = utils.round2(-item.amount);
+        rows.push([
+          utils.formatDate(item.date),
+          closingAdjustmentsRepo.LABELS[item.kind] || item.kind,
+          utils.round2(item.amount),
+          reposition,
+          closingAdjustmentsRepo.DESTINATIONS[item.kind] || '',
+          item.kind === 'd' ? utils.round2(reposition * 0.1) : '',
+        ]);
+      });
+      if (closingItems.some((item) => item.kind === 'b')) {
+        rows.push(['Base impuesto adicional 40%', closingBase40]);
+        rows.push(['Impuesto adicional 40%', closingTax40]);
+      }
     }
     rows.push([]);
     rows.push(['Control de Documentos']);

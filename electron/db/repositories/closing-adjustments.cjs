@@ -11,6 +11,13 @@ const LABELS = {
   d: 'Art. 21 inciso tercero',
 };
 
+const DESTINATIONS = {
+  a: 'Resultado de diciembre',
+  b: 'Base impuesto adicional 40%',
+  c: 'Resultado de diciembre',
+  d: 'Base gasto rechazado que afecta a los dueños',
+};
+
 function map(row) {
   if (!row) return null;
   return {
@@ -86,6 +93,7 @@ function removeBySourceEntryIds(db, ids) {
 module.exports = {
   KINDS,
   LABELS,
+  DESTINATIONS,
   map,
   listAll,
   byId,

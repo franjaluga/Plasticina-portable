@@ -328,6 +328,8 @@ describe('recorrido de vistas de la aplicación', () => {
       .find((entry) => entry.accountCode === '1010101')?.taxBaseOverride;
 
     await waitFor(() => expect(container.textContent).toContain('sin determinar su efecto en la base imponible'));
+    const resumenCuentas = screen.getByText(/Se están usando 3 cuentas de efectivo/);
+    expect(resumenCuentas.closest('details')?.hasAttribute('open')).toBe(false);
     expect(container.textContent).toContain('Acciones');
     expect(screen.queryByRole('link', { name: 'Exportar CSV' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Descargar CSV' }) as HTMLButtonElement).disabled).toBe(true);
@@ -494,7 +496,7 @@ describe('recorrido de vistas de la aplicación', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('muestra la cantidad de ajustes al cierre en las cards de reportes', async () => {
+  it('muestra la cantidad de ajustes al cierre en la card del libro de caja', async () => {
     const anio = servicio.getSnapshot().settings.workingYear;
     servicio.createManualJournal({
       date: `${anio}-11-10`,
@@ -509,10 +511,10 @@ describe('recorrido de vistas de la aplicación', () => {
     servicio.setCashBookTaxBaseExpanded({ entryId: origen.id, taxBase: -5000, kind: 'b' });
 
     const { container } = renderizar('/reports/analytics');
-    await waitFor(() => expect(container.textContent).toContain('Ajustes al cierre'));
-    expect(screen.getByText('Ajustes al cierre')).not.toBeNull();
-    expect(container.textContent).toContain(`Registros especiales art. 21 · Ejercicio ${anio}`);
-    expect(screen.getByText('1')).not.toBeNull();
+    await waitFor(() => expect(container.textContent).toContain('1 ajuste al cierre'));
+    expect(screen.queryByText('Ajustes al cierre')).toBeNull();
+    const tarjeta14D = screen.getByText('Libro de Caja 14D').closest('a');
+    expect(tarjeta14D?.textContent).toContain('1 ajuste al cierre');
   });
 
   it('muestra guion en acciones de documentos e iconos visibles en asientos manuales guardados', async () => {
@@ -585,9 +587,9 @@ describe('recorrido de vistas de la aplicación', () => {
       'Libro de Compras y Ventas',
       'Asientos del Sistema',
       'Auditoría Ventas y Compras',
-      'Balance de 8 columnas',
       'Estado de situación financiera',
       'Estado de resultados',
+      'Balance de 8 columnas',
       'Libro de Caja 14D',
     ];
     let posicion = 0;

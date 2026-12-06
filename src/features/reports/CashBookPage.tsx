@@ -2,9 +2,6 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AccountPicker,
-  Card,
-  CardBody,
-  CardHeader,
   DataTable,
   Field,
   Icon,
@@ -634,9 +631,12 @@ export function CashBookPage() {
         </div>
       </div>
 
-      <Card className="mb-6">
-        <CardHeader title="Cuentas de efectivo" />
-        <CardBody>
+      <details className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <summary className="cursor-pointer select-none px-4 py-3 text-sm font-bold text-slate-800">
+          Cuentas de efectivo · Se están usando {configured.length}{' '}
+          {configured.length === 1 ? 'cuenta' : 'cuentas'} de efectivo
+        </summary>
+        <div className="border-t border-slate-200 p-4">
           <p className="mb-3 text-xs text-slate-500">
             El reporte incluye los pagos y cobros registrados en estas cuentas. La configuración se
             guarda por empresa.
@@ -687,8 +687,8 @@ export function CashBookPage() {
               Agregar
             </button>
           </div>
-        </CardBody>
-      </Card>
+        </div>
+      </details>
 
       <div className="mb-1 flex items-center justify-between">
         <h2 className="text-sm font-bold text-slate-800">Movimientos del periodo</h2>
@@ -971,12 +971,11 @@ export function CashBookPage() {
             </tr>
             {month === 12 && report.closing.repositionAC !== 0 && (
               <tr className="bg-amber-50">
-                <td colSpan={4} className="px-4 py-2 text-right font-semibold text-slate-700">
+                <td colSpan={5} className="px-4 py-2 text-right font-semibold text-slate-700">
                   Reposición art. 21 (a/c)
                 </td>
                 <td
-                  colSpan={2}
-                  className={`px-4 py-2 text-right font-mono font-semibold ${
+                  className={`border-l border-slate-200 px-4 py-2 text-right font-mono font-semibold ${
                     report.closing.repositionAC < 0 ? 'text-red-600' : 'text-slate-800'
                   }`}
                 >
