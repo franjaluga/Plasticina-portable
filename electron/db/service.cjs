@@ -14,6 +14,10 @@ const journalsRepo = require('./repositories/journals.cjs');
 const templatesRepo = require('./repositories/templates.cjs');
 const settingsRepo = require('./repositories/settings.cjs');
 const closingAdjustmentsRepo = require('./repositories/closing-adjustments.cjs');
+const Database = require('better-sqlite3');
+const schemaModule = require('./schema.cjs');
+const migrationModule = require('./migration.cjs');
+const periodsRepo = require('./repositories/periods.cjs');
 
 const CATEGORIES = new Set(accountsRepo.CATEGORIES);
 const MAX_IMPORT_ROWS = 2000;
@@ -67,12 +71,89 @@ function createService(db) {
     return db.transaction(fn)();
   }
 
+  function privateTempDir() {
+    const base = db.name && db.name !== ':memory:' ? path.dirname(db.name) : os.tmpdir();
+    const dir = path.join(base, 'plasticina-tmp');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
+
+  function tempDbPath(prefix) {
+    return path.join(privateTempDir(), `${prefix}-${crypto.randomUUID()}.sqlite`);
+  }
+
+  function backupCurrentDatabase(label) {
+    if (!db.name || db.name === ':memory:') return null;
+    const backupPath = path.join(privateTempDir(), `${label}-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`);
+    if (fs.existsSync(backupPath)) fs.unlinkSync(backupPath);
+    db.prepare('VACUUM INTO ?').run(backupPath);
+    try { fs.chmodSync(backupPath, 0o600); } catch { void 0; }
+    return backupPath;
+  }
+
   function workingYear() {
     return settingsRepo.getNumber(db, 'working_year', systemRepo.currentYear());
   }
 
   function requireActiveOwner() {
     return utils.requireActiveOwner({ active: () => ownersRepo.active(db) });
+  }
+
+  function periodKey(year, month) {
+    return Number(year) * 12 + Number(month);
+  }
+
+  function documentPeriod(document) {
+    if (!document) return null;
+    const end = utils.monthEnd(document.yearRegister, document.monthRegister)
+      || (document.dateCentralize ? utils.monthEnd(document.dateCentralize) : null)
+      || utils.parseDate(document.date);
+    if (!end) return null;
+    return { year: Number(end.slice(0, 4)), month: Number(end.slice(5, 7)) };
+  }
+
+  function journalPeriod(journal) {
+    if (!journal) return null;
+    if (journal.vcDocumentId) {
+      const document = documentsRepo.find(db, journal.vcDocumentId);
+      const fromDocument = document ? documentPeriod(document) : null;
+      if (fromDocument) return fromDocument;
+    }
+    const iso = utils.parseDate(journal.date);
+    return iso ? { year: Number(iso.slice(0, 4)), month: Number(iso.slice(5, 7)) } : null;
+  }
+
+  function assertPeriodOpen(ownerId, year, month) {
+    const owner = ownersRepo.find(db, ownerId);
+    utils.assert(owner, 'La empresa asociada al movimiento no existe.');
+    utils.assert(
+      periodKey(year, month) >= periodKey(owner.startYear, owner.startMonth),
+      `El periodo ${periodLabel(month, year)} es anterior al inicio de actividades (${periodLabel(owner.startMonth, owner.startYear)}).`,
+    );
+    utils.assert(
+      !periodsRepo.isClosed(db, ownerId, year, month),
+      `El periodo ${periodLabel(month, year)} está cerrado. Reabre el periodo antes de registrar movimientos.`,
+    );
+  }
+
+  function assertJournalPeriodOpen(journal) {
+    const period = journalPeriod(journal);
+    if (period) assertPeriodOpen(journal.ownerId, period.year, period.month);
+  }
+
+  function assertEntryAccountsExist(ownerId, entries) {
+    entries.forEach((entry) => {
+      utils.assert(
+        accountsRepo.byCode(db, ownerId, entry.accountCode),
+        `La cuenta contable ${entry.accountCode} no existe para la empresa.`,
+      );
+    });
+  }
+
+  function assertActiveOwnerOfRecord(ownerId, label) {
+    const owner = requireActiveOwner();
+    utils.assert(owner.id === Number(ownerId), `${label} no pertenece a la empresa activa.`);
+    return owner;
   }
 
   function pickValue(source, names, fallback) {
@@ -110,7 +191,12 @@ function createService(db) {
       errors.push(`El campo ${label} debe ser numérico.`);
       return 0;
     }
-    return utils.round2(parsed);
+    const entero = utils.pesosEnteros(value);
+    if (entero === null) {
+      errors.push(`El campo ${label} debe ser un monto entero en pesos, sin decimales.`);
+      return 0;
+    }
+    return entero;
   }
 
   function readDate(value, label, errors) {
@@ -125,7 +211,7 @@ function createService(db) {
     const yearRegister = readInteger(pickValue(source, ['yearRegister', 'year_register', 'yearregister', 'ano'], null), 'Año de registro', 2000, undefined, errors);
     const typeVc = String(pickValue(source, ['typeVc', 'type_vc', 'typevc', 'tipo'], '')).trim().toUpperCase();
     if (typeVc !== 'V' && typeVc !== 'C') errors.push('El tipo de documento debe ser V (venta) o C (compra).');
-    const rut = readText(pickValue(source, ['rut', 'RUT'], ''), 'RUT', 10, errors, true);
+    const rut = readText(utils.normalizeRut(pickValue(source, ['rut', 'RUT'], '')), 'RUT', 12, errors, true);
     const entityName = readText(pickValue(source, ['entityName', 'entity_name', 'entityname', 'razonsocial'], ''), 'Razón social', 100, errors, true);
     const documentTypeId = readInteger(pickValue(source, ['documentTypeId', 'document_type_id', 'documenttypeid', 'doctype'], null), 'Tipo de documento', 1, undefined, errors);
     const folio = readInteger(pickValue(source, ['folio'], null), 'Folio', 1, undefined, errors);
@@ -137,9 +223,13 @@ function createService(db) {
     const plusOthTax = readNumber(pickValue(source, ['plusOthTax', 'plus_oth_tax', 'plusothtax'], 0), 'Otros impuestos', errors, false);
     const minusOthTax = readNumber(pickValue(source, ['minusOthTax', 'minus_oth_tax', 'minusothtax'], 0), 'Impuestos retenidos', errors, false);
     const total = readNumber(pickValue(source, ['total', 'montoTotal'], null), 'Monto Total', errors, true);
-    const components = utils.round2(net + exempt + vatRec + vatNoRec + plusOthTax - minusOthTax);
-    if (components !== utils.round2(total)) {
-      errors.push(`El total no cuadra con los componentes (diferencia: ${utils.round2(total - components)}).`);
+    [['Monto Neto', net], ['Monto Exento', exempt], ['IVA recuperable', vatRec], ['IVA no recuperable', vatNoRec], ['Otros impuestos', plusOthTax], ['Impuestos retenidos', minusOthTax]].forEach(([label, value]) => {
+      if (value < 0) errors.push(`El campo ${label} no puede ser negativo.`);
+    });
+    if (total <= 0) errors.push('El campo Monto Total debe ser mayor que cero.');
+    const components = net + exempt + vatRec + vatNoRec + plusOthTax - minusOthTax;
+    if (components !== total) {
+      errors.push(`El total no cuadra con los componentes (diferencia: ${total - components}).`);
     }
     const documentTypeName = String(pickValue(source, ['documentTypeName', 'document_type_name', 'documenttypename'], '')).trim()
       || DOCTYPE_NAMES[documentTypeId]
@@ -182,13 +272,13 @@ function createService(db) {
       folioRef,
       tdRef,
       dateCentralize,
-      net: utils.round2(net),
-      exempt: utils.round2(exempt),
-      vatRec: utils.round2(vatRec),
-      vatNoRec: utils.round2(vatNoRec),
-      plusOthTax: utils.round2(plusOthTax),
-      minusOthTax: utils.round2(minusOthTax),
-      total: utils.round2(total),
+      net,
+      exempt,
+      vatRec,
+      vatNoRec,
+      plusOthTax,
+      minusOthTax,
+      total,
     };
   }
 
@@ -223,7 +313,8 @@ function createService(db) {
       doctype: document.documentTypeId,
       name: document.documentTypeName || DOCTYPE_NAMES[document.documentTypeId],
     });
-    if (documentsRepo.findByEntityTriple(db, entity.id, type.doctype, document.folio)) {
+    assertPeriodOpen(owner.id, document.yearRegister, document.monthRegister);
+    if (documentsRepo.findByEntityTriple(db, entity.id, type.doctype, document.folio, owner.id)) {
       throw new Error('El documento con este RUT, tipo de documento y folio ya se encuentra registrado.');
     }
     return documentsRepo.create(db, Object.assign({}, document, {
@@ -233,41 +324,33 @@ function createService(db) {
     }));
   }
 
-  function normalizeEntries(entries, fallback) {
+  function normalizeEntries(entries, fallback, ownerId) {
+    utils.assert(Array.isArray(entries) && entries.length <= 1000, 'El asiento supera el límite de líneas por asiento.');
     const normalized = [];
     let totalDebit = 0;
     let totalCredit = 0;
     (Array.isArray(entries) ? entries : []).forEach((entry) => {
-      const debit = entry && entry.debit !== null && entry.debit !== undefined && entry.debit !== ''
-        ? utils.num(entry.debit)
-        : 0;
-      const credit = entry && entry.credit !== null && entry.credit !== undefined && entry.credit !== ''
-        ? utils.num(entry.credit)
-        : 0;
-      if (entry && entry.debit !== undefined && entry.debit !== '' && !utils.isNumericValue(entry.debit)) {
-        throw new Error('Los montos del asiento deben ser numéricos.');
-      }
-      if (entry && entry.credit !== undefined && entry.credit !== '' && !utils.isNumericValue(entry.credit)) {
-        throw new Error('Los montos del asiento deben ser numéricos.');
-      }
+      const rawDebit = entry && entry.debit !== null && entry.debit !== undefined && entry.debit !== '' ? entry.debit : 0;
+      const rawCredit = entry && entry.credit !== null && entry.credit !== undefined && entry.credit !== '' ? entry.credit : 0;
+      const debit = utils.pesosEnteros(rawDebit);
+      const credit = utils.pesosEnteros(rawCredit);
+      utils.assert(debit !== null && credit !== null, 'Los montos del asiento deben ser enteros en pesos, sin decimales.');
       utils.assert(debit >= 0 && credit >= 0, 'No se permiten montos negativos en Debe ni en Haber.');
       utils.assert(!(debit > 0 && credit > 0), 'Cada fila del asiento debe registrar solo Debe o solo Haber.');
       const accountCode = String(entry && entry.accountCode !== undefined && entry.accountCode !== null ? entry.accountCode : '').trim();
       utils.assert(accountCode || (debit <= 0 && credit <= 0), 'Cada línea con monto debe tener una cuenta contable.');
       if (debit <= 0 && credit <= 0) return;
       const componentName = String(entry.componentName || entry.key || fallback).trim() || fallback;
-      normalized.push({
-        accountCode,
-        componentName,
-        debit: utils.round2(debit),
-        credit: utils.round2(credit),
-      });
-      totalDebit += utils.round2(debit);
-      totalCredit += utils.round2(credit);
+      normalized.push({ accountCode, componentName, debit, credit });
+      totalDebit += debit;
+      totalCredit += credit;
     });
-    utils.assert(utils.round2(totalDebit) === utils.round2(totalCredit),
-      `El asiento contable no está cuadrado. Total Debe: ${utils.round2(totalDebit)}, Total Haber: ${utils.round2(totalCredit)}.`);
-    return { entries: normalized, totalDebit: utils.round2(totalDebit), totalCredit: utils.round2(totalCredit) };
+    utils.assert(totalDebit === totalCredit,
+      `El asiento contable no está cuadrado. Total Debe: ${totalDebit}, Total Haber: ${totalCredit}.`);
+    utils.assert(normalized.length >= 2, 'El asiento debe tener al menos dos líneas con monto.');
+    utils.assert(totalDebit > 0, 'El asiento no puede registrar montos en cero.');
+    if (ownerId !== undefined && ownerId !== null) assertEntryAccountsExist(ownerId, normalized);
+    return { entries: normalized, totalDebit, totalCredit };
   }
 
   function insertJournalInternal(data, entries) {
@@ -298,36 +381,48 @@ function createService(db) {
     const closingMonth = Number(closingDate.slice(5, 7));
     utils.assert(closingYear * 12 + closingMonth >= owner.startYear * 12 + owner.startMonth,
       `El cierre de mes ${closingDate} es anterior al inicio de actividades de la empresa.`);
+    assertPeriodOpen(owner.id, closingYear, closingMonth);
+    const isCreditNote = document.documentTypeId === 56 || document.documentTypeId === 111;
     const sale = document.typeVc === 'V';
-    const opposite = sale ? 'credit' : 'debit';
+    const opposite = isCreditNote ? (sale ? 'debit' : 'credit') : (sale ? 'credit' : 'debit');
     const mapping = {
       net: { accountCode: netCode, side: opposite },
       exempt: { accountCode: '4010120', side: opposite },
       vatRec: { accountCode: '1010802', side: opposite },
       vatNoRec: { accountCode: '4011021', side: opposite },
       plusOthTax: { accountCode: '1010804', side: opposite },
-      minusOthTax: { accountCode: '1010804', side: sale ? 'debit' : 'credit' },
-      total: { accountCode: sale ? '1010401' : '2010201', side: sale ? 'debit' : 'credit' },
+      minusOthTax: { accountCode: '1010804', side: isCreditNote ? (sale ? 'credit' : 'debit') : (sale ? 'debit' : 'credit') },
+      total: { accountCode: sale ? '1010401' : '2010201', side: isCreditNote ? (sale ? 'credit' : 'debit') : (sale ? 'debit' : 'credit') },
     };
+    Object.keys(mapping).forEach((component) => {
+      const amount = document[component];
+      utils.assert(Number.isInteger(amount) && amount >= 0, `El monto ${component} del documento debe ser un entero en pesos mayor o igual a cero.`);
+      if (amount === 0) return;
+      utils.assert(
+        accountsRepo.byCode(db, document.ownerId, mapping[component].accountCode),
+        `La cuenta contable ${mapping[component].accountCode} no existe para la empresa del documento. Créala en el plan de cuentas antes de contabilizar.`,
+      );
+    });
+    utils.assert(document.total > 0, 'El documento no puede contabilizarse con total en cero.');
     const entries = [];
     let totalDebit = 0;
     let totalCredit = 0;
     Object.keys(mapping).forEach((component) => {
-      const amount = utils.round2(document[component]);
+      const amount = document[component];
       if (amount === 0) return;
-      const debit = mapping[component].side === 'debit' ? Math.abs(amount) : 0;
-      const credit = mapping[component].side === 'credit' ? Math.abs(amount) : 0;
+      const debit = mapping[component].side === 'debit' ? amount : 0;
+      const credit = mapping[component].side === 'credit' ? amount : 0;
       totalDebit += debit;
       totalCredit += credit;
       entries.push({
         accountCode: mapping[component].accountCode,
         componentName: component,
-        debit: utils.round2(debit),
-        credit: utils.round2(credit),
+        debit,
+        credit,
       });
     });
-    utils.assert(utils.round2(totalDebit) === utils.round2(totalCredit),
-      `El asiento contable no está cuadrado. Total Debe: ${utils.round2(totalDebit)}, Total Haber: ${utils.round2(totalCredit)}.`);
+    utils.assert(totalDebit === totalCredit,
+      `El asiento contable no está cuadrado. Total Debe: ${totalDebit}, Total Haber: ${totalCredit}.`);
     return insertJournalInternal({
       ownerId: document.ownerId,
       vcDocumentId: document.id,
@@ -336,8 +431,8 @@ function createService(db) {
       entryNumber: journalsRepo.nextEntryNumber(db, document.ownerId, closingYear),
       date: closingDate,
       description: String(description || '').trim() || `Contabilización documento folio ${document.folio}`,
-      totalDebit: utils.round2(totalDebit),
-      totalCredit: utils.round2(totalCredit),
+      totalDebit,
+      totalCredit,
       isBalanced: true,
     }, entries);
   }
@@ -395,12 +490,49 @@ function createService(db) {
     return snapshot();
   }
 
+  function closePeriod(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const errors = [];
+    const year = readInteger(source.year, 'Año', 2000, maxWorkingYear(), errors);
+    const month = readInteger(source.month, 'Mes', 1, 12, errors);
+    if (errors.length) throw new Error(errors[0]);
+    utils.assert(periodKey(year, month) >= periodKey(owner.startYear, owner.startMonth),
+      `El periodo ${periodLabel(month, year)} es anterior al inicio de actividades (${periodLabel(owner.startMonth, owner.startYear)}).`);
+    utils.assert(!periodsRepo.isClosed(db, owner.id, year, month),
+      `El periodo ${periodLabel(month, year)} ya está cerrado.`);
+    let cursorYear = owner.startYear;
+    let cursorMonth = owner.startMonth;
+    while (periodKey(cursorYear, cursorMonth) < periodKey(year, month)) {
+      utils.assert(periodsRepo.isClosed(db, owner.id, cursorYear, cursorMonth),
+        `Primero debes cerrar el periodo ${periodLabel(cursorMonth, cursorYear)}.`);
+      cursorMonth += 1;
+      if (cursorMonth > 12) { cursorMonth = 1; cursorYear += 1; }
+    }
+    run(() => periodsRepo.close(db, owner.id, year, month, new Date().toISOString()));
+    return snapshot();
+  }
+
+  function reopenPeriod(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const errors = [];
+    const year = readInteger(source.year, 'Año', 2000, undefined, errors);
+    const month = readInteger(source.month, 'Mes', 1, 12, errors);
+    if (errors.length) throw new Error(errors[0]);
+    const period = periodsRepo.byPeriod(db, owner.id, year, month);
+    utils.assert(period && period.reopenedAt === null,
+      `El periodo ${periodLabel(month, year)} no está cerrado.`);
+    run(() => periodsRepo.reopen(db, owner.id, year, month, new Date().toISOString()));
+    return snapshot();
+  }
+
   function findCashBookEntry(entryId, owner) {
     const entry = journalsRepo.entries.find(db, entryId);
     utils.assert(entry, 'Movimiento del libro de caja no encontrado.');
     const journal = journalsRepo.find(db, entry.journalId);
     utils.assert(journal && journal.ownerId === owner.id, 'El movimiento no pertenece a la empresa activa.');
-    utils.assert(journal.refDocPayed === null, 'Solo los movimientos sin documento pueden definirse manualmente.');
+    utils.assert(journal.refDocPayed === null && !journal.vcDocumentId, 'Solo los movimientos de asientos manuales pueden definirse manualmente en el libro de caja.');
     return { entry, journal };
   }
 
@@ -421,12 +553,13 @@ function createService(db) {
   function setCashBookTaxBase(payload) {
     const source = payload || {};
     const owner = requireActiveOwner();
-    const { entry } = findCashBookEntry(source.entryId, owner);
+    const { entry, journal } = findCashBookEntry(source.entryId, owner);
+    assertJournalPeriodOpen(journal);
     let value = null;
     if (source.taxBase !== null && source.taxBase !== undefined && String(source.taxBase).trim() !== '') {
-      const parsed = utils.parseAmount(source.taxBase);
-      utils.assert(Number.isFinite(parsed), 'El monto que afecta la base imponible debe ser numérico.');
-      value = utils.round2(parsed);
+      const parsed = utils.pesosEnteros(source.taxBase);
+      utils.assert(parsed !== null, 'El monto que afecta la base imponible debe ser un número entero en pesos, sin decimales.');
+      value = parsed;
     }
     utils.assert(!closingAdjustmentsRepo.bySourceEntry(db, entry.id),
       'Este movimiento tiene un ajuste al cierre asociado; edítalo o elimínalo desde Ajustes al cierre.');
@@ -442,7 +575,9 @@ function createService(db) {
     const amount = readClosingAmount(source);
     utils.assert(!closingAdjustmentsRepo.bySourceEntry(db, entry.id),
       'Este movimiento ya tiene un ajuste al cierre asociado.');
+    assertJournalPeriodOpen(journal);
     const year = Number(journal.date.slice(0, 4));
+    assertPeriodOpen(owner.id, year, 12);
     const date = utils.monthEnd(year, 12);
     run(() => {
       journalsRepo.entries.setTaxBaseOverride(db, entry.id, amount);
@@ -466,8 +601,10 @@ function createService(db) {
     utils.assert(adjustment.ownerId === owner.id, 'El ajuste al cierre no pertenece a la empresa activa.');
     const kind = assertClosingKind(source.kind);
     const amount = readClosingAmount(source);
+    assertPeriodOpen(owner.id, adjustment.year, 12);
     const entry = journalsRepo.entries.find(db, adjustment.sourceEntryId);
     utils.assert(entry, 'Movimiento de origen del ajuste al cierre no encontrado.');
+    assertJournalPeriodOpen(journalsRepo.find(db, entry.journalId));
     run(() => {
       closingAdjustmentsRepo.update(db, adjustment.id, { kind, amount });
       journalsRepo.entries.setTaxBaseOverride(db, entry.id, amount);
@@ -481,6 +618,9 @@ function createService(db) {
     const adjustment = closingAdjustmentsRepo.byId(db, source.id);
     utils.assert(adjustment, 'Ajuste al cierre no encontrado.');
     utils.assert(adjustment.ownerId === owner.id, 'El ajuste al cierre no pertenece a la empresa activa.');
+    assertPeriodOpen(owner.id, adjustment.year, 12);
+    const originEntry = journalsRepo.entries.find(db, adjustment.sourceEntryId);
+    if (originEntry) assertJournalPeriodOpen(journalsRepo.find(db, originEntry.journalId));
     run(() => {
       closingAdjustmentsRepo.remove(db, adjustment.id);
       journalsRepo.entries.setTaxBaseOverride(db, adjustment.sourceEntryId, null);
@@ -562,7 +702,7 @@ function createService(db) {
   function createOwner(payload) {
     const source = payload || {};
     const errors = [];
-    const rut = readText(source.rut, 'RUT', 10, errors, true);
+    const rut = readText(utils.normalizeRut(source.rut), 'RUT', 12, errors, true);
     const name = readText(source.name, 'Nombre', 100, errors, true);
     const startMonth = readInteger(source.startMonth, 'Mes de inicio', 1, 12, errors);
     const startYear = readInteger(source.startYear, 'Año de inicio', 2000, maxWorkingYear(), errors);
@@ -589,7 +729,7 @@ function createService(db) {
     const owner = ownersRepo.find(db, source.id);
     utils.assert(owner, 'Empresa no encontrada.');
     const errors = [];
-    const rut = readText(source.rut, 'RUT', 10, errors, true);
+    const rut = readText(utils.normalizeRut(source.rut), 'RUT', 12, errors, true);
     const name = readText(source.name, 'Nombre', 100, errors, true);
     if (errors.length) throw new Error(errors[0]);
     const duplicate = ownersRepo.byRut(db, rut);
@@ -623,6 +763,9 @@ function createService(db) {
     if (ownersRepo.hasJournals(db, owner.id)) {
       throw new Error('No se puede eliminar la empresa porque tiene asientos contables registrados.');
     }
+    if (documentsRepo.list(db, { ownerId: owner.id }).length > 0) {
+      throw new Error('No se puede eliminar la empresa porque tiene documentos registrados.');
+    }
     run(() => {
       const wasActive = Number(settingsRepo.get(db, 'active_owner_id')) === owner.id || owner.isActive;
       const next = ownersRepo.list(db).find((item) => item.id !== owner.id) || null;
@@ -648,6 +791,7 @@ function createService(db) {
     const source = payload || {};
     const ownerId = Number(source.ownerId);
     utils.assert(ownersRepo.find(db, ownerId), 'Seleccione una empresa válida.');
+    assertActiveOwnerOfRecord(ownerId, 'La cuenta');
     const errors = [];
     const code = readText(source.code, 'Código', 30, errors, true);
     const name = readText(source.name, 'Nombre', 100, errors, true);
@@ -662,6 +806,7 @@ function createService(db) {
     const source = payload || {};
     const account = accountsRepo.find(db, source.id);
     utils.assert(account, 'Cuenta no encontrada.');
+    assertActiveOwnerOfRecord(account.ownerId, 'La cuenta');
     const errors = [];
     const code = readText(source.code, 'Código', 30, errors, true);
     const name = readText(source.name, 'Nombre', 100, errors, true);
@@ -672,6 +817,9 @@ function createService(db) {
     if (code !== account.code && accountsRepo.hasMovements(db, account.ownerId, account.code)) {
       throw new Error('El código de la cuenta tiene movimientos y no puede modificarse.');
     }
+    if (category !== account.category && accountsRepo.hasMovements(db, account.ownerId, account.code)) {
+      throw new Error('La categoría de la cuenta tiene movimientos y no puede modificarse.');
+    }
     run(() => accountsRepo.update(db, account.id, { code, name, category }));
     return snapshot();
   }
@@ -679,6 +827,7 @@ function createService(db) {
   function deleteAccount(payload) {
     const account = accountsRepo.find(db, payload && payload.id);
     utils.assert(account, 'Cuenta no encontrada.');
+    assertActiveOwnerOfRecord(account.ownerId, 'La cuenta');
     if (accountsRepo.hasMovements(db, account.ownerId, account.code)) {
       throw new Error(`No se puede eliminar la cuenta "${account.code} - ${account.name}" porque tiene movimientos registrados.`);
     }
@@ -693,9 +842,20 @@ function createService(db) {
 
   function deleteDocument(payload) {
     const id = Number(payload && payload.id);
-    utils.assert(documentsRepo.find(db, id), 'Documento no encontrado.');
+    const document = documentsRepo.find(db, id);
+    utils.assert(document, 'Documento no encontrado.');
+    assertActiveOwnerOfRecord(document.ownerId, 'El documento');
+    const documentP = documentPeriod(document);
+    if (documentP) assertPeriodOpen(document.ownerId, documentP.year, documentP.month);
+    journalsRepo.relatedIds(db, id)
+      .map((journalId) => journalsRepo.find(db, journalId))
+      .filter(Boolean)
+      .forEach(assertJournalPeriodOpen);
     run(() => {
       const ids = journalsRepo.relatedIds(db, id);
+      const entryIds = journalsRepo.entries.listAll(db)
+        .filter((entry) => ids.includes(entry.journalId)).map((entry) => entry.id);
+      closingAdjustmentsRepo.removeBySourceEntryIds(db, entryIds);
       journalsRepo.entries.removeMany(db, ids);
       journalsRepo.removeMany(db, ids);
       documentsRepo.remove(db, id);
@@ -712,6 +872,7 @@ function createService(db) {
   function batchPostDocuments(payload) {
     const source = payload || {};
     const ids = Array.isArray(source.ids) ? source.ids : [];
+    utils.assert(ids.length <= MAX_IMPORT_ROWS, `La selección supera el límite de ${MAX_IMPORT_ROWS} documentos.`);
     const netAccounts = source.netAccounts && typeof source.netAccounts === 'object' ? source.netAccounts : {};
     const result = { processed: [], errors: [] };
     run(() => {
@@ -738,9 +899,12 @@ function createService(db) {
     const date = readDate(source.date, 'Fecha', errors);
     if (errors.length) throw new Error(errors[0]);
     const description = String(source.description || '').trim() || 'Asiento manual';
-    const normalized = normalizeEntries(source.entries, 'manual');
+    const normalized = normalizeEntries(source.entries, 'manual', owner.id);
     const year = Number(date.slice(0, 4));
-    run(() => insertJournalInternal({
+    const month = Number(date.slice(5, 7));
+    run(() => {
+      assertPeriodOpen(owner.id, year, month);
+      insertJournalInternal({
       ownerId: owner.id,
       vcDocumentId: null,
       refDocPayed: null,
@@ -751,7 +915,8 @@ function createService(db) {
       totalDebit: normalized.totalDebit,
       totalCredit: normalized.totalCredit,
       isBalanced: true,
-    }, normalized.entries));
+      }, normalized.entries);
+    });
     return snapshot();
   }
 
@@ -760,25 +925,31 @@ function createService(db) {
     const journal = journalsRepo.find(db, source.id);
     utils.assert(journal, 'Asiento no encontrado.');
     utils.assert(journal.vcDocumentId, 'Este asiento es manual y no puede editarse desde documentos.');
+    assertActiveOwnerOfRecord(journal.ownerId, 'El asiento');
     const document = documentsRepo.find(db, journal.vcDocumentId);
     utils.assert(document, 'Documento no encontrado.');
+    assertJournalPeriodOpen(journal);
     const errors = [];
     const date = readDate(source.date, 'Fecha', errors);
     if (errors.length) throw new Error(errors[0]);
     const description = String(source.description || '').trim() || 'Asiento contable';
-    const normalized = normalizeEntries(source.entries, 'custom');
-    const sale = document.typeVc === 'V';
-    const totalEntry = normalized.entries.find((entry) => entry.componentName === 'total');
-    if (totalEntry) {
-      const amount = sale ? totalEntry.debit : totalEntry.credit;
-      utils.assert(utils.round2(amount) === utils.round2(document.total),
-        `La línea del devengo no puede modificar su monto total (${document.total}).`);
-    }
+    const normalized = normalizeEntries(source.entries, 'custom', journal.ownerId);
+    const totalEntries = normalized.entries.filter((entry) => entry.componentName === 'total');
+    utils.assert(totalEntries.length === 1, 'El asiento de documento debe tener exactamente una línea de devengo (total).');
+    utils.assert(totalEntries[0].debit + totalEntries[0].credit === document.total,
+      `La línea del devengo no puede modificar su monto total (${document.total}).`);
+    const newYear = Number(date.slice(0, 4));
+    const newMonth = Number(date.slice(5, 7));
+    assertPeriodOpen(journal.ownerId, newYear, newMonth);
     run(() => {
       journalsRepo.entries.removeByJournal(db, journal.id);
       normalized.entries.forEach((entry) => journalsRepo.entries.create(db, journal.id, entry, new Date().toISOString()));
       journalsRepo.update(db, journal.id, {
         date,
+        year: newYear,
+        entryNumber: newYear === journal.year
+          ? journal.entryNumber
+          : journalsRepo.nextEntryNumber(db, journal.ownerId, newYear),
         description,
         totalDebit: normalized.totalDebit,
         totalCredit: normalized.totalCredit,
@@ -793,11 +964,14 @@ function createService(db) {
     const journal = journalsRepo.find(db, source.id);
     utils.assert(journal, 'Asiento no encontrado.');
     utils.assert(!journal.vcDocumentId, 'Este asiento pertenece a un documento y no puede editarse como manual.');
+    utils.assert(journal.refDocPayed === null, 'Un pago no puede editarse como asiento manual; elimínalo y registra un nuevo pago si corresponde.');
+    assertActiveOwnerOfRecord(journal.ownerId, 'El asiento');
+    assertJournalPeriodOpen(journal);
     const errors = [];
     const date = readDate(source.date, 'Fecha', errors);
     if (errors.length) throw new Error(errors[0]);
     const description = String(source.description || '').trim() || 'Asiento manual';
-    const normalized = normalizeEntries(source.entries, 'manual');
+    const normalized = normalizeEntries(source.entries, 'manual', journal.ownerId);
     const previous = journalsRepo.entries.byJournal(db, journal.id)
       .filter((entry) => entry.taxBaseOverride !== null);
     const linkedByOldEntry = new Map(
@@ -807,8 +981,12 @@ function createService(db) {
     );
     const transferred = new Set();
     const timestamp = new Date().toISOString();
+    const oldEntryIds = journalsRepo.entries.byJournal(db, journal.id).map((entry) => entry.id);
+    linkedByOldEntry.forEach((item) => assertPeriodOpen(item.ownerId, item.year, 12));
+    const newYear = Number(date.slice(0, 4));
+    const newMonth = Number(date.slice(5, 7));
+    assertPeriodOpen(journal.ownerId, newYear, newMonth);
     run(() => {
-      journalsRepo.entries.removeByJournal(db, journal.id);
       normalized.entries.forEach((entry) => {
         const created = journalsRepo.entries.create(db, journal.id, entry, timestamp);
         const index = previous.findIndex((old) => old.accountCode === created.accountCode
@@ -827,8 +1005,13 @@ function createService(db) {
       linkedByOldEntry.forEach((item) => {
         if (!transferred.has(item.id)) closingAdjustmentsRepo.remove(db, item.id);
       });
+      journalsRepo.entries.removeByIds(db, oldEntryIds);
       journalsRepo.update(db, journal.id, {
         date,
+        year: newYear,
+        entryNumber: newYear === journal.year
+          ? journal.entryNumber
+          : journalsRepo.nextEntryNumber(db, journal.ownerId, newYear),
         description,
         totalDebit: normalized.totalDebit,
         totalCredit: normalized.totalCredit,
@@ -842,6 +1025,14 @@ function createService(db) {
     const source = payload || {};
     const journal = journalsRepo.find(db, source.id);
     utils.assert(journal, 'Asiento no encontrado.');
+    assertActiveOwnerOfRecord(journal.ownerId, 'El asiento');
+    assertJournalPeriodOpen(journal);
+    if (source.withDocument && journal.vcDocumentId) {
+      journalsRepo.relatedIds(db, journal.vcDocumentId)
+        .map((relatedId) => journalsRepo.find(db, relatedId))
+        .filter(Boolean)
+        .forEach(assertJournalPeriodOpen);
+    }
     run(() => {
       if (source.withDocument && journal.vcDocumentId) {
         const documentId = journal.vcDocumentId;
@@ -868,21 +1059,28 @@ function createService(db) {
     const document = documentsRepo.find(db, source.documentId);
     utils.assert(document, 'Documento no encontrado.');
     utils.assert(document.ownerId === owner.id, 'El documento no pertenece a la empresa activa.');
+    utils.assert(journalsRepo.hasForDocument(db, document.id),
+      'El documento aún no ha sido contabilizado. Contabilízalo antes de registrar un pago.');
     const bankCode = String(source.bankAccountCode || '').trim();
     utils.assert(bankCode !== '', 'Debe indicar una cuenta bancaria.');
     utils.assert(accountsRepo.byCode(db, owner.id, bankCode), `La cuenta bancaria ${bankCode} no existe para la empresa activa.`);
-    const amount = readNumber(source.amount, 'Monto', [], true);
+    const amountErrors = [];
+    const amount = readNumber(source.amount, 'Monto', amountErrors, true);
+    if (amountErrors.length) throw new Error(amountErrors[0]);
     if (!Number.isFinite(amount) || amount <= 0) throw new Error('El monto del pago debe ser mayor que cero.');
     const errors = [];
     const date = readDate(source.date, 'Fecha', errors);
     if (errors.length) throw new Error(errors[0]);
+    assertPeriodOpen(owner.id, Number(date.slice(0, 4)), Number(date.slice(5, 7)));
     const sale = document.typeVc === 'V';
     const clientAccount = sale ? '1010401' : '2010201';
+    utils.assert(accountsRepo.byCode(db, owner.id, clientAccount),
+      `La cuenta ${clientAccount} no existe para la empresa activa. Créala en el plan de cuentas antes de pagar.`);
     const paidColumn = sale ? 'credit' : 'debit';
     const year = Number(date.slice(0, 4));
     run(() => {
       const paid = journalsRepo.paidAmount(db, owner.id, document.id, clientAccount, paidColumn);
-      const balance = utils.round2(document.total - paid);
+      const balance = document.total - paid;
       utils.assert(amount <= balance,
         `El monto ingresado (${amount}) excede el saldo pendiente del documento (${balance}).`);
       const entries = sale
@@ -1012,7 +1210,10 @@ function createService(db) {
     if (Number.isInteger(doctype) && doctype > 0) {
       row.documentTypeName = DOCTYPE_NAMES[doctype] || `Documento ${doctype}`;
     }
-    if (kind === 'sales-boleta' && String(row.entityName || '').trim() === '') row.entityName = GENERIC_CUSTOMER_NAME;
+    if (kind === 'sales-boleta') {
+      if (String(row.entityName || '').trim() === '') row.entityName = GENERIC_CUSTOMER_NAME;
+      if (String(row.rut || '').trim() === '') row.rut = GENERIC_CUSTOMER_RUT;
+    }
     return row;
   }
 
@@ -1024,6 +1225,7 @@ function createService(db) {
     const patterns = [
       ['centralización', 'dateCentralize'],
       ['inicio de actividades', 'period'],
+      ['está cerrado', 'period'],
       ['mes de registro', 'monthRegister'],
       ['año de registro', 'yearRegister'],
       ['rut de referencia', 'rutRef'],
@@ -1085,7 +1287,10 @@ function createService(db) {
       if (source.monthRegister === undefined || source.monthRegister === null || source.monthRegister === '') source.monthRegister = month;
       if (source.yearRegister === undefined || source.yearRegister === null || source.yearRegister === '') source.yearRegister = year;
       source.typeVc = kind === 'purchases' ? 'C' : 'V';
-      if (kind === 'sales-boleta' && String(source.entityName || '').trim() === '') source.entityName = GENERIC_CUSTOMER_NAME;
+      if (kind === 'sales-boleta') {
+        if (String(source.entityName || '').trim() === '') source.entityName = GENERIC_CUSTOMER_NAME;
+        if (String(source.rut || '').trim() === '') source.rut = GENERIC_CUSTOMER_RUT;
+      }
       const errors = [];
       const rowMonth = Number(source.monthRegister);
       const rowYear = Number(source.yearRegister);
@@ -1096,6 +1301,14 @@ function createService(db) {
         const message = rowYear * 12 + rowMonth === selectedKey
           ? `El periodo ${periodLabel(rowMonth, rowYear)} es anterior al inicio de actividades (${startLabel}).`
           : `El periodo ${periodLabel(rowMonth, rowYear)} de la fila es anterior al inicio de actividades (${startLabel}).`;
+        errors.push(message);
+        addIssue(issues, message);
+      }
+      if (owner
+        && Number.isInteger(rowMonth) && rowMonth >= 1 && rowMonth <= 12
+        && Number.isInteger(rowYear) && rowYear >= 2000
+        && periodsRepo.isClosed(db, owner.id, rowYear, rowMonth)) {
+        const message = `El periodo ${periodLabel(rowMonth, rowYear)} de la fila está cerrado.`;
         errors.push(message);
         addIssue(issues, message);
       }
@@ -1121,7 +1334,7 @@ function createService(db) {
         } else {
           seen[key] = index;
         }
-        if (documentsRepo.findByTriple(db, input.rut, input.documentTypeId, input.folio)) {
+        if (documentsRepo.findByTriple(db, input.rut, input.documentTypeId, input.folio, owner ? owner.id : undefined)) {
           errors.push('El documento ya se encuentra registrado en la base de datos.');
         }
       }
@@ -1152,6 +1365,7 @@ function createService(db) {
     const month = readInteger(source.month, 'Mes', 1, 12, periodErrors);
     const year = readInteger(source.year, 'Año', 2000, undefined, periodErrors);
     if (periodErrors.length) throw new Error(periodErrors[0]);
+    utils.assert(String(source.text || '').length <= 10000000, 'El archivo CSV es demasiado grande para importar.');
     const parsed = utils.csvParse(source.text);
     utils.assert(parsed.length > 0, 'El archivo CSV está vacío.');
     const headers = parsed[0].map((header) => String(header).trim());
@@ -1198,6 +1412,7 @@ function createService(db) {
     const year = readInteger(source.year, 'Año', 2000, undefined, periodErrors);
     if (periodErrors.length) throw new Error(periodErrors[0]);
     const incoming = Array.isArray(source.rows) ? source.rows : [];
+    utils.assert(incoming.length <= MAX_IMPORT_ROWS, `La importación supera el límite de ${MAX_IMPORT_ROWS} filas.`);
     utils.assert(incoming.length > 0, 'No hay documentos para validar.');
     const rows = normalizeIncomingRows(incoming, kind);
     const validation = validateImportRows(kind, rows, month, year, []);
@@ -1216,6 +1431,7 @@ function createService(db) {
     const year = readInteger(source.year, 'Año', 2000, undefined, periodErrors);
     if (periodErrors.length) throw new Error(periodErrors[0]);
     const incoming = Array.isArray(source.rows) ? source.rows : [];
+    utils.assert(incoming.length <= MAX_IMPORT_ROWS, `La importación supera el límite de ${MAX_IMPORT_ROWS} filas.`);
     utils.assert(incoming.length > 0, 'No hay documentos para importar.');
     const rows = normalizeIncomingRows(incoming, kind);
     const validation = validateImportRows(kind, rows, month, year, []);
@@ -1241,6 +1457,7 @@ function createService(db) {
   }
 
   function importGenericCsv(payload) {
+    utils.assert(String((payload && payload.text) || '').length <= 10000000, 'El archivo CSV es demasiado grande para importar.');
     const parsed = utils.csvParse(payload && payload.text);
     utils.assert(parsed.length > 0, 'El archivo CSV está vacío.');
     const headers = parsed[0].map((header) => String(header).trim());
@@ -2237,6 +2454,16 @@ function createService(db) {
         if (document.ownerId === owner.id) documents.set(document.id, document);
       });
       const controlIds = [];
+      const paidSoFar = new Map();
+      snap.journals
+        .filter((item) => item.ownerId === owner.id && item.refDocPayed !== null && item.date < `${year}-${String(month).padStart(2, '0')}-01`)
+        .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
+        .forEach((item) => {
+          const doc = documents.get(item.refDocPayed);
+          const paidAmountJournal = item.totalDebit !== 0 ? item.totalDebit : item.totalCredit;
+          const current = paidSoFar.get(item.refDocPayed) || 0;
+          paidSoFar.set(item.refDocPayed, doc ? Math.min(doc.total, current + paidAmountJournal) : current + paidAmountJournal);
+        });
       let correlative = 0;
       let undetermined = 0;
       snap.journals
@@ -2251,14 +2478,29 @@ function createService(db) {
         .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
         .forEach((journal) => {
           const document = journal.refDocPayed === null ? undefined : documents.get(journal.refDocPayed);
+          if (!document && journal.vcDocumentId) return;
           if (document) {
             const entity = snap.entities.find((item) => item.id === document.entityId);
             const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
             const sale = document.typeVc === 'V';
             const amount = journal.totalDebit !== 0 ? journal.totalDebit : journal.totalCredit;
-            const base = utils.round2(document.net + document.exempt);
+            const baseTotal = document.net + document.exempt;
+            const priorPaid = (paidSoFar.get(document.id) || 0);
+            const newPaid = priorPaid + amount;
+            const cumulativeTaxable = document.total > 0
+              ? Math.round((baseTotal * newPaid) / document.total)
+              : 0;
+            const priorTaxable = document.total > 0
+              ? Math.round((baseTotal * priorPaid) / document.total)
+              : 0;
+            if (newPaid >= document.total) {
+              paidSoFar.set(document.id, document.total);
+            } else {
+              paidSoFar.set(document.id, newPaid);
+            }
+            const taxableSigned = cumulativeTaxable - priorTaxable;
             const flow = sale ? amount : -amount;
-            const taxable = sale ? base : -base;
+            const taxable = sale ? taxableSigned : -taxableSigned;
             if (sale) {
               totals.inflow += flow;
               totals.taxableInflow += taxable;
@@ -2331,7 +2573,7 @@ function createService(db) {
         closingBase40 = utils.round2(closingItems
           .filter((item) => item.kind === 'b')
           .reduce((sum, item) => sum + utils.round2(-item.amount), 0));
-        closingTax40 = utils.round2(closingBase40 * 0.4);
+        closingTax40 = utils.redondeoImpuesto(closingBase40 * 0.4);
         closingItems
           .filter((item) => ['a', 'c'].includes(item.kind))
           .forEach((item) => {
@@ -2381,7 +2623,7 @@ function createService(db) {
           utils.round2(document.total),
           utils.round2(paid),
           balance,
-          Math.abs(balance) < 0.01 ? 'Conciliado' : (paid > 0 ? 'Parcial' : 'Pendiente'),
+          balance === 0 ? 'Conciliado' : (paid > 0 ? 'Parcial' : 'Pendiente'),
         ]);
       });
     }
@@ -2418,7 +2660,7 @@ function createService(db) {
           utils.round2(item.amount),
           reposition,
           closingAdjustmentsRepo.DESTINATIONS[item.kind] || '',
-          item.kind === 'd' ? utils.round2(reposition * 0.1) : '',
+          item.kind === 'd' ? utils.redondeoImpuesto(reposition * 0.1) : '',
         ]);
       });
       if (closingItems.some((item) => item.kind === 'b')) {
@@ -2483,12 +2725,14 @@ function createService(db) {
   }
 
   function importJson(payload) {
+    utils.assert(String((payload && payload.text) || '').length <= 25000000, 'El archivo JSON es demasiado grande para importar.');
     let parsed;
     try {
       parsed = JSON.parse(payload && payload.text);
     } catch (error) {
       throw new Error('El JSON ingresado no es válido.');
     }
+    backupCurrentDatabase('pre-import-json');
     systemRepo.replace(db, parsed);
     return snapshot();
   }
@@ -2499,7 +2743,7 @@ function createService(db) {
   }
 
   function exportDatabaseBytes() {
-    const tempPath = path.join(os.tmpdir(), `plasticina-export-${crypto.randomUUID()}.sqlite`);
+    const tempPath = tempDbPath('plasticina-export');
     try {
       db.prepare('VACUUM INTO ?').run(tempPath);
       return fs.readFileSync(tempPath);
@@ -2517,38 +2761,72 @@ function createService(db) {
       ? bytes
       : (bytes instanceof Uint8Array ? Buffer.from(bytes) : null);
     utils.assert(buffer && buffer.length > 0, 'Los datos de la base de datos no son válidos.');
-    const tempPath = path.join(os.tmpdir(), `plasticina-${crypto.randomUUID()}.sqlite`);
-    fs.writeFileSync(tempPath, buffer);
+    utils.assert(buffer.length <= 200 * 1024 * 1024, 'El archivo de base de datos es demasiado grande para importar.');
+    const tempPath = tempDbPath('plasticina-import');
+    fs.writeFileSync(tempPath, buffer, { mode: 0o600 });
+    let attached = false;
     try {
+      const imported = new Database(tempPath);
+      try {
+        const version = migrationModule.readVersion(imported);
+        if (version === 2) {
+          const problems = migrationModule.preflight(imported);
+          utils.assert(problems.length === 0, `No se puede migrar la base importada. ${problems.join(' ')}`);
+          migrationModule.migrateV2ToV3(imported);
+        } else {
+          utils.assert(version === schemaModule.EXPECTED_VERSION,
+            'La base de datos importada tiene una versión de esquema no reconocida.');
+        }
+        schemaModule.applySchema(imported);
+        utils.assert(schemaModule.validateSchema(imported), 'La base de datos importada no tiene el esquema de Plasticina.');
+        utils.assert(migrationModule.integrityOk(imported), 'La base de datos importada no supera la verificación de integridad.');
+      } finally {
+        imported.close();
+      }
+      backupCurrentDatabase('pre-import-sqlite');
       db.prepare('ATTACH DATABASE ? AS imported').run(tempPath);
-      const found = db.prepare("SELECT COUNT(*) AS count FROM imported.sqlite_master WHERE type = 'table' AND name = 'journals'").get();
-      utils.assert(found.count === 1, 'La base de datos importada no tiene el esquema de Plasticina.');
+      attached = true;
+      const columnsByTable = {
+        owners: ['id', 'rut', 'name', 'is_active', 'account_plan_type', 'start_month', 'start_year'],
+        entities: ['id', 'rut', 'name'],
+        document_types: ['id', 'doctype', 'name'],
+        accounts: ['id', 'owner_id', 'code', 'name', 'category'],
+        account_templates: ['id', 'slug', 'name', 'description'],
+        account_template_items: ['id', 'template_id', 'code', 'name', 'category'],
+        vc_documents: ['id', 'owner_id', 'month_register', 'year_register', 'type_vc', 'entity_id', 'document_type_id', 'folio', 'date', 'rut_ref', 'folio_ref', 'td_ref', 'date_centralize', 'net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
+        journals: ['id', 'owner_id', 'vc_document_id', 'ref_doc_payed', 'year', 'entry_number', 'date', 'description', 'total_debit', 'total_credit', 'is_balanced', 'created_at', 'updated_at'],
+        journal_entries: ['id', 'journal_id', 'account_code', 'component_name', 'debit', 'credit', 'tax_base_override', 'created_at', 'updated_at'],
+        closing_adjustments: ['id', 'owner_id', 'source_entry_id', 'year', 'date', 'kind', 'amount', 'created_at', 'updated_at'],
+        periods: ['id', 'owner_id', 'year', 'month', 'closed_at', 'reopened_at'],
+        settings: ['key', 'value'],
+      };
       const deleteOrder = [
-        'journal_entries', 'journals', 'vc_documents', 'account_template_items', 'account_templates',
-        'accounts', 'document_types', 'entities', 'owners', 'settings',
+        'closing_adjustments', 'periods', 'journal_entries', 'journals', 'vc_documents',
+        'account_template_items', 'account_templates', 'accounts', 'document_types', 'entities', 'owners', 'settings',
       ];
       const insertOrder = [
-        'owners', 'entities', 'document_types', 'accounts', 'account_templates',
-        'account_template_items', 'vc_documents', 'journals', 'journal_entries', 'settings',
+        'owners', 'periods', 'entities', 'document_types', 'accounts', 'account_templates',
+        'account_template_items', 'vc_documents', 'journals', 'journal_entries', 'closing_adjustments', 'settings',
       ];
       run(() => {
         deleteOrder.forEach((table) => db.exec(`DELETE FROM main.${table}`));
-        insertOrder.forEach((table) => db.exec(`INSERT INTO main.${table} SELECT * FROM imported.${table}`));
-        db.exec('DELETE FROM main.sqlite_sequence');
+        insertOrder.forEach((table) => {
+          const columns = columnsByTable[table];
+          db.exec(`INSERT INTO main.${table} (${columns.join(', ')}) SELECT ${columns.join(', ')} FROM imported.${table}`);
+        });
+        const fkRows = db.prepare('PRAGMA foreign_key_check').all();
+        utils.assert(fkRows.length === 0, 'La base importada contiene referencias inconsistentes.');
       });
     } catch (error) {
+      if (error && error.message && (error.message.startsWith('La base') || error.message.startsWith('No se puede migrar'))) {
+        throw error;
+      }
       throw new Error(`No se pudo importar la base de datos: ${error.message}`);
     } finally {
-      try {
-        db.exec('DETACH DATABASE imported');
-      } catch (error) {
-        void error;
+      if (attached) {
+        try { db.exec('DETACH DATABASE imported'); } catch (error) { void error; }
       }
-      try {
-        fs.unlinkSync(tempPath);
-      } catch (error) {
-        void error;
-      }
+      try { fs.unlinkSync(tempPath); } catch (error) { void error; }
     }
     return snapshot();
   }
@@ -2561,6 +2839,8 @@ function createService(db) {
     setCashBookTaxBaseExpanded,
     updateClosingAdjustment,
     deleteClosingAdjustment,
+    closePeriod,
+    reopenPeriod,
     setNiifEsfMapping,
     setNiifErrMapping,
     createOwner,

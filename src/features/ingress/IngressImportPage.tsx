@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Card, CardBody, Field, FormActions, NumberField, PageHeader, Select } from '../../components';
 import type { SelectOption } from '../../components';
 import { currentYear, monthName, monthOptions } from '../../lib/format';
+import { APP_VERSION } from '../../config/app';
 import { useApp } from '../../state/AppContext';
 
 const MONTH_OPTIONS: SelectOption[] = monthOptions().map((option) => ({
@@ -166,7 +167,7 @@ export function IngressImportPage() {
       </div>
 
       <p className="mt-8 pt-4 border-t border-slate-200 text-xs text-slate-400">
-        Sistema Contable v1.0
+        Sistema Contable v{APP_VERSION}
       </p>
     </div>
   );

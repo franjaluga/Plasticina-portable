@@ -10,6 +10,8 @@ const METHODS = [
   'setCashBookTaxBaseExpanded',
   'updateClosingAdjustment',
   'deleteClosingAdjustment',
+  'closePeriod',
+  'reopenPeriod',
   'setNiifEsfMapping',
   'setNiifErrMapping',
   'createOwner',
@@ -43,10 +45,32 @@ const METHODS = [
   'loadDatabase',
 ];
 
-function registerIpc(db) {
+function isTrustedSender(event, getWindow) {
+  if (typeof getWindow !== 'function') return true;
+  const win = getWindow();
+  if (!win || !win.webContents) return true;
+  if (event.sender !== win.webContents) return false;
+  const frameUrl = event.senderFrame && event.senderFrame.url;
+  if (!frameUrl) return true;
+  try {
+    const parsed = new URL(frameUrl);
+    if (parsed.protocol === 'file:') return parsed.pathname.endsWith('/dist/index.html');
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function registerIpc(db, getWindow) {
   const service = createService(db);
 
-  ipcMain.handle('plasticina:call', async (_event, request) => {
+  ipcMain.handle('plasticina:call', async (event, request) => {
+    if (!isTrustedSender(event, getWindow)) {
+      throw new Error('Solicitud IPC no autorizada.');
+    }
     const method = request && request.method;
     const payload = request && request.payload ? request.payload : {};
 
@@ -68,6 +92,20 @@ function registerIpc(db) {
         filters: [{ name: 'SQLite', extensions: ['sqlite', 'db'] }],
       });
       if (result.canceled || result.filePaths.length === 0) return service.getSnapshot();
+      const confirmation = await dialog.showMessageBox({
+        type: 'warning',
+        title: 'Importar base de datos',
+        message: 'La base de datos actual será reemplazada por la seleccionada.',
+        detail: 'Antes de reemplazarla se guardará automáticamente una copia de seguridad de la base actual.',
+        buttons: ['Cancelar', 'Importar'],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (confirmation.response !== 1) return service.getSnapshot();
+      const stats = await fs.stat(result.filePaths[0]);
+      if (stats.size > 200 * 1024 * 1024) {
+        throw new Error('El archivo de base de datos es demasiado grande para importar.');
+      }
       const bytes = await fs.readFile(result.filePaths[0]);
       return service.importDatabaseBytes(bytes);
     }

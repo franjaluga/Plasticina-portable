@@ -62,10 +62,21 @@ export function ImportSalesPage() {
       flash('error', 'Selecciona un archivo CSV de ventas.');
       return;
     }
-    const text = await file.text();
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      flash('error', 'No se pudo leer el archivo seleccionado.');
+      return;
+    }
     void run('previewImport', { kind, text, month, year })
       .then((preview: ImportPreview) => {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ kind, month, year, preview }));
+        try {
+          sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ kind, month, year, ownerId: snapshot.settings.activeOwnerId, preview }));
+        } catch {
+          flash('error', 'No se pudo guardar la revisión en el navegador (espacio insuficiente). Reduce el tamaño del archivo e inténtalo de nuevo.');
+          return;
+        }
         flash('success', 'Archivo validado. Revisa la grilla antes de importar.');
         navigate('/ingress/import/ventas/preview');
       })

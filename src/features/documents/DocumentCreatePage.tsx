@@ -60,10 +60,6 @@ type TextFieldKey =
   | 'tdRef'
   | 'dateCentralize';
 
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
 function applyReferences(form: FormState, auto: AutoRefs): FormState {
   const next = { ...form };
   const withReferences = next.documentTypeId === '33' || next.documentTypeId === '34';
@@ -107,9 +103,7 @@ export function DocumentCreatePage() {
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
-  const computedTotal = round2(
-    form.net + form.exempt + form.vatRec + form.vatNoRec + form.plusOthTax - form.minusOthTax,
-  );
+  const computedTotal = form.net + form.exempt + form.vatRec + form.vatNoRec + form.plusOthTax - form.minusOthTax;
   const years = yearOptions(Math.min(snapshot.settings.workingYear, currentYear()), currentYear() + 1);
   const documentTypes = [...snapshot.documentTypes].sort((left, right) => left.doctype - right.doctype);
 
@@ -165,12 +159,12 @@ export function DocumentCreatePage() {
       folioRef: form.folioRef.trim() ? Number(form.folioRef) : null,
       tdRef: form.tdRef.trim() ? Number(form.tdRef) : null,
       dateCentralize: form.dateCentralize || null,
-      net: round2(form.net),
-      exempt: round2(form.exempt),
-      vatRec: round2(form.vatRec),
-      vatNoRec: round2(form.vatNoRec),
-      plusOthTax: round2(form.plusOthTax),
-      minusOthTax: round2(form.minusOthTax),
+      net: form.net,
+      exempt: form.exempt,
+      vatRec: form.vatRec,
+      vatNoRec: form.vatNoRec,
+      plusOthTax: form.plusOthTax,
+      minusOthTax: form.minusOthTax,
       total: computedTotal,
     };
     void run('createDocument', payload)
@@ -401,7 +395,7 @@ export function DocumentCreatePage() {
                   <NumberField
                     id={field.key}
                     name={field.key}
-                    step="0.01"
+                    step="1"
                     min={0}
                     value={form[field.key]}
                     onValueChange={(value) => updateAmount(field.key, value)}
@@ -414,7 +408,7 @@ export function DocumentCreatePage() {
                   id="total"
                   name="total"
                   type="number"
-                  step="0.01"
+                  step="1"
                   readOnly
                   value={computedTotal}
                   className={`${inputClass} cursor-not-allowed bg-gray-50 text-right font-mono font-bold`}

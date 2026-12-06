@@ -1,5 +1,7 @@
 'use strict';
 
+const { normalizeRut } = require('../utils.cjs');
+
 function mapEntity(row) {
   if (!row) return null;
   return { id: Number(row.id), rut: String(row.rut), name: String(row.name) };
@@ -18,18 +20,24 @@ const entities = {
     return mapEntity(db.prepare('SELECT * FROM entities WHERE id = ?').get(Number(id)));
   },
   byRut(db, rut) {
-    return mapEntity(db.prepare('SELECT * FROM entities WHERE rut = ?').get(String(rut)));
+    return mapEntity(db.prepare('SELECT * FROM entities WHERE rut = ?').get(normalizeRut(rut)));
   },
   create(db, data) {
-    const result = db.prepare('INSERT INTO entities (rut, name) VALUES (?, ?)').run(String(data.rut), String(data.name));
+    const result = db.prepare('INSERT INTO entities (rut, name) VALUES (?, ?)').run(normalizeRut(data.rut), String(data.name));
     return entities.find(db, Number(result.lastInsertRowid));
   },
   insertWithId(db, data) {
-    db.prepare('INSERT INTO entities (id, rut, name) VALUES (?, ?, ?)').run(Number(data.id), String(data.rut), String(data.name));
+    db.prepare('INSERT INTO entities (id, rut, name) VALUES (?, ?, ?)').run(Number(data.id), normalizeRut(data.rut), String(data.name));
     return entities.find(db, Number(data.id));
   },
   findOrCreate(db, data) {
-    return entities.byRut(db, data.rut) || entities.create(db, data);
+    const existing = entities.byRut(db, data.rut);
+    if (!existing) return entities.create(db, data);
+    if (data.name && existing.name !== data.name) {
+      db.prepare('UPDATE entities SET name = ? WHERE id = ?').run(String(data.name), existing.id);
+      return entities.find(db, existing.id);
+    }
+    return existing;
   },
 };
 

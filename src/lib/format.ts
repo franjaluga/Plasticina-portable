@@ -27,15 +27,27 @@ export function yearOptions(min: number, max: number): Array<{ value: number; la
   return values;
 }
 
+const formatters = new Map<number, Intl.NumberFormat>();
+
+function formatter(decimals: number): Intl.NumberFormat {
+  let cached = formatters.get(decimals);
+  if (!cached) {
+    cached = new Intl.NumberFormat('es-CL', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    formatters.set(decimals, cached);
+  }
+  return cached;
+}
+
 export function number(value: number | null | undefined, decimals = 0): string {
-  return new Intl.NumberFormat('es-CL', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(Number(value ?? 0));
+  return formatter(decimals).format(Number(value ?? 0));
 }
 
 export function money(value: number | null | undefined): string {
-  return `$${number(value, 0)}`;
+  const amount = Number(value ?? 0);
+  return amount < 0 ? `-$${number(-amount, 0)}` : `$${number(amount, 0)}`;
 }
 
 export function date(iso: string | null | undefined): string {
@@ -51,7 +63,10 @@ export function monthEnd(year: number, month: number): string {
 }
 
 export function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 export function currentYear(): number {

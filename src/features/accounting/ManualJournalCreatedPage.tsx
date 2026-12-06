@@ -1,13 +1,22 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '../../components';
 import { useApp } from '../../state/AppContext';
 
 export function ManualJournalCreatedPage() {
   const { snapshot, run, busy, flash } = useApp();
+  const [rawId] = useState<string | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('plasticina.lastManualJournal');
+      sessionStorage.removeItem('plasticina.lastManualJournal');
+      return raw;
+    } catch {
+      return null;
+    }
+  });
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 
-  const rawId = sessionStorage.getItem('plasticina.lastManualJournal');
   const id = Number(rawId);
   const journal = Number.isInteger(id) && id > 0
     ? (snapshot.journals.find((item) => item.id === id) ?? null)

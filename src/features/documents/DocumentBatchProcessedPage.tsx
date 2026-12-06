@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, PageHeader } from '../../components';
 import { useApp } from '../../state/AppContext';
@@ -8,11 +9,19 @@ export function DocumentBatchProcessedPage() {
   void run;
   void busy;
   void flash;
+  const [storedCount] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('plasticina.batchProcessed');
+      sessionStorage.removeItem('plasticina.batchProcessed');
+      return Number(raw ?? 0);
+    } catch {
+      return 0;
+    }
+  });
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
   const queryCount = Number(searchParams.get('processed'));
-  const storedCount = Number(sessionStorage.getItem('plasticina.batchProcessed') ?? 0);
   const processedCount = searchParams.has('processed') && Number.isFinite(queryCount)
     ? queryCount
     : Number.isFinite(storedCount)

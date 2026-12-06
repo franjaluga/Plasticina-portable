@@ -18,6 +18,7 @@ interface StoredImportPreview {
   kind: 'purchases' | ImportKind;
   month: number;
   year: number;
+  ownerId?: number | null;
   preview: ImportPreview;
 }
 
@@ -62,6 +63,22 @@ export function ImportSalesPreviewPage() {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <p className="text-sm text-slate-500">Cargando…</p>
+      </div>
+    );
+  }
+
+  if (stored && stored.ownerId !== undefined && stored.ownerId !== null && snapshot.settings.activeOwnerId !== null && stored.ownerId !== snapshot.settings.activeOwnerId) {
+    return (
+      <div className="max-w-2xl w-full mx-auto p-8">
+        <EmptyState
+          title="La revisión pertenece a otra empresa"
+          description="Esta revisión se generó para una empresa distinta a la activa. Vuelve a cargar el CSV con la empresa correcta."
+          action={
+            <Link to={START_ROUTE} className="text-xs font-semibold bg-emerald-600 text-white px-5 py-2.5 rounded-lg hover:bg-emerald-700">
+              Ir a importar ventas
+            </Link>
+          }
+        />
       </div>
     );
   }

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Card, CardBody, PageHeader } from '../../components';
+import { APP_VERSION } from '../../config/app';
 import { useApp } from '../../state/AppContext';
 
 export function IngressManualPage() {
@@ -73,7 +74,7 @@ export function IngressManualPage() {
       </div>
 
       <div className="mt-8 pt-4 border-t border-slate-200 text-xs text-slate-400">
-        Sistema Contable v1.0
+        Sistema Contable v{APP_VERSION}
       </div>
     </div>
   );

@@ -7,7 +7,7 @@ import { useApp } from '../state/AppContext';
 import { useTheme } from '../state/ThemeContext';
 
 export function AppShell() {
-  const { messages, dismiss } = useApp();
+  const { messages, dismiss, snapshot, loadError, retryLoad } = useApp();
   const { theme, setTheme } = useTheme();
   const location = useLocation();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -25,7 +25,21 @@ export function AppShell() {
         <FlashMessages messages={messages} onDismiss={dismiss} className="w-80 mb-0" />
       </div>
 
-      <Outlet />
+      {loadError && !snapshot ? (
+        <div className="mx-auto max-w-xl px-6 py-16 text-center">
+          <h1 className="mb-3 text-lg font-bold text-slate-800">No se pudo cargar la información</h1>
+          <p className="mb-6 text-sm text-slate-600">{loadError}</p>
+          <button
+            type="button"
+            onClick={retryLoad}
+            className="rounded bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow transition hover:bg-indigo-700"
+          >
+            Reintentar
+          </button>
+        </div>
+      ) : (
+        <Outlet />
+      )}
 
       {!isHome && (
         <Link

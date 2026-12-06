@@ -30,6 +30,17 @@ function round2(value) {
   return Math.round((num(value) + Number.EPSILON) * 100) / 100;
 }
 
+function pesosEnteros(value) {
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const parsed = typeof value === 'string' ? parseAmount(value) : Number(value);
+  return Number.isInteger(parsed) ? parsed : null;
+}
+
+function redondeoImpuesto(value) {
+  return Math.round(num(value));
+}
+
 function isIntegerValue(value, min, max) {
   if (typeof value === 'boolean') return false;
   if (typeof value === 'number' && !Number.isInteger(value)) return false;
@@ -204,7 +215,9 @@ function csvParse(text, delimiter) {
 }
 
 function csvEscape(value) {
-  const text = String(value === null || value === undefined ? '' : value);
+  let text = String(value === null || value === undefined ? '' : value);
+  const looksNumeric = /^\s*-?\d+([.,]\d+)?\s*$/.test(text);
+  if (typeof value === 'string' && !looksNumeric && /^\s*[=+\-@]/.test(text)) text = `'${text}`;
   return /[;"\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -215,6 +228,10 @@ function parseAmount(value) {
   if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(text)) return Number(text.replace(/\./g, '').replace(',', '.'));
   if (/^-?\d+,\d+$/.test(text)) return Number(text.replace(',', '.'));
   return Number(text);
+}
+
+function normalizeRut(value) {
+  return String(value === null || value === undefined ? '' : value).replace(/[\s.]/g, '').toUpperCase();
 }
 
 function nullable(value) {
@@ -232,6 +249,8 @@ module.exports = {
   assert,
   num,
   round2,
+  pesosEnteros,
+  redondeoImpuesto,
   isIntegerValue,
   isNumericValue,
   makeIso,
@@ -244,6 +263,7 @@ module.exports = {
   monthName,
   csvParse,
   csvEscape,
+  normalizeRut,
   parseAmount,
   nullable,
   requireActiveOwner,

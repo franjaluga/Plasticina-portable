@@ -33,8 +33,8 @@ export function JournalEditPage() {
         key: `asiento-${entry.id}`,
         accountCode: entry.accountCode,
         componentName: entry.componentName,
-        debit: Math.round(entry.debit),
-        credit: Math.round(entry.credit),
+        debit: entry.debit,
+        credit: entry.credit,
         fixed: entry.componentName === 'total',
       })),
     );
@@ -68,7 +68,7 @@ export function JournalEditPage() {
 
   const totalDebit = lines.reduce((sum, line) => sum + line.debit, 0);
   const totalCredit = lines.reduce((sum, line) => sum + line.credit, 0);
-  const balanced = totalDebit > 0 && Math.round(totalDebit * 100) === Math.round(totalCredit * 100);
+  const balanced = totalDebit > 0 && totalDebit === totalCredit;
 
   const applyDate = (value: string) => {
     setDateValue(value);
@@ -99,8 +99,9 @@ export function JournalEditPage() {
       date: dateValue,
       description,
       entries,
-    }).catch(() => {});
-    navigate('/accounting/system-journals');
+    })
+      .then(() => navigate('/accounting/system-journals'))
+      .catch(() => {});
   };
 
   return (

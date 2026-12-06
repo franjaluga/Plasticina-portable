@@ -31,6 +31,8 @@ function prepararRenderer(html: string) {
     path.join(temporal, 'scripts', 'prepare-file-protocol.cjs'),
     readFileSync(path.join(root, 'scripts', 'prepare-file-protocol.cjs')),
   );
+  mkdirSync(path.join(temporal, 'dist', 'assets'), { recursive: true });
+  writeFileSync(path.join(temporal, 'dist', 'assets', 'index.js'), '// fixture');
   const indexPath = path.join(temporal, 'dist', 'index.html');
   writeFileSync(indexPath, html);
   const preparador = path.join(temporal, 'scripts', 'prepare-file-protocol.cjs');
@@ -74,7 +76,7 @@ describe('generador de builds', () => {
     expect(packageJson.scripts['build:windows']).toContain('--platform windows');
     expect(packageJson.scripts.dist).toContain('generate-builds.cjs');
     expect(packageJson.build.win.target[0].target).toBe('portable');
-    expect(packageJson.scripts['rebuild:electron']).toContain('-f');
+    expect(packageJson.scripts['rebuild:electron']).toContain('rebuild-electron.cjs');
     expect(packageJson.build.npmRebuild).toBe(false);
   });
 });

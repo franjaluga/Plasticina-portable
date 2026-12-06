@@ -25,7 +25,7 @@ describe('compatibilidad del esquema SQLite', () => {
     fs.rmSync(temporal, { recursive: true, force: true });
   });
 
-  it('descarta una base con esquema antiguo y siembra una limpia', () => {
+  it('pone en cuarentena una base con esquema antiguo (sin borrarla) y siembra una limpia', () => {
     const archivo = path.join(temporal, 'antigua.sqlite');
     const antigua = new Database(archivo);
     antigua.exec(`
@@ -45,6 +45,8 @@ describe('compatibilidad del esquema SQLite', () => {
     expect(instantanea.accounts).toHaveLength(161);
     expect(instantanea.templateItems).toHaveLength(161);
     db.close();
+    const cuarentena = fs.readdirSync(temporal).find((name) => name.startsWith('antigua.sqlite.quarantine-'));
+    expect(cuarentena).toBeTruthy();
   });
 
   it('conserva los datos de una base compatible', () => {

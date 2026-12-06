@@ -89,6 +89,15 @@ export interface ClosingAdjustment {
   amount: number;
 }
 
+export interface Period {
+  id: number;
+  ownerId: number;
+  year: number;
+  month: number;
+  closedAt: string;
+  reopenedAt: string | null;
+}
+
 export interface Template {
   id: number;
   slug: string;
@@ -114,6 +123,7 @@ export interface Settings {
   niifEsfMapping: NiifEsfMapping;
   niifErrFuncionMapping: NiifErrMapping;
   niifErrNaturalezaMapping: NiifErrMapping;
+  ownerSettings?: Record<string, string | null>;
 }
 
 export interface Snapshot {
@@ -125,6 +135,7 @@ export interface Snapshot {
   journals: Journal[];
   journalEntries: JournalEntry[];
   closingAdjustments: ClosingAdjustment[];
+  periods: Period[];
   templates: Template[];
   templateItems: TemplateItem[];
   settings: Settings;
@@ -303,6 +314,8 @@ export interface PlasticinaApi {
     amount: number;
   }): Promise<Snapshot>;
   deleteClosingAdjustment(payload: { id: number }): Promise<Snapshot>;
+  closePeriod(payload: { year: number; month: number }): Promise<Snapshot>;
+  reopenPeriod(payload: { year: number; month: number }): Promise<Snapshot>;
   exportCsv(payload: { kind: CsvKind; params?: Record<string, unknown> }): Promise<string>;
   exportJson(): Promise<string>;
   importJson(payload: { text: string }): Promise<Snapshot>;

@@ -33,8 +33,8 @@ export function ManualJournalEditPage() {
         key: `manual-${entry.id}`,
         accountCode: entry.accountCode,
         componentName: entry.componentName,
-        debit: Math.round(entry.debit),
-        credit: Math.round(entry.credit),
+        debit: entry.debit,
+        credit: entry.credit,
       })),
     );
     setLoadedId(id);
@@ -65,7 +65,7 @@ export function ManualJournalEditPage() {
 
   const totalDebit = lines.reduce((sum, line) => sum + line.debit, 0);
   const totalCredit = lines.reduce((sum, line) => sum + line.credit, 0);
-  const balanced = totalDebit > 0 && Math.round(totalDebit) === Math.round(totalCredit);
+  const balanced = totalDebit > 0 && totalDebit === totalCredit;
 
   const applyDate = (value: string) => {
     setDateValue(value);
@@ -96,8 +96,9 @@ export function ManualJournalEditPage() {
       date: dateValue,
       description,
       entries,
-    }).catch(() => {});
-    navigate('/accounting/system-journals');
+    })
+      .then(() => navigate('/accounting/system-journals'))
+      .catch(() => {});
   };
 
   return (

@@ -128,6 +128,7 @@ function instantanea(cambios: Partial<Snapshot> = {}): Snapshot {
     journals: [],
     journalEntries: [],
     closingAdjustments: [],
+    periods: [],
     templates: [],
     templateItems: [],
     settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },

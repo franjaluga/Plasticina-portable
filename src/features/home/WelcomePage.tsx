@@ -224,7 +224,7 @@ export function WelcomePage() {
         className="fixed bottom-0 left-0 right-0 flex flex-wrap items-center justify-center border-t border-slate-200 bg-white px-4 py-2 text-center text-[11px] text-slate-500 shadow-top"
         style={{ gap: '6px 24px', lineHeight: 1.4, zIndex: 9997 }}
       >
-        <span>Versión {APP_VERSION} · Última actualización: 05-12-2026</span>
+        <span>Versión {APP_VERSION}</span>
         <span className="inline-flex items-center" style={{ gap: 6 }}>
           <Icon name="mail" style={{ width: 14, height: 14, flex: 'none' }} />
           <span>Desarrollado gratuitamente para todos. ¿Encontraste algún Bug en el sistema o te gustaría que implementaramos alguna funcionalidad nueva? ¡Es gratis!, escríbeme a:</span>

@@ -1,6 +1,12 @@
 'use strict';
 
-const { num, nullable } = require('../utils.cjs');
+const { num, nullable, pesosEnteros } = require('../utils.cjs');
+
+function montoEntero(value) {
+  const parsed = pesosEnteros(value);
+  if (parsed === null) throw new Error('Los montos deben ser enteros en pesos, sin decimales.');
+  return parsed;
+}
 
 function mapDocument(row) {
   if (!row) return null;
@@ -46,13 +52,13 @@ function values(data) {
     data.folioRef === '' || data.folioRef === undefined ? null : data.folioRef,
     data.tdRef === '' || data.tdRef === undefined ? null : data.tdRef,
     nullable(data.dateCentralize),
-    num(data.net),
-    num(data.exempt),
-    num(data.vatRec),
-    num(data.vatNoRec),
-    num(data.plusOthTax),
-    num(data.minusOthTax),
-    num(data.total),
+    montoEntero(data.net),
+    montoEntero(data.exempt),
+    montoEntero(data.vatRec),
+    montoEntero(data.vatNoRec),
+    montoEntero(data.plusOthTax),
+    montoEntero(data.minusOthTax),
+    montoEntero(data.total),
   ];
 }
 
@@ -85,7 +91,17 @@ function find(db, id) {
   return mapDocument(db.prepare('SELECT * FROM vc_documents WHERE id = ?').get(Number(id)));
 }
 
-function findByTriple(db, rut, doctype, folio) {
+function findByTriple(db, rut, doctype, folio, ownerId) {
+  if (ownerId !== undefined && ownerId !== null) {
+    return mapDocument(db.prepare(`SELECT d.* FROM vc_documents d
+      JOIN entities e ON e.id = d.entity_id
+      WHERE e.rut = ? AND d.document_type_id = ? AND d.folio = ? AND d.owner_id = ? LIMIT 1`).get(
+      String(rut),
+      Number(doctype),
+      Number(folio),
+      Number(ownerId),
+    ));
+  }
   return mapDocument(db.prepare(`SELECT d.* FROM vc_documents d
     JOIN entities e ON e.id = d.entity_id
     WHERE e.rut = ? AND d.document_type_id = ? AND d.folio = ? LIMIT 1`).get(
@@ -95,7 +111,16 @@ function findByTriple(db, rut, doctype, folio) {
   ));
 }
 
-function findByEntityTriple(db, entityId, doctype, folio) {
+function findByEntityTriple(db, entityId, doctype, folio, ownerId) {
+  if (ownerId !== undefined && ownerId !== null) {
+    return mapDocument(db.prepare(`SELECT * FROM vc_documents
+      WHERE entity_id = ? AND document_type_id = ? AND folio = ? AND owner_id = ? LIMIT 1`).get(
+      Number(entityId),
+      Number(doctype),
+      Number(folio),
+      Number(ownerId),
+    ));
+  }
   return mapDocument(db.prepare(`SELECT * FROM vc_documents
     WHERE entity_id = ? AND document_type_id = ? AND folio = ? LIMIT 1`).get(
     Number(entityId),

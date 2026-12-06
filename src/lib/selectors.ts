@@ -820,6 +820,17 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
 
   const movements: CashBookMovement[] = [];
   const controlIds: number[] = [];
+  const paidSoFar = new Map<number, number>();
+  snapshot.journals
+    .filter((item) => item.ownerId === owner.id && item.refDocPayed !== null)
+    .filter((item) => item.date < `${year}-${String(month).padStart(2, '0')}-01`)
+    .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
+    .forEach((item) => {
+      const doc = documents.get(Number(item.refDocPayed));
+      const paidAmountJournal = item.totalDebit !== 0 ? item.totalDebit : item.totalCredit;
+      const current = paidSoFar.get(Number(item.refDocPayed)) ?? 0;
+      paidSoFar.set(Number(item.refDocPayed), doc ? Math.min(doc.total, current + paidAmountJournal) : current + paidAmountJournal);
+    });
 
   snapshot.journals
     .filter((journal) => journal.ownerId === owner.id)
@@ -837,13 +848,20 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
       const document = journal.refDocPayed === null
         ? undefined
         : documents.get(Number(journal.refDocPayed));
+      if (!document && journal.vcDocumentId) return;
       if (document) {
         const entity = snapshot.entities.find((item) => item.id === document.entityId);
         const sale = document.typeVc === 'V';
         const amount = journal.totalDebit !== 0 ? journal.totalDebit : journal.totalCredit;
-        const base = roundCash(document.net + document.exempt);
+        const baseTotal = document.net + document.exempt;
+        const priorPaid = paidSoFar.get(document.id) ?? 0;
+        const newPaid = priorPaid + amount;
+        const taxablePart = document.total > 0
+          ? Math.round((baseTotal * newPaid) / document.total) - Math.round((baseTotal * priorPaid) / document.total)
+          : 0;
+        paidSoFar.set(document.id, newPaid >= document.total ? document.total : newPaid);
         const flow = roundCash(sale ? amount : -amount);
-        const taxable = roundCash(sale ? base : -base);
+        const taxable = roundCash(sale ? taxablePart : -taxablePart);
         if (sale) {
           totals.inflow += flow;
           totals.taxableInflow += taxable;
@@ -947,7 +965,7 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
       total: roundCash(document.total),
       paid,
       balance,
-      status: Math.abs(balance) < 0.01 ? 'Conciliado' : (paid > 0 ? 'Parcial' : 'Pendiente'),
+      status: balance === 0 ? 'Conciliado' : (paid > 0 ? 'Parcial' : 'Pendiente'),
     });
   });
 
@@ -995,7 +1013,7 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
     adjustments: closingAdjustments,
     repositionAC,
     base40,
-    tax40: roundCash(base40 * 0.4),
+    tax40: Math.round(base40 * 0.4),
   };
 
   return { movements, totals, control, closing };

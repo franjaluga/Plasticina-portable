@@ -352,7 +352,7 @@ describe('servicio de base de datos', () => {
       date: `${anio}-11-10`,
       description: 'Gasto rechazado',
       entries: [
-        { accountCode: '50101', debit: 5000, credit: 0 },
+        { accountCode: '4010810', debit: 5000, credit: 0 },
         { accountCode: '1010101', debit: 0, credit: 5000 },
       ],
     });
@@ -390,7 +390,7 @@ describe('servicio de base de datos', () => {
       date: `${anio}-11-11`,
       description: 'Otro gasto rechazado',
       entries: [
-        { accountCode: '50101', debit: 3000, credit: 0 },
+        { accountCode: '4010810', debit: 3000, credit: 0 },
         { accountCode: '1010101', debit: 0, credit: 3000 },
       ],
     });

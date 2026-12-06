@@ -22,11 +22,17 @@ export function PaymentsIndexPage() {
 
   useEffect(() => {
     if (!snapshot) return;
-    const defaultAccount = accountsFor(snapshot)[0]?.code ?? '';
+    const allAccounts = accountsFor(snapshot);
+    const cashCodes = Array.isArray(snapshot.settings.cashAccountCodes) ? snapshot.settings.cashAccountCodes : [];
+    const defaultAccount = cashCodes.find((code) => allAccounts.some((account) => account.code === code))
+      ?? allAccounts[0]?.code ?? '';
     setForms((current) => {
       const next: Record<number, PaymentForm> = {};
       paymentsPending(snapshot).forEach((row) => {
-        next[row.id] = current[row.id] ?? { bankAccountCode: defaultAccount, amount: row.balance, date: today() };
+        const previous = current[row.id];
+        next[row.id] = previous
+          ? { ...previous, amount: Math.min(previous.amount, row.balance) }
+          : { bankAccountCode: defaultAccount, amount: row.balance, date: today() };
       });
       return next;
     });
@@ -60,8 +66,12 @@ export function PaymentsIndexPage() {
       flash('error', 'Seleccione una cuenta bancaria.');
       return;
     }
-    if (form.amount <= 0) {
-      flash('error', 'El monto debe ser mayor a cero.');
+    if (!Number.isInteger(form.amount) || form.amount <= 0) {
+      flash('error', 'El monto debe ser un entero en pesos mayor a cero.');
+      return;
+    }
+    if (form.amount > row.balance) {
+      flash('error', `El monto supera el saldo pendiente (${row.balance}).`);
       return;
     }
     void run('recordPayment', {
@@ -127,7 +137,7 @@ export function PaymentsIndexPage() {
               value={form.amount}
               min={0}
               max={row.balance}
-              step="0.01"
+              step="1"
               onValueChange={(value) => updateForm(row, { amount: value })}
               className="w-24 text-right"
               required

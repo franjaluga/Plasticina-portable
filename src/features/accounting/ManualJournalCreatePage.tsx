@@ -44,7 +44,7 @@ export function ManualJournalCreatePage() {
     : 'Seleccione una empresa activa para ver el número propuesto.';
   const totalDebit = lines.reduce((sum, line) => sum + line.debit, 0);
   const totalCredit = lines.reduce((sum, line) => sum + line.credit, 0);
-  const balanced = totalDebit > 0 && Math.round(totalDebit) === Math.round(totalCredit);
+  const balanced = totalDebit > 0 && totalDebit === totalCredit;
 
   const applyDate = (value: string) => {
     setDateValue(value);
@@ -82,7 +82,9 @@ export function ManualJournalCreatePage() {
         const created = next.journals
           .filter((journal) => !knownIds.has(journal.id))
           .sort((left, right) => right.id - left.id)[0];
-        if (created) sessionStorage.setItem('plasticina.lastManualJournal', String(created.id));
+        if (created) {
+          try { sessionStorage.setItem('plasticina.lastManualJournal', String(created.id)); } catch { void 0; }
+        }
         navigate('/accounting/manual-journals/created');
       })
       .catch(() => {});

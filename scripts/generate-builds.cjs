@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -8,6 +9,14 @@ const packageJson = require('../package.json');
 const builderCli = require.resolve('electron-builder/cli.js');
 const electronVersion = packageJson.devDependencies.electron;
 const nativeReleaseDir = path.join(root, 'node_modules', 'better-sqlite3', 'build', 'Release');
+
+const expectedArtifactName = (key) => {
+  const { productName } = packageJson.build;
+  const { version } = packageJson;
+  if (key === 'linux') return `${productName}-${version}-linux-x86_64.AppImage`;
+  if (key === 'windows81') return `${productName}-${version}-win81-x64-portable.exe`;
+  return `${productName}-${version}-win-x64-portable.exe`;
+};
 
 const platforms = {
   linux: { 
@@ -208,6 +217,17 @@ function sizeLabel(bytes) {
   return `${Math.ceil(bytes / 1024)} KB`;
 }
 
+function sha256File(fullPath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(fullPath)).digest('hex');
+}
+
+function expectedArtifact(key) {
+  const fullPath = path.join(root, 'packages', expectedArtifactName(key));
+  if (!fs.existsSync(fullPath)) return null;
+  const stat = fs.statSync(fullPath);
+  return { fullPath, size: stat.size, mtimeMs: stat.mtimeMs };
+}
+
 function artifactsFor(key) {
   const directory = path.join(root, 'packages');
   if (!fs.existsSync(directory)) return [];
@@ -247,6 +267,7 @@ async function run(argv) {
     return 0;
   }
 
+  const startedAt = Date.now();
   const steps = plan(options);
   console.log(`Generando builds para: ${selectedPlatforms(options.platform).map((key) => platforms[key].label).join(', ')}`);
   if (options.dryRun) console.log('Modo simulación: no se ejecuta ningún comando');
@@ -259,6 +280,7 @@ async function run(argv) {
   if (options.dryRun) return 0;
 
   let failed = false;
+  const verified = [];
   for (const key of selectedPlatforms(options.platform)) {
     const artifacts = artifactsFor(key);
     console.log(`\nArtefactos ${platforms[key].label}:`);
@@ -268,6 +290,24 @@ async function run(argv) {
     } else {
       console.log(artifacts.join('\n'));
     }
+    const expected = expectedArtifact(key);
+    if (!expected || expected.size === 0) {
+      console.error(`  Falta el artefacto esperado ${expectedArtifactName(key)}`);
+      failed = true;
+    } else if (expected.mtimeMs < startedAt) {
+      console.error(`  El artefacto ${expectedArtifactName(key)} es de una ejecución anterior`);
+      failed = true;
+    } else {
+      verified.push({ key, ...expected, name: expectedArtifactName(key) });
+    }
+  }
+
+  if (!failed && verified.length > 0) {
+    const lines = verified.map((item) => `${sha256File(item.fullPath)}  ${item.name}`);
+    fs.writeFileSync(path.join(root, 'packages', 'SHA256SUMS'), `${lines.join('\n')}\n`);
+    console.log('\nSHA-256:');
+    lines.forEach((line) => console.log(`  ${line}`));
+    console.log('  Escrito packages/SHA256SUMS');
   }
 
   console.log(failed ? '\nGeneración incompleta.' : '\nGeneración completada.');

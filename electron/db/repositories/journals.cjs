@@ -1,6 +1,12 @@
 'use strict';
 
-const { num } = require('../utils.cjs');
+const { num, pesosEnteros } = require('../utils.cjs');
+
+function montoEntero(value) {
+  const parsed = pesosEnteros(value);
+  if (parsed === null) throw new Error('Los montos deben ser enteros en pesos, sin decimales.');
+  return parsed;
+}
 
 function mapJournal(row) {
   if (!row) return null;
@@ -100,8 +106,8 @@ function insert(db, data, timestamp) {
     Number(data.entryNumber),
     String(data.date),
     data.description === undefined || data.description === null ? null : String(data.description),
-    num(data.totalDebit),
-    num(data.totalCredit),
+    montoEntero(data.totalDebit),
+    montoEntero(data.totalCredit),
     data.isBalanced === false ? 0 : 1,
     timestamp,
     timestamp,
@@ -122,8 +128,8 @@ function insertWithId(db, data, timestamp) {
     Number(data.entryNumber),
     String(data.date),
     data.description === undefined || data.description === null ? null : String(data.description),
-    num(data.totalDebit),
-    num(data.totalCredit),
+    montoEntero(data.totalDebit),
+    montoEntero(data.totalCredit),
     data.isBalanced === false ? 0 : 1,
     timestamp,
     timestamp,
@@ -132,12 +138,27 @@ function insertWithId(db, data, timestamp) {
 }
 
 function update(db, id, data) {
+  if (data.year !== undefined && data.entryNumber !== undefined) {
+    db.prepare(`UPDATE journals SET date = ?, year = ?, entry_number = ?, description = ?, total_debit = ?, total_credit = ?,
+      is_balanced = ?, updated_at = ? WHERE id = ?`).run(
+      String(data.date),
+      Number(data.year),
+      Number(data.entryNumber),
+      data.description === undefined || data.description === null ? null : String(data.description),
+      montoEntero(data.totalDebit),
+      montoEntero(data.totalCredit),
+      data.isBalanced === false ? 0 : 1,
+      data.updatedAt || new Date().toISOString(),
+      Number(id),
+    );
+    return find(db, Number(id));
+  }
   db.prepare(`UPDATE journals SET date = ?, description = ?, total_debit = ?, total_credit = ?,
     is_balanced = ?, updated_at = ? WHERE id = ?`).run(
     String(data.date),
     data.description === undefined || data.description === null ? null : String(data.description),
-    num(data.totalDebit),
-    num(data.totalCredit),
+    montoEntero(data.totalDebit),
+    montoEntero(data.totalCredit),
     data.isBalanced === false ? 0 : 1,
     data.updatedAt || new Date().toISOString(),
     Number(id),
@@ -179,7 +200,7 @@ const entries = {
   },
   setTaxBaseOverride(db, id, value) {
     db.prepare('UPDATE journal_entries SET tax_base_override = ?, updated_at = ? WHERE id = ?').run(
-      value === null || value === undefined ? null : Number(value),
+      value === null || value === undefined ? null : montoEntero(value),
       new Date().toISOString(),
       Number(id),
     );
@@ -192,8 +213,8 @@ const entries = {
       Number(journalId),
       String(entry.accountCode),
       String(entry.componentName || 'manual'),
-      num(entry.debit),
-      num(entry.credit),
+      montoEntero(entry.debit),
+      montoEntero(entry.credit),
       timestamp,
       timestamp,
     );
@@ -209,7 +230,7 @@ const entries = {
       String(data.componentName || 'manual'),
       num(data.debit),
       num(data.credit),
-      data.taxBaseOverride === undefined || data.taxBaseOverride === null ? null : num(data.taxBaseOverride),
+      data.taxBaseOverride === undefined || data.taxBaseOverride === null ? null : montoEntero(data.taxBaseOverride),
       timestamp,
       timestamp,
     );
@@ -221,6 +242,11 @@ const entries = {
     if (!ids.length) return 0;
     const placeholders = ids.map(() => '?').join(', ');
     return db.prepare(`DELETE FROM journal_entries WHERE journal_id IN (${placeholders})`).run(...ids.map(Number)).changes;
+  },
+  removeByIds(db, ids) {
+    if (!ids.length) return 0;
+    const placeholders = ids.map(() => '?').join(', ');
+    return db.prepare(`DELETE FROM journal_entries WHERE id IN (${placeholders})`).run(...ids.map(Number)).changes;
   },
 };
 

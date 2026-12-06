@@ -63,14 +63,14 @@ const STATEMENTS = [
     folio_ref INTEGER,
     td_ref INTEGER,
     date_centralize TEXT,
-    net REAL NOT NULL DEFAULT 0,
-    exempt REAL NOT NULL DEFAULT 0,
-    vat_rec REAL NOT NULL DEFAULT 0,
-    vat_no_rec REAL NOT NULL DEFAULT 0,
-    plus_oth_tax REAL NOT NULL DEFAULT 0,
-    minus_oth_tax REAL NOT NULL DEFAULT 0,
-    total REAL NOT NULL DEFAULT 0,
-    UNIQUE (entity_id, document_type_id, folio)
+    net INTEGER NOT NULL DEFAULT 0 CHECK (net = CAST(net AS INTEGER)),
+    exempt INTEGER NOT NULL DEFAULT 0 CHECK (exempt = CAST(exempt AS INTEGER)),
+    vat_rec INTEGER NOT NULL DEFAULT 0 CHECK (vat_rec = CAST(vat_rec AS INTEGER)),
+    vat_no_rec INTEGER NOT NULL DEFAULT 0 CHECK (vat_no_rec = CAST(vat_no_rec AS INTEGER)),
+    plus_oth_tax INTEGER NOT NULL DEFAULT 0 CHECK (plus_oth_tax = CAST(plus_oth_tax AS INTEGER)),
+    minus_oth_tax INTEGER NOT NULL DEFAULT 0 CHECK (minus_oth_tax = CAST(minus_oth_tax AS INTEGER)),
+    total INTEGER NOT NULL DEFAULT 0 CHECK (total = CAST(total AS INTEGER)),
+    UNIQUE (owner_id, entity_id, document_type_id, folio)
   )`,
   `CREATE TABLE IF NOT EXISTS journals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,8 +81,8 @@ const STATEMENTS = [
     entry_number INTEGER NOT NULL,
     date TEXT NOT NULL,
     description TEXT,
-    total_debit REAL NOT NULL DEFAULT 0,
-    total_credit REAL NOT NULL DEFAULT 0,
+    total_debit INTEGER NOT NULL DEFAULT 0 CHECK (total_debit = CAST(total_debit AS INTEGER)),
+    total_credit INTEGER NOT NULL DEFAULT 0 CHECK (total_credit = CAST(total_credit AS INTEGER)),
     is_balanced INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -93,28 +93,36 @@ const STATEMENTS = [
     journal_id INTEGER NOT NULL REFERENCES journals(id) ON DELETE CASCADE,
     account_code TEXT NOT NULL,
     component_name TEXT NOT NULL DEFAULT 'manual',
-    debit REAL NOT NULL DEFAULT 0,
-    credit REAL NOT NULL DEFAULT 0,
-    tax_base_override REAL,
+    debit INTEGER NOT NULL DEFAULT 0 CHECK (debit = CAST(debit AS INTEGER)),
+    credit INTEGER NOT NULL DEFAULT 0 CHECK (credit = CAST(credit AS INTEGER)),
+    tax_base_override INTEGER CHECK (tax_base_override = CAST(tax_base_override AS INTEGER)),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS closing_adjustments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
-    source_entry_id INTEGER NOT NULL UNIQUE,
+    source_entry_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id) ON DELETE CASCADE,
     year INTEGER NOT NULL,
     date TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('a', 'b', 'c', 'd')),
-    amount INTEGER NOT NULL,
+    amount INTEGER NOT NULL CHECK (amount = CAST(amount AS INTEGER)),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS periods (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL,
+    month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+    closed_at TEXT NOT NULL,
+    reopened_at TEXT,
+    UNIQUE (owner_id, year, month)
   )`,
   'CREATE INDEX IF NOT EXISTS idx_owners_active ON owners(is_active)',
   'CREATE INDEX IF NOT EXISTS idx_accounts_owner_code ON accounts(owner_id, code)',
   'CREATE INDEX IF NOT EXISTS idx_template_items_template ON account_template_items(template_id)',
   'CREATE INDEX IF NOT EXISTS idx_documents_owner_period ON vc_documents(owner_id, year_register, month_register, type_vc)',
-  'CREATE INDEX IF NOT EXISTS idx_documents_triple ON vc_documents(entity_id, document_type_id, folio)',
   'CREATE INDEX IF NOT EXISTS idx_documents_owner ON vc_documents(owner_id)',
   'CREATE INDEX IF NOT EXISTS idx_journals_owner_period ON journals(owner_id, year, entry_number)',
   'CREATE INDEX IF NOT EXISTS idx_journals_document ON journals(vc_document_id)',
@@ -122,9 +130,17 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_journal_entries_journal ON journal_entries(journal_id)',
   'CREATE INDEX IF NOT EXISTS idx_journal_entries_code ON journal_entries(account_code)',
   'CREATE INDEX IF NOT EXISTS idx_closing_adjustments_owner_year ON closing_adjustments(owner_id, year)',
+  'CREATE INDEX IF NOT EXISTS idx_periods_owner ON periods(owner_id, year, month)',
 ];
 
-const EXPECTED_VERSION = 2;
+const EXPECTED_VERSION = 3;
+
+const MONEY_COLUMNS = {
+  vc_documents: ['net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
+  journals: ['total_debit', 'total_credit'],
+  journal_entries: ['debit', 'credit', 'tax_base_override'],
+  closing_adjustments: ['amount'],
+};
 
 const REQUIRED_COLUMNS = {
   schema_meta: ['version'],
@@ -150,12 +166,17 @@ const REQUIRED_COLUMNS = {
     'id', 'journal_id', 'account_code', 'component_name', 'debit', 'credit',
     'tax_base_override', 'created_at', 'updated_at',
   ],
+  closing_adjustments: [
+    'id', 'owner_id', 'source_entry_id', 'year', 'date', 'kind', 'amount',
+    'created_at', 'updated_at',
+  ],
+  periods: ['id', 'owner_id', 'year', 'month', 'closed_at', 'reopened_at'],
 };
 
 function validateSchema(db) {
   try {
-    const meta = db.prepare('SELECT version FROM schema_meta LIMIT 1').get();
-    if (!meta || Number(meta.version) !== EXPECTED_VERSION) return false;
+    const metaRows = db.prepare('SELECT version FROM schema_meta').all();
+    if (metaRows.length !== 1 || Number(metaRows[0].version) !== EXPECTED_VERSION) return false;
 
     const tables = new Set(
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name),
@@ -167,6 +188,23 @@ function validateSchema(db) {
       if (!required.every((column) => found.has(column))) return false;
     }
 
+    for (const [table, columns] of Object.entries(MONEY_COLUMNS)) {
+      const info = new Map(db.prepare(`PRAGMA table_info(${table})`).all().map((row) => [row.name, String(row.type).toUpperCase()]));
+      for (const column of columns) {
+        if (info.get(column) !== 'INTEGER') return false;
+      }
+    }
+
+    const closingFks = db.prepare('PRAGMA foreign_key_list(closing_adjustments)').all();
+    if (!closingFks.some((fk) => fk.table === 'journal_entries' && fk.from === 'source_entry_id' && String(fk.on_delete).toUpperCase() === 'CASCADE')) {
+      return false;
+    }
+
+    const docSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'vc_documents'").get();
+    if (!docSql || !String(docSql.sql || '').replace(/\s+/g, '').includes('UNIQUE(owner_id,entity_id,document_type_id,folio)')) {
+      return false;
+    }
+
     return true;
   } catch {
     return false;
@@ -175,10 +213,21 @@ function validateSchema(db) {
 
 function applySchema(db) {
   db.pragma('foreign_keys = ON');
+  db.pragma('busy_timeout = 5000');
+  try {
+    db.pragma('journal_mode = WAL');
+  } catch {
+    void 0;
+  }
+  try {
+    db.pragma('synchronous = FULL');
+  } catch {
+    void 0;
+  }
   STATEMENTS.forEach((statement) => db.exec(statement));
   const meta = db.prepare('SELECT COUNT(*) AS count FROM schema_meta').get();
   if (!meta.count) db.prepare('INSERT INTO schema_meta (version) VALUES (?)').run(EXPECTED_VERSION);
   return db;
 }
 
-module.exports = { applySchema, validateSchema, EXPECTED_VERSION, STATEMENTS, REQUIRED_COLUMNS };
+module.exports = { applySchema, validateSchema, EXPECTED_VERSION, STATEMENTS, REQUIRED_COLUMNS, MONEY_COLUMNS };

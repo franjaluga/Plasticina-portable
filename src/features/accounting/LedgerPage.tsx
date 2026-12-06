@@ -55,9 +55,9 @@ export function LedgerPage() {
     { key: 'accountCode', label: 'Cuenta', className: 'font-mono font-semibold' },
     { key: 'accountName', label: 'Nombre Cuenta' },
     { key: 'description', label: 'Glosa', render: (row) => row.description || 'Sin glosa' },
-    { key: 'debit', label: 'Debe', className: 'text-right font-mono', render: (row) => number(row.debit, 2) },
-    { key: 'credit', label: 'Haber', className: 'text-right font-mono', render: (row) => number(row.credit, 2) },
-    { key: 'balance', label: 'Saldo', className: 'text-right font-mono font-bold', render: (row) => number(row.balance, 2) },
+    { key: 'debit', label: 'Debe', className: 'text-right font-mono', render: (row) => number(row.debit, 0) },
+    { key: 'credit', label: 'Haber', className: 'text-right font-mono', render: (row) => number(row.credit, 0) },
+    { key: 'balance', label: 'Saldo', className: 'text-right font-mono font-bold', render: (row) => number(row.balance, 0) },
   ];
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -150,9 +150,9 @@ export function LedgerPage() {
       {rows.length > 0 && (
         <div className="flex justify-end gap-8 rounded-lg border-t-2 border-slate-800 bg-white px-4 py-3 text-xs font-bold text-slate-800">
           <span>TOTALES:</span>
-          <span className="font-mono">Debe {number(totalDebit, 2)}</span>
-          <span className="font-mono">Haber {number(totalCredit, 2)}</span>
-          <span className="font-mono">Saldo {number(balance, 2)}</span>
+          <span className="font-mono">Debe {number(totalDebit, 0)}</span>
+          <span className="font-mono">Haber {number(totalCredit, 0)}</span>
+          <span className="font-mono">Saldo {number(balance, 0)}</span>
         </div>
       )}
     </div>

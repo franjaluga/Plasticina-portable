@@ -1,6 +1,12 @@
 'use strict';
 
-const { num } = require('../utils.cjs');
+const { num, pesosEnteros } = require('../utils.cjs');
+
+function montoEntero(value) {
+  const parsed = pesosEnteros(value);
+  if (parsed === null) throw new Error('Los montos deben ser enteros en pesos, sin decimales.');
+  return parsed;
+}
 
 const KINDS = ['a', 'b', 'c', 'd'];
 
@@ -52,17 +58,34 @@ function create(db, data, timestamp) {
     Number(data.year),
     String(data.date),
     String(data.kind),
-    num(data.amount),
+    montoEntero(data.amount),
     timestamp,
     timestamp,
   );
   return byId(db, Number(result.lastInsertRowid));
 }
 
+function insertWithId(db, data, timestamp) {
+  db.prepare(`INSERT INTO closing_adjustments
+    (id, owner_id, source_entry_id, year, date, kind, amount, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    Number(data.id),
+    Number(data.ownerId),
+    Number(data.sourceEntryId),
+    Number(data.year),
+    String(data.date),
+    String(data.kind),
+    montoEntero(data.amount),
+    timestamp,
+    timestamp,
+  );
+  return byId(db, Number(data.id));
+}
+
 function update(db, id, data) {
   db.prepare('UPDATE closing_adjustments SET kind = ?, amount = ?, updated_at = ? WHERE id = ?').run(
     String(data.kind),
-    num(data.amount),
+    montoEntero(data.amount),
     new Date().toISOString(),
     Number(id),
   );
@@ -99,6 +122,7 @@ module.exports = {
   byId,
   bySourceEntry,
   create,
+  insertWithId,
   update,
   updateSourceEntry,
   remove,

@@ -502,7 +502,7 @@ describe('recorrido de vistas de la aplicación', () => {
       date: `${anio}-11-10`,
       description: 'Gasto rechazado',
       entries: [
-        { accountCode: '50101', debit: 5000, credit: 0 },
+        { accountCode: '4010810', debit: 5000, credit: 0 },
         { accountCode: '1010101', debit: 0, credit: 5000 },
       ],
     });

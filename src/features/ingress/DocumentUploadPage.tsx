@@ -21,7 +21,13 @@ export function DocumentUploadPage() {
       flash('error', 'Selecciona un archivo CSV o TXT.');
       return;
     }
-    const text = await file.text();
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      flash('error', 'No se pudo leer el archivo seleccionado.');
+      return;
+    }
     void run('importGenericCsv', { text })
       .then(() => {
         flash('success', 'Documentos importados correctamente.');

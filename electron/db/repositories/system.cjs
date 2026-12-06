@@ -1,7 +1,7 @@
 'use strict';
 
 const seedAccountsData = require('../seed-accounts.json');
-const { num, today, parseDate, nullable } = require('../utils.cjs');
+const { today, parseDate, nullable, pesosEnteros } = require('../utils.cjs');
 const ownersRepo = require('./owners.cjs');
 const accountsRepo = require('./accounts.cjs');
 const mastersRepo = require('./masters.cjs');
@@ -10,6 +10,7 @@ const journalsRepo = require('./journals.cjs');
 const templatesRepo = require('./templates.cjs');
 const settingsRepo = require('./settings.cjs');
 const closingAdjustmentsRepo = require('./closing-adjustments.cjs');
+const periodsRepo = require('./periods.cjs');
 
 const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
 const NIIF_ESF_CLASSIFICATION_IDS = new Set([
@@ -211,6 +212,12 @@ function pick(row, names, fallback) {
   return fallback;
 }
 
+function enteroOError(value, label) {
+  const parsed = pesosEnteros(value === undefined || value === null ? 0 : value);
+  if (parsed === null) throw new Error(`El respaldo JSON no es válido: ${label} debe ser un monto entero en pesos.`);
+  return parsed;
+}
+
 function getSnapshot(db) {
   const settings = settingsRepo.all(db);
   const owners = ownersRepo.list(db);
@@ -229,6 +236,7 @@ function getSnapshot(db) {
     journals: journalsRepo.list(db),
     journalEntries: journalsRepo.entries.listAll(db),
     closingAdjustments: closingAdjustmentsRepo.listAll(db),
+    periods: periodsRepo.listAll(db),
     templates: templatesRepo.templates.list(db),
     templateItems: templatesRepo.items.list(db),
     settings: {
@@ -238,6 +246,7 @@ function getSnapshot(db) {
       niifEsfMapping: niifEsfMappingFor(db, resolvedOwnerId, accounts),
       niifErrFuncionMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'funcion'),
       niifErrNaturalezaMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'naturaleza'),
+      ownerSettings: Object.fromEntries(Object.keys(settings).filter((key) => key.startsWith('cash_accounts_') || key.startsWith('niif_')).map((key) => [key, settings[key]])),
     },
   };
 }
@@ -272,7 +281,7 @@ function seedIfEmpty(db) {
         name: 'Test',
         isActive: true,
         accountPlanType: 'standard_pyme',
-        startMonth: Number(date.slice(5, 7)),
+        startMonth: 1,
         startYear: Number(date.slice(0, 4)),
       });
       seedAccountsData.forEach((item) => accountsRepo.create(db, {
@@ -301,6 +310,8 @@ function seedIfEmpty(db) {
 
 function clearAll(db) {
   db.exec(`
+    DELETE FROM closing_adjustments;
+    DELETE FROM periods;
     DELETE FROM journal_entries;
     DELETE FROM journals;
     DELETE FROM vc_documents;
@@ -360,13 +371,13 @@ function normalizeSnapshot(raw) {
     folioRef: pick(row, ['folioRef', 'folio_ref'], null),
     tdRef: pick(row, ['tdRef', 'td_ref'], null),
     dateCentralize: nullable(pick(row, ['dateCentralize', 'date_centralize'], null)),
-    net: num(pick(row, ['net'], 0)),
-    exempt: num(pick(row, ['exempt'], 0)),
-    vatRec: num(pick(row, ['vatRec', 'vat_rec'], 0)),
-    vatNoRec: num(pick(row, ['vatNoRec', 'vat_no_rec'], 0)),
-    plusOthTax: num(pick(row, ['plusOthTax', 'plus_oth_tax'], 0)),
-    minusOthTax: num(pick(row, ['minusOthTax', 'minus_oth_tax'], 0)),
-    total: num(pick(row, ['total'], 0)),
+    net: enteroOError(pick(row, ['net'], 0), 'net'),
+    exempt: enteroOError(pick(row, ['exempt'], 0), 'exempt'),
+    vatRec: enteroOError(pick(row, ['vatRec', 'vat_rec'], 0), 'vat_rec'),
+    vatNoRec: enteroOError(pick(row, ['vatNoRec', 'vat_no_rec'], 0), 'vat_no_rec'),
+    plusOthTax: enteroOError(pick(row, ['plusOthTax', 'plus_oth_tax'], 0), 'plus_oth_tax'),
+    minusOthTax: enteroOError(pick(row, ['minusOthTax', 'minus_oth_tax'], 0), 'minus_oth_tax'),
+    total: enteroOError(pick(row, ['total'], 0), 'total'),
   }));
   const journals = collection('journals', 'journals').map((row) => ({
     id: Number(pick(row, ['id'], 0)),
@@ -381,8 +392,8 @@ function normalizeSnapshot(raw) {
     entryNumber: Number(pick(row, ['entryNumber', 'entry_number'], 1)),
     date: String(pick(row, ['date'], '')),
     description: nullable(pick(row, ['description'], null)),
-    totalDebit: num(pick(row, ['totalDebit', 'total_debit'], 0)),
-    totalCredit: num(pick(row, ['totalCredit', 'total_credit'], 0)),
+    totalDebit: enteroOError(pick(row, ['totalDebit', 'total_debit'], 0), 'total_debit'),
+    totalCredit: enteroOError(pick(row, ['totalCredit', 'total_credit'], 0), 'total_credit'),
     isBalanced: Boolean(pick(row, ['isBalanced', 'is_balanced'], true)),
   }));
   const journalEntries = collection('journalEntries', 'journal_entries').map((row) => ({
@@ -390,11 +401,30 @@ function normalizeSnapshot(raw) {
     journalId: Number(pick(row, ['journalId', 'journal_id'], 0)),
     accountCode: String(pick(row, ['accountCode', 'account_code'], '')),
     componentName: String(pick(row, ['componentName', 'component_name'], 'manual')),
-    debit: num(pick(row, ['debit'], 0)),
-    credit: num(pick(row, ['credit'], 0)),
+    debit: enteroOError(pick(row, ['debit'], 0), 'debit'),
+    credit: enteroOError(pick(row, ['credit'], 0), 'credit'),
     taxBaseOverride: pick(row, ['taxBaseOverride', 'tax_base_override'], null) === null
       ? null
-      : num(pick(row, ['taxBaseOverride', 'tax_base_override'], null)),
+      : enteroOError(pick(row, ['taxBaseOverride', 'tax_base_override'], null), 'tax_base_override'),
+  }));
+  const closingAdjustments = collection('closingAdjustments', 'closing_adjustments').map((row) => ({
+    id: Number(pick(row, ['id'], 0)),
+    ownerId: Number(pick(row, ['ownerId', 'owner_id'], 0)),
+    sourceEntryId: Number(pick(row, ['sourceEntryId', 'source_entry_id'], 0)),
+    year: Number(pick(row, ['year'], 0)),
+    date: String(pick(row, ['date'], '')),
+    kind: String(pick(row, ['kind'], '')),
+    amount: enteroOError(pick(row, ['amount'], 0), 'amount'),
+  }));
+  const periods = collection('periods', 'periods').map((row) => ({
+    id: Number(pick(row, ['id'], 0)),
+    ownerId: Number(pick(row, ['ownerId', 'owner_id'], 0)),
+    year: Number(pick(row, ['year'], 0)),
+    month: Number(pick(row, ['month'], 0)),
+    closedAt: String(pick(row, ['closedAt', 'closed_at'], '')),
+    reopenedAt: pick(row, ['reopenedAt', 'reopened_at'], null) === null
+      ? null
+      : String(pick(row, ['reopenedAt', 'reopened_at'], null)),
   }));
   const templates = collection('templates', 'templates').map((row) => ({
     id: Number(pick(row, ['id'], 0)),
@@ -417,6 +447,12 @@ function normalizeSnapshot(raw) {
       .map((code) => String(code === null || code === undefined ? '' : code).trim())
       .filter((code) => code !== '')
     : null;
+  const ownerSettingsRaw = pick(settings, ['ownerSettings'], null);
+  const ownerSettings = ownerSettingsRaw && typeof ownerSettingsRaw === 'object' && !Array.isArray(ownerSettingsRaw)
+    ? Object.fromEntries(Object.entries(ownerSettingsRaw)
+      .filter(([key]) => key.startsWith('cash_accounts_') || key.startsWith('niif_'))
+      .map(([key, value]) => [key, value === null || value === undefined ? null : String(value)]))
+    : {};
   return {
     owners,
     accounts,
@@ -425,6 +461,8 @@ function normalizeSnapshot(raw) {
     documents,
     journals,
     journalEntries,
+    closingAdjustments,
+    periods,
     templates,
     templateItems,
     settings: {
@@ -433,12 +471,82 @@ function normalizeSnapshot(raw) {
         ? null
         : Number(activeOwnerIdRaw),
       cashAccountCodes,
+      ownerSettings,
     },
   };
 }
 
+function validateNormalized(snapshot) {
+  const fail = (message) => { throw new Error(`El respaldo no es válido: ${message}`); };
+  const checkUniqueIds = (rows, label) => {
+    const seen = new Set();
+    rows.forEach((row) => {
+      if (!Number.isInteger(row.id) || row.id <= 0) fail(`${label} tiene un identificador inválido.`);
+      if (seen.has(row.id)) fail(`${label} tiene identificadores duplicados.`);
+      seen.add(row.id);
+    });
+  };
+  checkUniqueIds(snapshot.owners, 'Las empresas');
+  checkUniqueIds(snapshot.accounts, 'Las cuentas');
+  checkUniqueIds(snapshot.documents, 'Los documentos');
+  checkUniqueIds(snapshot.journals, 'Los asientos');
+  checkUniqueIds(snapshot.journalEntries, 'Las líneas de asiento');
+  checkUniqueIds(snapshot.closingAdjustments, 'Los ajustes al cierre');
+  checkUniqueIds(snapshot.periods, 'Los períodos');
+
+  const ownerIds = new Set(snapshot.owners.map((row) => row.id));
+  const accountCodesByOwner = new Map();
+  snapshot.accounts.forEach((account) => {
+    if (!ownerIds.has(account.ownerId)) fail('Existe una cuenta sin empresa asociada.');
+    if (!['activo', 'pasivo', 'patrimonio', 'perdida', 'ganancia'].includes(account.category)) fail('Existe una cuenta con categoría inválida.');
+    if (!accountCodesByOwner.has(account.ownerId)) accountCodesByOwner.set(account.ownerId, new Set());
+    accountCodesByOwner.get(account.ownerId).add(account.code);
+  });
+  snapshot.documents.forEach((document) => {
+    if (!ownerIds.has(document.ownerId)) fail('Existe un documento sin empresa asociada.');
+    const components = document.net + document.exempt + document.vatRec + document.vatNoRec
+      + document.plusOthTax - document.minusOthTax;
+    if (components !== document.total) fail(`El documento folio ${document.folio} no cuadra con sus componentes.`);
+  });
+  const journalById = new Map(snapshot.journals.map((row) => [row.id, row]));
+  const entryById = new Map(snapshot.journalEntries.map((row) => [row.id, row]));
+  const sums = new Map();
+  snapshot.journalEntries.forEach((entry) => {
+    const journal = journalById.get(entry.journalId);
+    if (!journal) fail('Existe una línea de asiento sin asiento asociado.');
+    const codes = accountCodesByOwner.get(journal.ownerId) || new Set();
+    if (!codes.has(entry.accountCode)) fail(`La cuenta ${entry.accountCode} no existe para la empresa del asiento.`);
+    if (entry.debit < 0 || entry.credit < 0) fail('Existe una línea con monto negativo.');
+    if (!sums.has(entry.journalId)) sums.set(entry.journalId, { debit: 0, credit: 0 });
+    const total = sums.get(entry.journalId);
+    total.debit += entry.debit;
+    total.credit += entry.credit;
+  });
+  snapshot.journals.forEach((journal) => {
+    if (!ownerIds.has(journal.ownerId)) fail('Existe un asiento sin empresa asociada.');
+    const total = sums.get(journal.id) || { debit: 0, credit: 0 };
+    if (total.debit !== total.credit) fail(`El asiento ${journal.entryNumber} del año ${journal.year} no está cuadrado.`);
+    if (journal.totalDebit !== total.debit || journal.totalCredit !== total.credit) {
+      fail(`Los totales del asiento ${journal.entryNumber} no coinciden con sus líneas.`);
+    }
+  });
+  snapshot.closingAdjustments.forEach((adjustment) => {
+    if (!['a', 'b', 'c', 'd'].includes(adjustment.kind)) fail('Existe un ajuste al cierre con tipo inválido.');
+    const entry = entryById.get(adjustment.sourceEntryId);
+    if (!entry) fail('Existe un ajuste al cierre sin movimiento de origen.');
+    const journal = journalById.get(entry.journalId);
+    if (!journal || journal.ownerId !== adjustment.ownerId) fail('Existe un ajuste al cierre de otra empresa.');
+  });
+  snapshot.periods.forEach((period) => {
+    if (!ownerIds.has(period.ownerId)) fail('Existe un período sin empresa asociada.');
+    if (!Number.isInteger(period.month) || period.month < 1 || period.month > 12) fail('Existe un período con mes inválido.');
+    if (!Number.isInteger(period.year) || period.year < 2000) fail('Existe un período con año inválido.');
+  });
+}
+
 function replace(db, rawSnapshot) {
   const snapshot = normalizeSnapshot(rawSnapshot);
+  validateNormalized(snapshot);
   return db.transaction(() => {
     clearAll(db);
     const documentTypes = snapshot.documentTypes.slice();
@@ -462,6 +570,13 @@ function replace(db, rawSnapshot) {
     snapshot.documents.forEach((row) => documentsRepo.insertWithId(db, row));
     snapshot.journals.forEach((row) => journalsRepo.insertWithId(db, row, timestamp));
     snapshot.journalEntries.forEach((row) => journalsRepo.entries.insertWithId(db, row, timestamp));
+    snapshot.closingAdjustments.forEach((row) => closingAdjustmentsRepo.insertWithId(db, row, timestamp));
+    snapshot.periods.forEach((row) => {
+      db.prepare(`INSERT INTO periods (id, owner_id, year, month, closed_at, reopened_at)
+        VALUES (?, ?, ?, ?, ?, ?)`).run(
+        row.id, row.ownerId, row.year, row.month, row.closedAt || timestamp, row.reopenedAt,
+      );
+    });
     const active = snapshot.owners.find((owner) => owner.id === snapshot.settings.activeOwnerId);
     if (active) ownersRepo.setActiveOnly(db, active.id);
     settingsRepo.set(db, 'working_year', snapshot.settings.workingYear);
@@ -473,6 +588,9 @@ function replace(db, rawSnapshot) {
         JSON.stringify(snapshot.settings.cashAccountCodes),
       );
     }
+    Object.entries(snapshot.settings.ownerSettings || {}).forEach(([key, value]) => {
+      settingsRepo.set(db, key, value);
+    });
     return getSnapshot(db);
   })();
 }
