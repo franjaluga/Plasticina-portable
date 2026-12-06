@@ -345,6 +345,56 @@ describe('servicio de base de datos', () => {
     expect(vacio).not.toContain('Asiento manual');
   });
 
+  it('genera, edita y elimina ajustes al cierre art. 21 enlazados al movimiento origen', () => {
+    const anio = servicio.getSnapshot().settings.workingYear;
+    servicio.setCashAccounts({ codes: ['1010101'] });
+    servicio.createManualJournal({
+      date: `${anio}-11-10`,
+      description: 'Gasto rechazado',
+      entries: [
+        { accountCode: '50101', debit: 5000, credit: 0 },
+        { accountCode: '1010101', debit: 0, credit: 5000 },
+      ],
+    });
+    const manual = (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101' && entry.credit === 5000)!;
+
+    const conAjuste = servicio.setCashBookTaxBaseExpanded({
+      entryId: manual.id, taxBase: -5000, kind: 'a',
+    }) as Snapshot;
+    expect(conAjuste.journalEntries.find((entry) => entry.id === manual.id)?.taxBaseOverride).toBe(-5000);
+    expect(conAjuste.closingAdjustments).toHaveLength(1);
+    expect(conAjuste.closingAdjustments[0]).toMatchObject({
+      sourceEntryId: manual.id, kind: 'a', amount: -5000, year: anio, date: `${anio}-12-31`,
+    });
+    const ajusteId = conAjuste.closingAdjustments[0].id;
+    expect(() => servicio.setCashBookTaxBaseExpanded({ entryId: manual.id, taxBase: -5000, kind: 'b' }))
+      .toThrow(/ya tiene un ajuste al cierre/);
+    expect(() => servicio.setCashBookTaxBase({ entryId: manual.id, taxBase: -4000 }))
+      .toThrow(/ajuste al cierre asociado/);
+
+    const editado = servicio.updateClosingAdjustment({ id: ajusteId, kind: 'c', amount: -6000 }) as Snapshot;
+    expect(editado.closingAdjustments[0]).toMatchObject({ kind: 'c', amount: -6000 });
+    expect(editado.journalEntries.find((entry) => entry.id === manual.id)?.taxBaseOverride).toBe(-6000);
+    expect(() => servicio.updateClosingAdjustment({ id: ajusteId, kind: 'c', amount: -6000.5 }))
+      .toThrow(/número entero/);
+
+    const texto = servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    }) as string;
+    expect(texto).toContain('Ajuste al cierre');
+    expect(texto).toContain('Art. 21 no gravado inciso segundo');
+    expect(texto).toContain('Reposición art. 21 (a/c);6000');
+
+    servicio.deleteClosingAdjustment({ id: ajusteId });
+    const revertido = servicio.getSnapshot() as Snapshot;
+    expect(revertido.closingAdjustments).toHaveLength(0);
+    expect(revertido.journalEntries.find((entry) => entry.id === manual.id)?.taxBaseOverride).toBeNull();
+    expect(() => servicio.exportCsv({
+      kind: 'cash-book', params: { month: 11, year: anio },
+    })).toThrow(/sin determinar/);
+  });
+
   it('guarda equivalencias NIIF por empresa y genera el estado de situación financiera', () => {
     servicio.createDocument(documento());
     const id = (servicio.getSnapshot() as Snapshot).documents[0].id;

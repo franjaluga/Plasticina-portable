@@ -77,6 +77,18 @@ export interface JournalEntry {
   taxBaseOverride: number | null;
 }
 
+export type ClosingAdjustmentKind = 'a' | 'b' | 'c' | 'd';
+
+export interface ClosingAdjustment {
+  id: number;
+  ownerId: number;
+  sourceEntryId: number;
+  year: number;
+  date: string;
+  kind: ClosingAdjustmentKind;
+  amount: number;
+}
+
 export interface Template {
   id: number;
   slug: string;
@@ -112,6 +124,7 @@ export interface Snapshot {
   documents: VcDocument[];
   journals: Journal[];
   journalEntries: JournalEntry[];
+  closingAdjustments: ClosingAdjustment[];
   templates: Template[];
   templateItems: TemplateItem[];
   settings: Settings;
@@ -278,6 +291,17 @@ export interface PlasticinaApi {
   importGenericCsv(payload: { text: string }): Promise<Snapshot>;
   setCashAccounts(payload: { codes: string[] }): Promise<Snapshot>;
   setCashBookTaxBase(payload: { entryId: number; taxBase: number | null }): Promise<Snapshot>;
+  setCashBookTaxBaseExpanded(payload: {
+    entryId: number;
+    taxBase: number;
+    kind: ClosingAdjustmentKind;
+  }): Promise<Snapshot>;
+  updateClosingAdjustment(payload: {
+    id: number;
+    kind: ClosingAdjustmentKind;
+    amount: number;
+  }): Promise<Snapshot>;
+  deleteClosingAdjustment(payload: { id: number }): Promise<Snapshot>;
   exportCsv(payload: { kind: CsvKind; params?: Record<string, unknown> }): Promise<string>;
   exportJson(): Promise<string>;
   importJson(payload: { text: string }): Promise<Snapshot>;

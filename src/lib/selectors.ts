@@ -2,12 +2,15 @@ import { monthEnd } from './format';
 import type {
   Account,
   Category,
+  ClosingAdjustmentKind,
   Journal,
   JournalEntry,
   Owner,
   Snapshot,
   VcDocument,
 } from '../types/api';
+
+export type { ClosingAdjustmentKind } from '../types/api';
 
 export interface DocumentRow extends VcDocument {
   entityName: string;
@@ -624,10 +627,40 @@ export interface CashBookControlRow {
   status: CashBookStatus;
 }
 
+export const CLOSING_ADJUSTMENT_LABELS: Record<ClosingAdjustmentKind, string> = {
+  a: 'Art. 21 no afecto inciso primero',
+  b: 'Art. 21 afecto inciso primero',
+  c: 'Art. 21 no gravado inciso segundo',
+  d: 'Art. 21 inciso tercero',
+};
+
+export interface CashBookClosingRow {
+  id: number;
+  kind: ClosingAdjustmentKind;
+  label: string;
+  date: string;
+  year: number;
+  amount: number;
+  repositionAmount: number;
+  sourceEntryId: number;
+  sourceJournalId: number;
+  sourceDate: string;
+  sourceGlosa: string;
+  sourceFlowTotal: number;
+}
+
+export interface CashBookClosingSummary {
+  adjustments: CashBookClosingRow[];
+  repositionAC: number;
+  base40: number;
+  tax40: number;
+}
+
 export interface CashBookReport {
   movements: CashBookMovement[];
   totals: CashBookTotals;
   control: CashBookControlRow[];
+  closing: CashBookClosingSummary;
 }
 
 function roundCash(value: number): number {
@@ -644,7 +677,14 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
     taxableOutflow: 0,
     taxableResult: 0,
   };
-  if (!owner) return { movements: [], totals, control: [] };
+  if (!owner) {
+    return {
+      movements: [],
+      totals,
+      control: [],
+      closing: { adjustments: [], repositionAC: 0, base40: 0, tax40: 0 },
+    };
+  }
 
   const configured = Array.isArray(snapshot.settings.cashAccountCodes)
     ? snapshot.settings.cashAccountCodes
@@ -795,5 +835,45 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
   totals.flowBalance = roundCash(totals.inflow + totals.outflow);
   totals.taxableResult = roundCash(totals.taxableInflow + totals.taxableOutflow);
 
-  return { movements, totals, control };
+  const closingAdjustments: CashBookClosingRow[] = (snapshot.closingAdjustments ?? [])
+    .filter((item) => item.ownerId === owner.id && item.year === year)
+    .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
+    .map((item) => {
+      const entry = snapshot.journalEntries.find((candidate) => candidate.id === item.sourceEntryId);
+      const journal = entry
+        ? snapshot.journals.find((candidate) => candidate.id === entry.journalId)
+        : undefined;
+      return {
+        id: item.id,
+        kind: item.kind,
+        label: CLOSING_ADJUSTMENT_LABELS[item.kind],
+        date: item.date,
+        year: item.year,
+        amount: roundCash(item.amount),
+        repositionAmount: roundCash(-item.amount),
+        sourceEntryId: item.sourceEntryId,
+        sourceJournalId: journal?.id ?? 0,
+        sourceDate: journal?.date ?? '',
+        sourceGlosa: (journal?.description ?? '').trim() || 'Asiento manual',
+        sourceFlowTotal: entry ? roundCash(entry.debit !== 0 ? entry.debit : -entry.credit) : 0,
+      };
+    });
+  const repositionAC = roundCash(
+    closingAdjustments
+      .filter((item) => item.kind === 'a' || item.kind === 'c')
+      .reduce((sum, item) => sum + item.repositionAmount, 0),
+  );
+  const base40 = roundCash(
+    closingAdjustments
+      .filter((item) => item.kind === 'b')
+      .reduce((sum, item) => sum + item.repositionAmount, 0),
+  );
+  const closing: CashBookClosingSummary = {
+    adjustments: closingAdjustments,
+    repositionAC,
+    base40,
+    tax40: roundCash(base40 * 0.4),
+  };
+
+  return { movements, totals, control, closing };
 }

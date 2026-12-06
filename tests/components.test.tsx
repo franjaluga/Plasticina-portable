@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { AccountPicker } from '../src/components/AccountPicker';
+import { Modal } from '../src/components/Modal';
 import { Select } from '../src/components/Select';
 import type { AccountOption } from '../src/components/types';
 
@@ -59,6 +60,48 @@ function PickerControlado({
     </form>
   );
 }
+
+function ModalConEntrada({ onCerrar }: { onCerrar?: () => void }) {
+  const [abierto, setAbierto] = useState(false);
+  const [texto, setTexto] = useState('');
+  return (
+    <>
+      <button type="button" onClick={() => setAbierto(true)}>Abrir modal</button>
+      <Modal
+        open={abierto}
+        title="Prueba"
+        onClose={() => {
+          setAbierto(false);
+          onCerrar?.();
+        }}
+      >
+        <input
+          aria-label="Texto modal"
+          value={texto}
+          onChange={(event) => setTexto(event.currentTarget.value)}
+        />
+      </Modal>
+    </>
+  );
+}
+
+describe('Modal', () => {
+  it('no roba el foco del input mientras se digita y Escape sigue cerrando', () => {
+    const cierre = vi.fn();
+    render(<ModalConEntrada onCerrar={cierre} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir modal' }));
+    const entrada = screen.getByRole('textbox', { name: 'Texto modal' }) as HTMLInputElement;
+    entrada.focus();
+    for (const paso of ['-', '-2', '-25', '-250']) {
+      fireEvent.change(entrada, { target: { value: paso } });
+      expect(entrada.value).toBe(paso);
+      expect(document.activeElement).toBe(entrada);
+    }
+    fireEvent.keyDown(entrada, { key: 'Escape' });
+    expect(cierre).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
 
 describe('componentes de selección', () => {
   it('selecciona una opción con el mouse y actualiza el campo oculto', () => {

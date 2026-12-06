@@ -10,6 +10,7 @@ const instantanea = {
   documents: [],
   journals: [],
   journalEntries: [],
+  closingAdjustments: [],
   templates: [],
   templateItems: [],
   settings: { workingYear: 2026, activeOwnerId: null, cashAccountCodes: [], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },

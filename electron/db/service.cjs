@@ -13,6 +13,7 @@ const documentsRepo = require('./repositories/documents.cjs');
 const journalsRepo = require('./repositories/journals.cjs');
 const templatesRepo = require('./repositories/templates.cjs');
 const settingsRepo = require('./repositories/settings.cjs');
+const closingAdjustmentsRepo = require('./repositories/closing-adjustments.cjs');
 
 const CATEGORIES = new Set(accountsRepo.CATEGORIES);
 const MAX_IMPORT_ROWS = 2000;
@@ -394,21 +395,96 @@ function createService(db) {
     return snapshot();
   }
 
-  function setCashBookTaxBase(payload) {
-    const source = payload || {};
-    const owner = requireActiveOwner();
-    const entry = journalsRepo.entries.find(db, source.entryId);
+  function findCashBookEntry(entryId, owner) {
+    const entry = journalsRepo.entries.find(db, entryId);
     utils.assert(entry, 'Movimiento del libro de caja no encontrado.');
     const journal = journalsRepo.find(db, entry.journalId);
     utils.assert(journal && journal.ownerId === owner.id, 'El movimiento no pertenece a la empresa activa.');
     utils.assert(journal.refDocPayed === null, 'Solo los movimientos sin documento pueden definirse manualmente.');
+    return { entry, journal };
+  }
+
+  function readClosingAmount(source) {
+    const raw = source.amount !== undefined ? source.amount : source.taxBase;
+    utils.assert(raw !== null && raw !== undefined && String(raw).trim() !== '',
+      'El monto que afecta la base imponible debe ser un número entero.');
+    const parsed = utils.parseAmount(raw);
+    utils.assert(Number.isInteger(parsed), 'El monto que afecta la base imponible debe ser un número entero.');
+    return parsed;
+  }
+
+  function assertClosingKind(kind) {
+    utils.assert(closingAdjustmentsRepo.KINDS.includes(kind), 'Selecciona el tipo de ajuste al cierre (art. 21).');
+    return kind;
+  }
+
+  function setCashBookTaxBase(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const { entry } = findCashBookEntry(source.entryId, owner);
     let value = null;
     if (source.taxBase !== null && source.taxBase !== undefined && String(source.taxBase).trim() !== '') {
       const parsed = utils.parseAmount(source.taxBase);
       utils.assert(Number.isFinite(parsed), 'El monto que afecta la base imponible debe ser numérico.');
       value = utils.round2(parsed);
     }
+    utils.assert(!closingAdjustmentsRepo.bySourceEntry(db, entry.id),
+      'Este movimiento tiene un ajuste al cierre asociado; edítalo o elimínalo desde Ajustes al cierre.');
     run(() => journalsRepo.entries.setTaxBaseOverride(db, entry.id, value));
+    return snapshot();
+  }
+
+  function setCashBookTaxBaseExpanded(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const { entry, journal } = findCashBookEntry(source.entryId, owner);
+    const kind = assertClosingKind(source.kind);
+    const amount = readClosingAmount(source);
+    utils.assert(!closingAdjustmentsRepo.bySourceEntry(db, entry.id),
+      'Este movimiento ya tiene un ajuste al cierre asociado.');
+    const year = Number(journal.date.slice(0, 4));
+    const date = utils.monthEnd(year, 12);
+    run(() => {
+      journalsRepo.entries.setTaxBaseOverride(db, entry.id, amount);
+      closingAdjustmentsRepo.create(db, {
+        ownerId: owner.id,
+        sourceEntryId: entry.id,
+        year,
+        date,
+        kind,
+        amount,
+      }, new Date().toISOString());
+    });
+    return snapshot();
+  }
+
+  function updateClosingAdjustment(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const adjustment = closingAdjustmentsRepo.byId(db, source.id);
+    utils.assert(adjustment, 'Ajuste al cierre no encontrado.');
+    utils.assert(adjustment.ownerId === owner.id, 'El ajuste al cierre no pertenece a la empresa activa.');
+    const kind = assertClosingKind(source.kind);
+    const amount = readClosingAmount(source);
+    const entry = journalsRepo.entries.find(db, adjustment.sourceEntryId);
+    utils.assert(entry, 'Movimiento de origen del ajuste al cierre no encontrado.');
+    run(() => {
+      closingAdjustmentsRepo.update(db, adjustment.id, { kind, amount });
+      journalsRepo.entries.setTaxBaseOverride(db, entry.id, amount);
+    });
+    return snapshot();
+  }
+
+  function deleteClosingAdjustment(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const adjustment = closingAdjustmentsRepo.byId(db, source.id);
+    utils.assert(adjustment, 'Ajuste al cierre no encontrado.');
+    utils.assert(adjustment.ownerId === owner.id, 'El ajuste al cierre no pertenece a la empresa activa.');
+    run(() => {
+      closingAdjustmentsRepo.remove(db, adjustment.id);
+      journalsRepo.entries.setTaxBaseOverride(db, adjustment.sourceEntryId, null);
+    });
     return snapshot();
   }
 
@@ -724,6 +800,12 @@ function createService(db) {
     const normalized = normalizeEntries(source.entries, 'manual');
     const previous = journalsRepo.entries.byJournal(db, journal.id)
       .filter((entry) => entry.taxBaseOverride !== null);
+    const linkedByOldEntry = new Map(
+      closingAdjustmentsRepo.listAll(db)
+        .filter((item) => previous.some((old) => old.id === item.sourceEntryId))
+        .map((item) => [item.sourceEntryId, item]),
+    );
+    const transferred = new Set();
     const timestamp = new Date().toISOString();
     run(() => {
       journalsRepo.entries.removeByJournal(db, journal.id);
@@ -732,9 +814,18 @@ function createService(db) {
         const index = previous.findIndex((old) => old.accountCode === created.accountCode
           && old.debit === created.debit && old.credit === created.credit);
         if (index >= 0) {
-          journalsRepo.entries.setTaxBaseOverride(db, created.id, previous[index].taxBaseOverride);
+          const old = previous[index];
+          journalsRepo.entries.setTaxBaseOverride(db, created.id, old.taxBaseOverride);
           previous.splice(index, 1);
+          const linked = linkedByOldEntry.get(old.id);
+          if (linked) {
+            closingAdjustmentsRepo.updateSourceEntry(db, linked.id, created.id);
+            transferred.add(linked.id);
+          }
         }
+      });
+      linkedByOldEntry.forEach((item) => {
+        if (!transferred.has(item.id)) closingAdjustmentsRepo.remove(db, item.id);
       });
       journalsRepo.update(db, journal.id, {
         date,
@@ -755,11 +846,16 @@ function createService(db) {
       if (source.withDocument && journal.vcDocumentId) {
         const documentId = journal.vcDocumentId;
         const ids = journalsRepo.relatedIds(db, documentId);
+        const entryIds = journalsRepo.entries.listAll(db)
+          .filter((entry) => ids.includes(entry.journalId)).map((entry) => entry.id);
+        closingAdjustmentsRepo.removeBySourceEntryIds(db, entryIds);
         journalsRepo.entries.removeMany(db, ids);
         journalsRepo.removeMany(db, ids);
         documentsRepo.remove(db, documentId);
         return;
       }
+      const entryIds = journalsRepo.entries.byJournal(db, journal.id).map((entry) => entry.id);
+      closingAdjustmentsRepo.removeBySourceEntryIds(db, entryIds);
       journalsRepo.entries.removeByJournal(db, journal.id);
       journalsRepo.remove(db, journal.id);
     });
@@ -1849,6 +1945,7 @@ function createService(db) {
     ]];
     const totals = { inflow: 0, outflow: 0, taxableInflow: 0, taxableOutflow: 0 };
     const control = [];
+    let closingRepositionAC = 0;
     if (owner) {
       const cashCodes = new Set(Array.isArray(snap.settings.cashAccountCodes) ? snap.settings.cashAccountCodes : []);
       const documents = new Map();
@@ -1943,6 +2040,27 @@ function createService(db) {
               }
             });
         });
+      if (month === 12) {
+        (snap.closingAdjustments || [])
+          .filter((item) => item.ownerId === owner.id && item.year === year && ['a', 'c'].includes(item.kind))
+          .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
+          .forEach((item) => {
+            const reposition = utils.round2(-item.amount);
+            closingRepositionAC = utils.round2(closingRepositionAC + reposition);
+            correlative += 1;
+            rows.push([
+              correlative,
+              reposition >= 0 ? 1 : 2,
+              '',
+              'Ajuste al cierre',
+              '',
+              utils.formatDate(item.date),
+              closingAdjustmentsRepo.LABELS[item.kind] || item.kind,
+              0,
+              reposition,
+            ]);
+          });
+      }
       if (undetermined > 0) {
         const pendientes = undetermined === 1
           ? '1 movimiento sin determinar su efecto en la base imponible'
@@ -1991,6 +2109,12 @@ function createService(db) {
       utils.round2(totals.taxableOutflow),
       utils.round2(totals.taxableInflow + totals.taxableOutflow),
     ]);
+    if (month === 12 && closingRepositionAC !== 0) {
+      rows.push(['Reposición art. 21 (a/c)', closingRepositionAC]);
+      rows.push(['Resultado Neto con reposición', utils.round2(
+        totals.taxableInflow + totals.taxableOutflow + closingRepositionAC,
+      )]);
+    }
     rows.push([]);
     rows.push(['Control de Documentos']);
     rows.push([
@@ -2120,6 +2244,9 @@ function createService(db) {
     setWorkingYear,
     setCashAccounts,
     setCashBookTaxBase,
+    setCashBookTaxBaseExpanded,
+    updateClosingAdjustment,
+    deleteClosingAdjustment,
     setNiifEsfMapping,
     setNiifErrMapping,
     createOwner,

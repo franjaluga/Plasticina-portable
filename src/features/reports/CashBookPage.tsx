@@ -8,16 +8,23 @@ import {
   DataTable,
   Field,
   Icon,
+  Modal,
 } from '../../components';
 import type { DataTableColumn } from '../../components';
 import { currentYear, date, money, monthName } from '../../lib/format';
 import {
+  CLOSING_ADJUSTMENT_LABELS,
   DEFAULT_CASH_ACCOUNT_CODES,
   accountsFor,
   activeOwner,
   cashBook,
 } from '../../lib/selectors';
-import type { CashBookControlRow, CashBookMovement } from '../../lib/selectors';
+import type {
+  CashBookClosingRow,
+  CashBookControlRow,
+  CashBookMovement,
+  ClosingAdjustmentKind,
+} from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
 function downloadCsv(text: string, filename: string) {
@@ -31,6 +38,13 @@ function downloadCsv(text: string, filename: string) {
   anchor.remove();
   URL.revokeObjectURL(url);
 }
+
+const closingDestination: Record<ClosingAdjustmentKind, string> = {
+  a: 'Resultado de diciembre',
+  b: 'Base impuesto adicional 40%',
+  c: 'Resultado de diciembre',
+  d: 'Base gasto rechazado que afecta a los dueños',
+};
 
 const statusClass: Record<string, string> = {
   Conciliado: 'bg-emerald-100 text-emerald-700',
@@ -46,6 +60,16 @@ export function CashBookPage() {
   const [baseDrafts, setBaseDrafts] = useState<Record<number, string>>({});
   const [savingEntry, setSavingEntry] = useState<number | null>(null);
   const [editingEntry, setEditingEntry] = useState<number | null>(null);
+  const [assistantRow, setAssistantRow] = useState<CashBookMovement | null>(null);
+  const [assistantOption, setAssistantOption] = useState<'flujo' | 'cero' | 'otro' | 'ampliado'>('flujo');
+  const [assistantValue, setAssistantValue] = useState('');
+  const [assistantKind, setAssistantKind] = useState<ClosingAdjustmentKind | null>(null);
+  const [overflowValue, setOverflowValue] = useState<number | null>(null);
+  const [editingAdjustment, setEditingAdjustment] = useState<CashBookClosingRow | null>(null);
+  const [editKind, setEditKind] = useState<ClosingAdjustmentKind>('a');
+  const [editAmount, setEditAmount] = useState('');
+  const [editOverflowValue, setEditOverflowValue] = useState<number | null>(null);
+  const [savingAdjustment, setSavingAdjustment] = useState(false);
 
   const year = Number(searchParams.get('year')) || snapshot?.settings.workingYear || currentYear();
   const month = Number(searchParams.get('month')) || Number(new Date().toISOString().slice(5, 7));
@@ -67,6 +91,9 @@ export function CashBookPage() {
 
   const undeterminedCount = report.movements.filter((row) => row.taxBaseUndetermined).length;
   const hasManualMovements = report.movements.some((row) => row.source === 'asiento');
+  const closingByEntry = new Map(
+    snapshot.closingAdjustments.map((item) => [item.sourceEntryId, item]),
+  );
   const canExport = undeterminedCount === 0;
   const exportBlockedHint = 'Determina todos los movimientos de la base imponible para emitir el reporte 14D.';
 
@@ -115,26 +142,44 @@ export function CashBookPage() {
   const goBack = () => navigate('/reports/cash-book/context');
   const csvHref = `/reports/cash-book/export-csv?year=${year}&month=${month}`;
 
-  const saveTaxBase = (row: CashBookMovement, raw: string) => {
-    const text = raw.trim();
-    const value = text === '' ? null : Number(text.replace(',', '.'));
-    if (value !== null && !Number.isFinite(value)) {
-      flash('error', 'Ingresa un monto numérico válido para la base imponible.');
-      return;
-    }
+  const saveTaxBaseValue = (
+    row: CashBookMovement,
+    value: number | null,
+    onSaved?: () => void,
+    closingKind?: ClosingAdjustmentKind,
+  ) => {
     setSavingEntry(row.entryId);
-    void run('setCashBookTaxBase', { entryId: row.entryId, taxBase: value })
+    const request = closingKind !== undefined
+      ? run('setCashBookTaxBaseExpanded', { entryId: row.entryId, taxBase: value ?? 0, kind: closingKind })
+      : run('setCashBookTaxBase', { entryId: row.entryId, taxBase: value });
+    void request
       .then(() => {
-        flash('success', 'Base imponible guardada.');
+        flash(
+          'success',
+          closingKind !== undefined
+            ? 'Base imponible guardada y ajuste al cierre generado.'
+            : 'Base imponible guardada.',
+        );
         setBaseDrafts((current) => {
           const next = { ...current };
           delete next[row.entryId];
           return next;
         });
         setEditingEntry((current) => (current === row.entryId ? null : current));
+        onSaved?.();
       })
       .catch(() => {})
       .finally(() => setSavingEntry(null));
+  };
+
+  const saveTaxBase = (row: CashBookMovement, raw: string) => {
+    const text = raw.trim();
+    const value = text === '' ? null : Number(text.replace(',', '.'));
+    if (value !== null && (!Number.isFinite(value) || !Number.isInteger(value))) {
+      flash('error', 'Ingresa un número entero válido para la base imponible.');
+      return;
+    }
+    saveTaxBaseValue(row, value);
   };
 
   const draftFor = (row: CashBookMovement) => baseDrafts[row.entryId]
@@ -148,6 +193,119 @@ export function CashBookPage() {
       return next;
     });
   };
+
+  const assistantSaving = assistantRow !== null && savingEntry === assistantRow.entryId;
+
+  const openAssistant = (row: CashBookMovement) => {
+    setAssistantRow(row);
+    setAssistantOption('flujo');
+    setAssistantValue(draftFor(row));
+    setAssistantKind(null);
+    setOverflowValue(null);
+  };
+
+  const closeAssistant = () => {
+    if (assistantSaving) return;
+    setAssistantRow(null);
+    setOverflowValue(null);
+  };
+
+  const applyAssistant = () => {
+    const row = assistantRow;
+    if (!row) return;
+    let value: number;
+    if (assistantOption === 'flujo') {
+      value = row.flowTotal;
+    } else if (assistantOption === 'cero') {
+      value = 0;
+    } else {
+      const text = assistantValue.trim();
+      value = text === '' ? Number.NaN : Number(text.replace(',', '.'));
+      if (!Number.isFinite(value) || !Number.isInteger(value)) {
+        flash('error', 'Ingresa un número entero válido para la base imponible.');
+        return;
+      }
+    }
+    const closingKind = assistantOption === 'ampliado' ? assistantKind ?? undefined : undefined;
+    if (assistantOption === 'ampliado' && closingKind === undefined) {
+      flash('error', 'Selecciona el tipo de ajuste al cierre (art. 21).');
+      return;
+    }
+    if (value !== overflowValue && Math.abs(value) > Math.abs(row.flowTotal)) {
+      setOverflowValue(value);
+      return;
+    }
+    saveTaxBaseValue(row, value, () => {
+      setAssistantRow(null);
+      setOverflowValue(null);
+    }, closingKind);
+  };
+
+  const openEditAdjustment = (row: CashBookClosingRow) => {
+    setEditingAdjustment(row);
+    setEditKind(row.kind);
+    setEditAmount(String(row.amount));
+    setEditOverflowValue(null);
+  };
+
+  const closeEditAdjustment = () => {
+    if (savingAdjustment) return;
+    setEditingAdjustment(null);
+    setEditOverflowValue(null);
+  };
+
+  const applyEditAdjustment = () => {
+    const row = editingAdjustment;
+    if (!row) return;
+    const text = editAmount.trim();
+    const value = text === '' ? Number.NaN : Number(text.replace(',', '.'));
+    if (!Number.isFinite(value) || !Number.isInteger(value)) {
+      flash('error', 'Ingresa un número entero válido para la base imponible.');
+      return;
+    }
+    if (value !== editOverflowValue && Math.abs(value) > Math.abs(row.sourceFlowTotal)) {
+      setEditOverflowValue(value);
+      return;
+    }
+    setSavingAdjustment(true);
+    void run('updateClosingAdjustment', { id: row.id, kind: editKind, amount: value })
+      .then(() => {
+        flash('success', 'Ajuste al cierre guardado.');
+        setEditingAdjustment(null);
+        setEditOverflowValue(null);
+      })
+      .catch(() => {})
+      .finally(() => setSavingAdjustment(false));
+  };
+
+  const deleteAdjustment = (adjustment: { id: number; sourceEntryId: number }) => {
+    void run('deleteClosingAdjustment', { id: adjustment.id })
+      .then(() => {
+        flash('success', 'Ajuste al cierre revertido. El movimiento volvió a sin determinar.');
+        setBaseDrafts((current) => {
+          const next = { ...current };
+          delete next[adjustment.sourceEntryId];
+          return next;
+        });
+        setEditingEntry((current) => (current === adjustment.sourceEntryId ? null : current));
+      })
+      .catch(() => {});
+  };
+
+  const editPreviewValue = editingAdjustment === null
+    ? null
+    : Number(editAmount.trim().replace(',', '.'));
+
+  const assistantPreviewValue = assistantRow === null
+    ? null
+    : assistantOption === 'flujo'
+      ? assistantRow.flowTotal
+      : assistantOption === 'cero'
+        ? 0
+        : Number(assistantValue.trim().replace(',', '.'));
+
+  const overflowConfirmed = overflowValue !== null && assistantPreviewValue === overflowValue;
+  const editOverflowConfirmed = editOverflowValue !== null && editPreviewValue === editOverflowValue;
 
   const movementColumns: DataTableColumn<CashBookMovement>[] = [
     { key: 'correlative', label: 'N°' },
@@ -186,8 +344,8 @@ export function CashBookPage() {
         }
         return (
           <input
-            type="number"
-            step="0.01"
+            type="text"
+            inputMode="numeric"
             aria-label={`Base imponible movimiento ${row.correlative}`}
             title={`Cuenta de efectivo ${row.accountCode}`}
             value={draftFor(row)}
@@ -213,15 +371,42 @@ export function CashBookPage() {
         if (row.source !== 'asiento') return <span className="text-slate-400">—</span>;
         if (row.taxBaseOverride === null) {
           return (
+            <div className="flex items-center justify-end gap-1">
+              <button
+                type="button"
+                disabled={busy || savingEntry === row.entryId}
+                onClick={() => saveTaxBase(row, draftFor(row))}
+                aria-label={`Guardar base imponible movimiento ${row.correlative}`}
+                title="Guardar base imponible"
+                className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+              >
+                Guardar
+              </button>
+              <button
+                type="button"
+                disabled={busy || savingEntry === row.entryId}
+                onClick={() => openAssistant(row)}
+                aria-label={`Abrir asistente de base imponible movimiento ${row.correlative}`}
+                title="Asistente para determinar la base imponible"
+                className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
+              >
+                Atajos
+              </button>
+            </div>
+          );
+        }
+        const linkedAdjustment = closingByEntry.get(row.entryId);
+        if (linkedAdjustment) {
+          return (
             <button
               type="button"
               disabled={busy || savingEntry === row.entryId}
-              onClick={() => saveTaxBase(row, draftFor(row))}
-              aria-label={`Guardar base imponible movimiento ${row.correlative}`}
-              title="Guardar base imponible"
-              className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+              onClick={() => deleteAdjustment(linkedAdjustment)}
+              aria-label={`Revertir ajuste al cierre movimiento ${row.correlative}`}
+              title="Revertir el ajuste al cierre y volver a sin determinar"
+              className="rounded border border-red-300 bg-white px-2 py-1 text-[11px] font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-60"
             >
-              Guardar
+              Revertir
             </button>
           );
         }
@@ -298,6 +483,95 @@ export function CashBookPage() {
       ),
     },
   ];
+
+  const closingColumns: DataTableColumn<CashBookClosingRow>[] = [
+    { key: 'date', label: 'Fecha', render: (row) => date(row.date) },
+    { key: 'label', label: 'Glosa' },
+    {
+      key: 'sourceGlosa',
+      label: 'Origen',
+      render: (row) => (row.sourceDate ? `${row.sourceGlosa} · ${date(row.sourceDate)}` : row.sourceGlosa),
+    },
+    {
+      key: 'amount',
+      label: 'Monto origen',
+      className: 'text-right',
+      render: (row) => <span className="font-mono">{money(row.amount)}</span>,
+    },
+    {
+      key: 'repositionAmount',
+      label: 'Reposición',
+      className: 'text-right',
+      render: (row) => (
+        <span className={`font-mono ${row.repositionAmount < 0 ? 'text-red-600' : 'text-slate-800'}`}>
+          {money(row.repositionAmount)}
+        </span>
+      ),
+    },
+    { key: 'destination', label: 'Destino', render: (row) => closingDestination[row.kind] },
+    {
+      key: 'specialDebit',
+      label: 'Débito especial 10%',
+      className: 'text-right',
+      render: (row) => (row.kind === 'd' ? money(row.repositionAmount * 0.1) : '—'),
+    },
+    {
+      key: 'actions',
+      label: 'Acciones',
+      className: 'text-right whitespace-nowrap',
+      render: (row) => (
+        <div className="flex items-center justify-end gap-1">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => openEditAdjustment(row)}
+            aria-label={`Editar ajuste al cierre ${row.id}`}
+            title="Editar ajuste al cierre"
+            className="rounded border border-slate-200 bg-white p-1 text-slate-500 transition hover:bg-slate-100 hover:text-indigo-600 disabled:opacity-60"
+          >
+            <Icon name="edit" className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => deleteAdjustment(row)}
+            aria-label={`Eliminar ajuste al cierre ${row.id}`}
+            title="Eliminar ajuste al cierre y volver el origen a sin determinar"
+            className="rounded border border-slate-200 bg-white p-1 text-slate-500 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
+          >
+            <Icon name="trash" className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const assistantOptions = assistantRow ? [
+    {
+      key: 'flujo' as const,
+      title: 'El valor del efecto en la base imponible es igual al monto del flujo',
+      description: `Se guardará ${money(assistantRow.flowTotal)}.`,
+      badge: undefined as string | undefined,
+    },
+    {
+      key: 'cero' as const,
+      title: 'El valor es cero (no afecta la base imponible)',
+      description: 'Se guardará $0 y el movimiento dejará de estar sin determinar.',
+      badge: undefined as string | undefined,
+    },
+    {
+      key: 'otro' as const,
+      title: 'Otro valor',
+      description: 'Indica el monto que afecta a la base imponible.',
+      badge: undefined as string | undefined,
+    },
+    {
+      key: 'ampliado' as const,
+      title: 'Con efecto tributario ampliado',
+      description: 'Genera un registro especial al cierre de diciembre según el art. 21 seleccionado.',
+      badge: undefined as string | undefined,
+    },
+  ] : [];
 
   const summaryValues = [
     { label: 'Total Monto Flujo de Ingresos', value: report.totals.inflow, group: false },
@@ -445,6 +719,212 @@ export function CashBookPage() {
         emptyMessage="No hay cobros ni pagos registrados en las cuentas de efectivo para el periodo."
       />
 
+      <Modal
+        open={assistantRow !== null}
+        title={assistantRow ? `Determinar base imponible — Movimiento ${assistantRow.correlative}` : ''}
+        onClose={closeAssistant}
+        footer={(
+          <>
+            <button
+              type="button"
+              disabled={assistantSaving}
+              onClick={overflowConfirmed ? () => setOverflowValue(null) : closeAssistant}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
+            >
+              {overflowConfirmed ? 'Seguir editando' : 'Cancelar'}
+            </button>
+            <button
+              type="button"
+              disabled={busy || assistantSaving}
+              onClick={applyAssistant}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+            >
+              {overflowConfirmed ? 'Sí, guardar' : 'Aplicar y guardar'}
+            </button>
+          </>
+        )}
+      >
+        {assistantRow && (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-600">
+              Movimiento {assistantRow.correlative} · {assistantRow.glosa}
+              {' · Monto flujo '}
+              <span className="font-mono font-semibold text-slate-800">{money(assistantRow.flowTotal)}</span>
+            </p>
+            {overflowConfirmed && assistantPreviewValue !== null && (
+              <p
+                role="alert"
+                className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"
+              >
+                Estás a punto de guardar un valor mayor que el monto de flujo, ¿deseas proceder?
+                {' Valor a guardar: '}
+                <span className="font-mono">{money(assistantPreviewValue)}</span>
+                {' · Monto flujo: '}
+                <span className="font-mono">{money(assistantRow.flowTotal)}</span>
+              </p>
+            )}
+            {assistantOptions.map((option) => (
+              <div
+                key={option.key}
+                className={`rounded-lg border p-3 ${
+                  assistantOption === option.key ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'
+                }`}
+              >
+                <label htmlFor={`asistente-base-${option.key}`} className="flex cursor-pointer items-start gap-3">
+                  <input
+                    id={`asistente-base-${option.key}`}
+                    type="radio"
+                    name="asistenteBaseImponible"
+                    checked={assistantOption === option.key}
+                    disabled={assistantSaving}
+                    onChange={() => setAssistantOption(option.key)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800">
+                      {option.title}
+                      {option.badge && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                          {option.badge}
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-slate-500">{option.description}</span>
+                  </span>
+                </label>
+                {(option.key === 'otro' || option.key === 'ampliado') && assistantOption === option.key && (
+                  <>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoFocus
+                      disabled={assistantSaving}
+                      aria-label={`Valor de base imponible movimiento ${assistantRow.correlative}`}
+                      placeholder="0"
+                      value={assistantValue}
+                      onChange={(event) => setAssistantValue(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') applyAssistant();
+                      }}
+                      className="mt-3 w-full rounded border border-slate-300 px-2 py-1.5 text-right font-mono text-sm disabled:opacity-60"
+                    />
+                    {option.key === 'ampliado' && (
+                      <div className="mt-3 space-y-1 border-t border-slate-200 pt-3">
+                        <p className="text-xs font-semibold text-slate-700">Tipo de ajuste al cierre (art. 21)</p>
+                        {(Object.entries(CLOSING_ADJUSTMENT_LABELS) as Array<[ClosingAdjustmentKind, string]>)
+                          .map(([kind, label]) => (
+                            <label
+                              key={kind}
+                              htmlFor={`asistente-art21-${kind}`}
+                              className="flex cursor-pointer items-start gap-2 text-xs text-slate-700"
+                            >
+                              <input
+                                id={`asistente-art21-${kind}`}
+                                type="radio"
+                                name="asistenteArt21"
+                                checked={assistantKind === kind}
+                                disabled={assistantSaving}
+                                onChange={() => setAssistantKind(kind)}
+                                className="mt-0.5"
+                              />
+                              <span>{label}</span>
+                            </label>
+                          ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={editingAdjustment !== null}
+        title={editingAdjustment ? `Editar ajuste al cierre — ${editingAdjustment.label}` : ''}
+        onClose={closeEditAdjustment}
+        footer={(
+          <>
+            <button
+              type="button"
+              disabled={savingAdjustment}
+              onClick={editOverflowConfirmed ? () => setEditOverflowValue(null) : closeEditAdjustment}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
+            >
+              {editOverflowConfirmed ? 'Seguir editando' : 'Cancelar'}
+            </button>
+            <button
+              type="button"
+              disabled={busy || savingAdjustment}
+              onClick={applyEditAdjustment}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+            >
+              {editOverflowConfirmed ? 'Sí, guardar' : 'Aplicar y guardar'}
+            </button>
+          </>
+        )}
+      >
+        {editingAdjustment && (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-600">
+              Origen: {editingAdjustment.sourceGlosa}
+              {editingAdjustment.sourceDate ? ` · ${date(editingAdjustment.sourceDate)}` : ''}
+              {' · Monto flujo '}
+              <span className="font-mono font-semibold text-slate-800">{money(editingAdjustment.sourceFlowTotal)}</span>
+            </p>
+            {editOverflowConfirmed && editPreviewValue !== null && (
+              <p
+                role="alert"
+                className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"
+              >
+                Estás a punto de guardar un valor mayor que el monto de flujo, ¿deseas proceder?
+                {' Valor a guardar: '}
+                <span className="font-mono">{money(editPreviewValue)}</span>
+                {' · Monto flujo: '}
+                <span className="font-mono">{money(editingAdjustment.sourceFlowTotal)}</span>
+              </p>
+            )}
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-slate-700">Tipo de ajuste al cierre (art. 21)</p>
+              {(Object.entries(CLOSING_ADJUSTMENT_LABELS) as Array<[ClosingAdjustmentKind, string]>)
+                .map(([kind, label]) => (
+                  <label
+                    key={kind}
+                    htmlFor={`ajuste-art21-${kind}`}
+                    className="flex cursor-pointer items-start gap-2 text-xs text-slate-700"
+                  >
+                    <input
+                      id={`ajuste-art21-${kind}`}
+                      type="radio"
+                      name="ajusteArt21"
+                      checked={editKind === kind}
+                      disabled={savingAdjustment}
+                      onChange={() => setEditKind(kind)}
+                      className="mt-0.5"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+            </div>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoFocus
+              disabled={savingAdjustment}
+              aria-label={`Monto ajuste al cierre ${editingAdjustment.id}`}
+              placeholder="0"
+              value={editAmount}
+              onChange={(event) => setEditAmount(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') applyEditAdjustment();
+              }}
+              className="w-full rounded border border-slate-300 px-2 py-1.5 text-right font-mono text-sm disabled:opacity-60"
+            />
+          </div>
+        )}
+      </Modal>
+
       <div className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full table-fixed text-left text-xs">
           <colgroup>
@@ -489,9 +969,84 @@ export function CashBookPage() {
                 </td>
               ))}
             </tr>
+            {month === 12 && report.closing.repositionAC !== 0 && (
+              <tr className="bg-amber-50">
+                <td colSpan={4} className="px-4 py-2 text-right font-semibold text-slate-700">
+                  Reposición art. 21 (a/c)
+                </td>
+                <td
+                  colSpan={2}
+                  className={`px-4 py-2 text-right font-mono font-semibold ${
+                    report.closing.repositionAC < 0 ? 'text-red-600' : 'text-slate-800'
+                  }`}
+                >
+                  {money(report.closing.repositionAC)}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
+
+      {month === 12 && (
+        <div className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <h2 className="text-sm font-bold text-slate-800">Ajustes al cierre (art. 21)</h2>
+            <span className="text-xs text-slate-500">
+              {report.closing.adjustments.length}{' '}
+              {report.closing.adjustments.length === 1 ? 'ajuste generado' : 'ajustes generados'}
+            </span>
+          </div>
+          <div className="border-t border-slate-200 p-4">
+            <p className="mb-3 text-xs text-slate-500">
+              Registros especiales generados al 31 de diciembre del ejercicio {year}, enlazados con el movimiento
+              que los originó. Editar un ajuste sincroniza su origen; eliminarlo lo devuelve a «sin determinar».
+            </p>
+            {report.closing.adjustments.length === 0 ? (
+              <p className="text-xs text-slate-500">Sin ajustes al cierre generados para el ejercicio {year}.</p>
+            ) : (
+              <>
+                <DataTable
+                  className="mb-4"
+                  columns={closingColumns}
+                  rows={report.closing.adjustments}
+                  keyOf={(row) => row.id}
+                  emptyMessage="Sin ajustes al cierre generados para el ejercicio."
+                />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {report.closing.adjustments.some((item) => item.kind === 'a' || item.kind === 'c') && (
+                    <div className="rounded-lg border border-slate-200 px-3 py-2">
+                      <p className="text-xs font-semibold text-slate-700">Reposición art. 21 (a/c) en diciembre</p>
+                      <p className={`mt-1 font-mono text-sm font-bold ${
+                        report.closing.repositionAC < 0 ? 'text-red-600' : 'text-slate-800'
+                      }`}>
+                        {money(report.closing.repositionAC)}
+                      </p>
+                    </div>
+                  )}
+                  {report.closing.adjustments.some((item) => item.kind === 'b') && (
+                    <div className="rounded-lg border border-slate-200 px-3 py-2">
+                      <p className="text-xs font-semibold text-slate-700">Base impuesto adicional 40%</p>
+                      <p className="mt-1 font-mono text-sm font-bold text-slate-800">
+                        Base: {money(report.closing.base40)}
+                      </p>
+                      <p className="mt-0.5 font-mono text-xs font-semibold text-slate-600">
+                        Impuesto adicional 40%: {money(report.closing.tax40)}
+                      </p>
+                    </div>
+                  )}
+                </div>
+                {report.closing.adjustments.some((item) => item.kind === 'd') && (
+                  <p className="mt-3 text-xs text-slate-500">
+                    Base de gasto rechazado que afecta a los dueños: el valor y su débito especial del 10% se anotan
+                    por registro, sin totalizar.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <details className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <summary className="cursor-pointer select-none px-4 py-3 text-sm font-bold text-slate-800">

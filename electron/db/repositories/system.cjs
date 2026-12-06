@@ -9,6 +9,7 @@ const documentsRepo = require('./documents.cjs');
 const journalsRepo = require('./journals.cjs');
 const templatesRepo = require('./templates.cjs');
 const settingsRepo = require('./settings.cjs');
+const closingAdjustmentsRepo = require('./closing-adjustments.cjs');
 
 const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
 const NIIF_ESF_CLASSIFICATION_IDS = new Set([
@@ -227,6 +228,7 @@ function getSnapshot(db) {
     documents: documentsRepo.list(db),
     journals: journalsRepo.list(db),
     journalEntries: journalsRepo.entries.listAll(db),
+    closingAdjustments: closingAdjustmentsRepo.listAll(db),
     templates: templatesRepo.templates.list(db),
     templateItems: templatesRepo.items.list(db),
     settings: {

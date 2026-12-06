@@ -332,7 +332,11 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(screen.queryByRole('link', { name: 'Exportar CSV' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Descargar CSV' }) as HTMLButtonElement).disabled).toBe(true);
 
-    const entrada = screen.getByRole('spinbutton', { name: 'Base imponible movimiento 1' });
+    const entrada = screen.getByRole('textbox', { name: 'Base imponible movimiento 1' });
+    fireEvent.change(entrada, { target: { value: '5000.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar base imponible movimiento 1' }));
+    expect(overrideGuardado()).toBeNull();
+    await waitFor(() => expect(container.textContent).toContain('Ingresa un número entero válido para la base imponible'));
     fireEvent.change(entrada, { target: { value: '5000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar base imponible movimiento 1' }));
 
@@ -342,7 +346,7 @@ describe('recorrido de vistas de la aplicación', () => {
     expect((screen.getByRole('button', { name: 'Descargar CSV' }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: 'Editar base imponible movimiento 1' }));
-    const edicion = screen.getByRole('spinbutton', { name: 'Base imponible movimiento 1' });
+    const edicion = screen.getByRole('textbox', { name: 'Base imponible movimiento 1' });
     fireEvent.change(edicion, { target: { value: '4000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar base imponible movimiento 1' }));
     await waitFor(() => expect(overrideGuardado()).toBe(4000));
@@ -350,6 +354,165 @@ describe('recorrido de vistas de la aplicación', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar base imponible movimiento 1' }));
     await waitFor(() => expect(overrideGuardado()).toBeNull());
     await waitFor(() => expect(container.textContent).toContain('sin determinar su efecto en la base imponible'));
+  });
+
+  it('el asistente de atajos guarda la base imponible sin determinar en el libro de caja', async () => {
+    const anio = servicio.getSnapshot().settings.workingYear;
+    servicio.createManualJournal({
+      date: `${anio}-12-10`,
+      description: 'Aporte de capital',
+      entries: [
+        { accountCode: '1010101', debit: 5000, credit: 0 },
+        { accountCode: '30101', debit: 0, credit: 5000 },
+      ],
+    });
+    const { container } = renderizar(`/reports/cash-book?year=${anio}&month=12`);
+    const overrideGuardado = () => (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101')?.taxBaseOverride;
+    const abrirAsistente = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Abrir asistente de base imponible movimiento 1' }));
+      expect(screen.getByRole('dialog')).not.toBeNull();
+    };
+    const aplicarAsistente = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Aplicar y guardar' }));
+    };
+    const advertenciaVisible = () => screen.getByRole('dialog').textContent
+      ?.includes('Estás a punto de guardar un valor mayor que el monto de flujo, ¿deseas proceder?') ?? false;
+    const volverASinDeterminar = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Eliminar base imponible movimiento 1' }));
+      await waitFor(() => expect(overrideGuardado()).toBeNull());
+      await waitFor(() => expect(container.textContent).toContain('sin determinar su efecto en la base imponible'));
+    };
+
+    await waitFor(() => expect(container.textContent).toContain('sin determinar su efecto en la base imponible'));
+
+    abrirAsistente();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(overrideGuardado()).toBeNull();
+
+    abrirAsistente();
+    fireEvent.click(screen.getByRole('radio', { name: /El valor es cero/ }));
+    aplicarAsistente();
+    await waitFor(() => expect(overrideGuardado()).toBe(0));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(container.textContent).not.toContain('sin determinar su efecto en la base imponible'));
+    expect(screen.queryByRole('link', { name: 'Exportar CSV' })).not.toBeNull();
+
+    await volverASinDeterminar();
+    abrirAsistente();
+    aplicarAsistente();
+    await waitFor(() => expect(overrideGuardado()).toBe(5000));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await volverASinDeterminar();
+    abrirAsistente();
+    fireEvent.click(screen.getByRole('radio', { name: /^Otro valor\b/ }));
+    aplicarAsistente();
+    expect(overrideGuardado()).toBeNull();
+    expect(screen.getByRole('dialog')).not.toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Valor de base imponible movimiento 1' }), {
+      target: { value: '1234.5' },
+    });
+    aplicarAsistente();
+    expect(overrideGuardado()).toBeNull();
+    expect(screen.getByRole('dialog')).not.toBeNull();
+    await waitFor(() => expect(container.textContent).toContain('Ingresa un número entero válido para la base imponible'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Valor de base imponible movimiento 1' }), {
+      target: { value: '1235' },
+    });
+    aplicarAsistente();
+    await waitFor(() => expect(overrideGuardado()).toBe(1235));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await volverASinDeterminar();
+    abrirAsistente();
+    fireEvent.click(screen.getByRole('radio', { name: /Con efecto tributario ampliado/ }));
+    expect(screen.queryByText('Reservado')).toBeNull();
+    const valorAmpliado = screen.getByRole('textbox', { name: 'Valor de base imponible movimiento 1' }) as HTMLInputElement;
+    const contarErroresEntero = () => (container.textContent ?? '')
+      .split('Ingresa un número entero válido').length - 1;
+    const erroresAntes = contarErroresEntero();
+    for (const paso of ['-', '-2', '-25', '-250', '-2500']) {
+      fireEvent.change(valorAmpliado, { target: { value: paso } });
+      expect(valorAmpliado.value).toBe(paso);
+      expect(document.activeElement).toBe(valorAmpliado);
+      expect(contarErroresEntero()).toBe(erroresAntes);
+    }
+    aplicarAsistente();
+    expect(overrideGuardado()).toBeNull();
+    expect(screen.getByRole('dialog')).not.toBeNull();
+    await waitFor(() => expect(container.textContent).toContain('Selecciona el tipo de ajuste al cierre (art. 21)'));
+    fireEvent.click(screen.getByRole('radio', { name: /^Art\. 21 inciso tercero/ }));
+    aplicarAsistente();
+    await waitFor(() => expect(overrideGuardado()).toBe(-2500));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const ajustes = () => (servicio.getSnapshot() as Snapshot).closingAdjustments;
+    expect(ajustes()).toHaveLength(1);
+    expect(ajustes()[0]).toMatchObject({ kind: 'd', amount: -2500, date: `${anio}-12-31` });
+    const ajusteId = ajustes()[0].id;
+    await waitFor(() => expect(container.textContent).toContain('Ajustes al cierre (art. 21)'));
+    expect(container.textContent).toContain('Art. 21 inciso tercero');
+    expect(container.textContent).toContain('$250');
+
+    fireEvent.click(screen.getByRole('button', { name: `Editar ajuste al cierre ${ajusteId}` }));
+    expect(screen.getByRole('dialog')).not.toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /^Art\. 21 afecto inciso primero/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: `Monto ajuste al cierre ${ajusteId}` }), {
+      target: { value: '-3000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar y guardar' }));
+    await waitFor(() => expect(overrideGuardado()).toBe(-3000));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(ajustes()[0]).toMatchObject({ kind: 'b', amount: -3000 });
+    await waitFor(() => expect(container.textContent).toContain('Impuesto adicional 40%: $1.200'));
+
+    expect(screen.queryByRole('button', { name: 'Editar base imponible movimiento 1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Eliminar base imponible movimiento 1' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Revertir ajuste al cierre movimiento 1' }));
+    await waitFor(() => expect(overrideGuardado()).toBeNull());
+    expect(ajustes()).toHaveLength(0);
+    await waitFor(() => expect(container.textContent).toContain('Sin ajustes al cierre generados'));
+    await waitFor(() => expect(container.textContent).toContain('sin determinar su efecto en la base imponible'));
+    expect(screen.getByRole('button', { name: 'Abrir asistente de base imponible movimiento 1' })).not.toBeNull();
+    abrirAsistente();
+    fireEvent.click(screen.getByRole('radio', { name: /^Otro valor\b/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Valor de base imponible movimiento 1' }), {
+      target: { value: '6000' },
+    });
+    aplicarAsistente();
+    expect(overrideGuardado()).toBeNull();
+    expect(advertenciaVisible()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Seguir editando' }));
+    expect(advertenciaVisible()).toBe(false);
+    expect(overrideGuardado()).toBeNull();
+    aplicarAsistente();
+    expect(advertenciaVisible()).toBe(true);
+    expect(overrideGuardado()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, guardar' }));
+    await waitFor(() => expect(overrideGuardado()).toBe(6000));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('muestra la cantidad de ajustes al cierre en las cards de reportes', async () => {
+    const anio = servicio.getSnapshot().settings.workingYear;
+    servicio.createManualJournal({
+      date: `${anio}-11-10`,
+      description: 'Gasto rechazado',
+      entries: [
+        { accountCode: '50101', debit: 5000, credit: 0 },
+        { accountCode: '1010101', debit: 0, credit: 5000 },
+      ],
+    });
+    const origen = (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101' && entry.credit === 5000)!;
+    servicio.setCashBookTaxBaseExpanded({ entryId: origen.id, taxBase: -5000, kind: 'b' });
+
+    const { container } = renderizar('/reports/analytics');
+    await waitFor(() => expect(container.textContent).toContain('Ajustes al cierre'));
+    expect(screen.getByText('Ajustes al cierre')).not.toBeNull();
+    expect(container.textContent).toContain(`Registros especiales art. 21 · Ejercicio ${anio}`);
+    expect(screen.getByText('1')).not.toBeNull();
   });
 
   it('muestra guion en acciones de documentos e iconos visibles en asientos manuales guardados', async () => {

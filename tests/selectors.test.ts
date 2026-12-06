@@ -126,6 +126,7 @@ function instantanea(cambios: Partial<Snapshot> = {}): Snapshot {
     documents: [],
     journals: [],
     journalEntries: [],
+    closingAdjustments: [],
     templates: [],
     templateItems: [],
     settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },
@@ -482,6 +483,47 @@ describe('selectores de documentos y contabilidad', () => {
       taxableOutflow: -1000,
       taxableResult: -1000,
     });
+  });
+
+  it('resume los ajustes al cierre art. 21 del ejercicio sin tocar los totales de flujo', () => {
+    const captura = instantanea({
+      settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },
+      documents: [],
+      journals: [
+        asiento(1, { date: '2025-06-05', description: 'Pago gasto' }),
+        asiento(2, { date: '2025-07-05', description: 'Otro gasto' }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 0, 5000, 'manual', -5000),
+        partida(2, 1, '50101', 5000, 0),
+        partida(3, 2, '1010101', 0, 3000, 'manual', -3000),
+        partida(4, 2, '50101', 3000, 0),
+      ],
+      closingAdjustments: [
+        { id: 1, ownerId: 1, sourceEntryId: 1, year: 2025, date: '2025-12-31', kind: 'a', amount: -5000 },
+        { id: 2, ownerId: 1, sourceEntryId: 3, year: 2025, date: '2025-12-31', kind: 'c', amount: -1000 },
+        { id: 3, ownerId: 1, sourceEntryId: 1, year: 2025, date: '2025-12-31', kind: 'b', amount: -3000 },
+        { id: 4, ownerId: 1, sourceEntryId: 3, year: 2025, date: '2025-12-31', kind: 'd', amount: -2000 },
+        { id: 5, ownerId: 1, sourceEntryId: 1, year: 2024, date: '2024-12-31', kind: 'b', amount: -9999 },
+      ],
+    });
+
+    const libro = cashBook(captura, 2025, 12);
+    expect(libro.closing.adjustments).toHaveLength(4);
+    expect(libro.closing.adjustments[0]).toMatchObject({
+      kind: 'a',
+      label: 'Art. 21 no afecto inciso primero',
+      amount: -5000,
+      repositionAmount: 5000,
+      sourceGlosa: 'Pago gasto',
+      sourceFlowTotal: -5000,
+    });
+    expect(libro.closing.repositionAC).toBe(6000);
+    expect(libro.closing.base40).toBe(3000);
+    expect(libro.closing.tax40).toBe(1200);
+    expect(libro.closing.adjustments.find((item) => item.kind === 'd')?.repositionAmount).toBe(2000);
+    expect(libro.totals.taxableInflow).toBe(0);
+    expect(libro.totals.taxableOutflow).toBe(0);
   });
 
   it('incluye asientos sin documento, aperturas y transferencias entre cuentas de efectivo', () => {

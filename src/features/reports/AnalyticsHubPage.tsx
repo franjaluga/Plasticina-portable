@@ -250,6 +250,9 @@ export function AnalyticsHubPage() {
     : [];
   const descuadrados = asientosStock.filter((journal) => !journal.isBalanced).length;
   const asientosEjercicio = asientosStock.filter((journal) => journal.year === year).length;
+  const ajustesCierre = owner
+    ? snapshot.closingAdjustments.filter((item) => item.ownerId === owner.id && item.year === year).length
+    : 0;
 
   const kpiByKey: Record<HubKpiKey, HubKpi> = {
     paymentsPending:
@@ -277,7 +280,7 @@ export function AnalyticsHubPage() {
         subtitle={owner ? `${owner.name} · Ejercicio ${year}` : `Ejercicio ${year}`}
       />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Sin contabilizar"
           value={sinContabilizar}
@@ -298,6 +301,13 @@ export function AnalyticsHubPage() {
           hint={`${asientosEjercicio} ${asientosEjercicio === 1 ? 'asiento' : 'asientos'} en el Ejercicio ${year}`}
           icon={<Icon name="warning" className="h-5 w-5" />}
           tone={descuadrados > 0 ? 'red' : 'emerald'}
+        />
+        <StatCard
+          label="Ajustes al cierre"
+          value={ajustesCierre}
+          hint={`Registros especiales art. 21 · Ejercicio ${year}`}
+          icon={<Icon name="calculator" className="h-5 w-5" />}
+          tone={ajustesCierre > 0 ? 'indigo' : 'emerald'}
         />
       </div>
 

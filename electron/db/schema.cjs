@@ -99,6 +99,17 @@ const STATEMENTS = [
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS closing_adjustments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    source_entry_id INTEGER NOT NULL UNIQUE,
+    year INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('a', 'b', 'c', 'd')),
+    amount INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_owners_active ON owners(is_active)',
   'CREATE INDEX IF NOT EXISTS idx_accounts_owner_code ON accounts(owner_id, code)',
   'CREATE INDEX IF NOT EXISTS idx_template_items_template ON account_template_items(template_id)',
@@ -110,6 +121,7 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_journals_payment ON journals(ref_doc_payed)',
   'CREATE INDEX IF NOT EXISTS idx_journal_entries_journal ON journal_entries(journal_id)',
   'CREATE INDEX IF NOT EXISTS idx_journal_entries_code ON journal_entries(account_code)',
+  'CREATE INDEX IF NOT EXISTS idx_closing_adjustments_owner_year ON closing_adjustments(owner_id, year)',
 ];
 
 const EXPECTED_VERSION = 2;
