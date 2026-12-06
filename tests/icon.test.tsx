@@ -14,6 +14,7 @@ const NAMES: IconName[] = [
   'user',
   'warning',
   'edit',
+  'trash',
   'upload',
   'chart',
   'settings',
@@ -43,6 +44,13 @@ describe('Icon', () => {
   it('marca los iconos como decorativos por defecto', () => {
     const { container } = render(<Icon name="home" />);
     expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('define en app.css las utilidades de tamaño y padding usadas por iconos de acciones', () => {
+    const css = readFileSync(join(SRC, 'styles/app.css'), 'utf8');
+    expect(css).toContain('.h-3\\.5 {');
+    expect(css).toContain('.w-3\\.5 {');
+    expect(css).toContain('.p-1 {');
   });
 
   it('no deja SVG inline ni colores hex fuera de Icon.tsx', () => {

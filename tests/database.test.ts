@@ -249,40 +249,43 @@ describe('servicio de base de datos', () => {
       ],
     });
 
+    const manual = (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101' && entry.debit === 5000)!;
+    expect(manual.taxBaseOverride).toBeNull();
+    expect(() => servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    })).toThrow(/sin determinar/);
+
+    const conBase = servicio.setCashBookTaxBase({ entryId: manual.id, taxBase: 5000 }) as Snapshot;
+    expect(conBase.journalEntries.find((entry) => entry.id === manual.id)?.taxBaseOverride).toBe(5000);
+
     const texto = servicio.exportCsv({
       kind: 'cash-book', params: { month: 12, year: anio },
     }) as string;
     expect(texto).toContain('N° Correlativo');
     expect(texto).toContain('Cobro a clientes');
-    expect(texto).toContain('119000');
-    expect(texto).toContain('100000');
     expect(texto).toContain('Asiento manual');
-    expect(texto).toContain('Aporte de capital');
-    expect(texto).toContain('5000');
+    expect(texto).toContain('Aporte de capital;5000;5000');
     expect(texto).toContain('Saldos totales y Libro de Caja');
     expect(texto).toContain('Flujo de Ingreso y Egreso;Montos que afectan a la Base Imponible');
     expect(texto).toContain(
       'Total Monto Flujo de Ingresos;Total Monto Flujo de Egresos;Saldo Flujo de Caja;Ingresos;Egresos;Resultado Neto',
     );
-    expect(texto).toContain('124000;0;124000;100000;0;100000');
+    expect(texto).toContain('124000;0;124000;105000;0;105000');
     expect(texto).toContain('Control de Documentos');
     expect(texto).toContain('Conciliado');
-
-    const manual = (servicio.getSnapshot() as Snapshot).journalEntries
-      .find((entry) => entry.accountCode === '1010101' && entry.debit === 5000)!;
-    expect(manual.taxBaseOverride).toBeNull();
-    const conBase = servicio.setCashBookTaxBase({ entryId: manual.id, taxBase: 5000 }) as Snapshot;
-    expect(conBase.journalEntries.find((entry) => entry.id === manual.id)?.taxBaseOverride).toBe(5000);
-
-    const textoConBase = servicio.exportCsv({
-      kind: 'cash-book', params: { month: 12, year: anio },
-    }) as string;
-    expect(textoConBase).toContain('Aporte de capital;5000;5000');
-    expect(textoConBase).toContain('124000;0;124000;105000;0;105000');
 
     servicio.setCashBookTaxBase({ entryId: manual.id, taxBase: null });
     expect((servicio.getSnapshot() as Snapshot).journalEntries
       .find((entry) => entry.id === manual.id)?.taxBaseOverride).toBeNull();
+    expect(() => servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    })).toThrow(/sin determinar/);
+
+    servicio.setCashBookTaxBase({ entryId: manual.id, taxBase: 0 });
+    expect(() => servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    })).not.toThrow();
     expect(() => servicio.setCashBookTaxBase({ entryId: 999999, taxBase: 1 })).toThrow(/no encontrado/);
 
     servicio.setCashAccounts({ codes: [] });

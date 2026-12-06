@@ -1843,6 +1843,7 @@ function createService(db) {
       });
       const controlIds = [];
       let correlative = 0;
+      let undetermined = 0;
       snap.journals
         .filter((journal) => journal.ownerId === owner.id)
         .filter((journal) => Number(journal.date.slice(0, 4)) === year && Number(journal.date.slice(5, 7)) === month)
@@ -1891,6 +1892,7 @@ function createService(db) {
             .sort((left, right) => left.id - right.id)
             .forEach((entry) => {
               const taxable = entry.taxBaseOverride === null ? 0 : utils.round2(entry.taxBaseOverride);
+              if (entry.taxBaseOverride === null && (entry.debit !== 0 || entry.credit !== 0)) undetermined += 1;
               if (entry.debit !== 0) {
                 const flow = utils.round2(entry.debit);
                 totals.inflow += flow;
@@ -1927,6 +1929,12 @@ function createService(db) {
               }
             });
         });
+      if (undetermined > 0) {
+        const pendientes = undetermined === 1
+          ? '1 movimiento sin determinar su efecto en la base imponible'
+          : `${undetermined} movimientos sin determinar sus efectos en la base imponible`;
+        throw new Error(`No se puede emitir el libro de caja: ${pendientes}.`);
+      }
       controlIds.forEach((documentId) => {
         const document = documents.get(documentId);
         if (!document) return;

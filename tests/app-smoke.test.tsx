@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Children, isValidElement } from 'react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Navigate, Route } from 'react-router-dom';
@@ -257,7 +257,7 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(details?.hasAttribute('open')).toBe(false);
   });
 
-  it('define la base imponible de un asiento manual desde el libro de caja', async () => {
+  it('define, edita y elimina la base imponible de asientos manuales en el libro de caja', async () => {
     const anio = servicio.getSnapshot().settings.workingYear;
     servicio.createManualJournal({
       date: `${anio}-12-10`,
@@ -268,16 +268,67 @@ describe('recorrido de vistas de la aplicación', () => {
       ],
     });
     const { container } = renderizar(`/reports/cash-book?year=${anio}&month=12`);
+    const overrideGuardado = () => (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101')?.taxBaseOverride;
 
-    await waitFor(() => expect(container.textContent).toContain('sin base determinada'));
+    await waitFor(() => expect(container.textContent).toContain('sin determinar su efecto en la base imponible'));
+    expect(container.textContent).toContain('Acciones');
+    expect(screen.queryByRole('link', { name: 'Exportar CSV' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Descargar CSV' }) as HTMLButtonElement).disabled).toBe(true);
+
     const entrada = screen.getByRole('spinbutton', { name: 'Base imponible movimiento 1' });
     fireEvent.change(entrada, { target: { value: '5000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar base imponible movimiento 1' }));
 
-    await waitFor(() => expect(
-      (servicio.getSnapshot() as Snapshot).journalEntries
-        .find((entry) => entry.accountCode === '1010101')?.taxBaseOverride,
-    ).toBe(5000));
+    await waitFor(() => expect(overrideGuardado()).toBe(5000));
+    await waitFor(() => expect(container.textContent).not.toContain('sin determinar su efecto en la base imponible'));
+    expect(screen.queryByRole('link', { name: 'Exportar CSV' })).not.toBeNull();
+    expect((screen.getByRole('button', { name: 'Descargar CSV' }) as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar base imponible movimiento 1' }));
+    const edicion = screen.getByRole('spinbutton', { name: 'Base imponible movimiento 1' });
+    fireEvent.change(edicion, { target: { value: '4000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar base imponible movimiento 1' }));
+    await waitFor(() => expect(overrideGuardado()).toBe(4000));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar base imponible movimiento 1' }));
+    await waitFor(() => expect(overrideGuardado()).toBeNull());
+    await waitFor(() => expect(container.textContent).toContain('sin determinar su efecto en la base imponible'));
+  });
+
+  it('muestra guion en acciones de documentos e iconos visibles en asientos manuales guardados', async () => {
+    const anio = servicio.getSnapshot().settings.workingYear;
+    const documentoId = crearDocumentoPendiente();
+    servicio.postDocument({ id: documentoId, netAccount: '4010110' });
+    servicio.recordPayment({
+      documentId: documentoId, bankAccountCode: '1010101', amount: 119000, date: `${anio}-12-05`,
+    });
+    servicio.createManualJournal({
+      date: `${anio}-12-10`,
+      description: 'Aporte de capital',
+      entries: [
+        { accountCode: '1010101', debit: 5000, credit: 0 },
+        { accountCode: '30101', debit: 0, credit: 5000 },
+      ],
+    });
+    const manual = (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101' && entry.debit === 5000)!;
+    servicio.setCashBookTaxBase({ entryId: manual.id, taxBase: 5000 });
+
+    const { container } = renderizar(`/reports/cash-book?year=${anio}&month=12`);
+    await waitFor(() => expect(container.textContent).toContain('Cobro a clientes'));
+
+    const filaDocumento = screen.getByText('Cobro a clientes').closest('tr');
+    expect(filaDocumento?.textContent).toContain('—');
+
+    const filaManual = screen.getByText('Aporte de capital').closest('tr');
+    expect(filaManual).not.toBeNull();
+    const editar = within(filaManual as HTMLElement)
+      .getByRole('button', { name: 'Editar base imponible movimiento 2' });
+    const eliminar = within(filaManual as HTMLElement)
+      .getByRole('button', { name: 'Eliminar base imponible movimiento 2' });
+    expect(editar.querySelector('svg')?.getAttribute('class')).toContain('h-3.5');
+    expect(eliminar.querySelector('svg')?.getAttribute('class')).toContain('w-3.5');
   });
 
   it('redirige la ruta anterior de reportes al centro de análisis', async () => {
