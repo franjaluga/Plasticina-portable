@@ -208,7 +208,7 @@ describe('recorrido de vistas de la aplicación', () => {
       description: 'Aporte de capital para el balance',
       entries: [
         { accountCode: '1010101', debit: 500, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 500 },
+        { accountCode: '3010100', debit: 0, credit: 500 },
       ],
     });
 
@@ -228,7 +228,7 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).not.toContain('Categoría');
     expect(container.textContent).not.toContain('sistemas@tributacion-nacional.cl');
     const filasCuerpo = [...container.querySelectorAll('tbody tr')];
-    const filaCapital = filasCuerpo.find((fila) => fila.textContent?.includes('30101'));
+    const filaCapital = filasCuerpo.find((fila) => fila.textContent?.includes('3010100'));
     const celdasCapital = [...(filaCapital?.querySelectorAll('td') ?? [])].map((celda) => celda.textContent?.trim());
     expect(celdasCapital[7]).toBe('500');
     const filasPie = [...container.querySelectorAll('tfoot tr')];
@@ -320,7 +320,7 @@ describe('recorrido de vistas de la aplicación', () => {
       description: 'Aporte de capital',
       entries: [
         { accountCode: '1010101', debit: 5000, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 5000 },
+        { accountCode: '3010100', debit: 0, credit: 5000 },
       ],
     });
     const { container } = renderizar(`/reports/cash-book?year=${anio}&month=12`);
@@ -365,7 +365,7 @@ describe('recorrido de vistas de la aplicación', () => {
       description: 'Aporte de capital',
       entries: [
         { accountCode: '1010101', debit: 5000, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 5000 },
+        { accountCode: '3010100', debit: 0, credit: 5000 },
       ],
     });
     const { container } = renderizar(`/reports/cash-book?year=${anio}&month=12`);
@@ -529,7 +529,7 @@ describe('recorrido de vistas de la aplicación', () => {
       description: 'Aporte de capital',
       entries: [
         { accountCode: '1010101', debit: 5000, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 5000 },
+        { accountCode: '3010100', debit: 0, credit: 5000 },
       ],
     });
     const manual = (servicio.getSnapshot() as Snapshot).journalEntries

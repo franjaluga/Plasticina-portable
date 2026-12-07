@@ -207,7 +207,7 @@ describe('servicio de base de datos', () => {
         { accountCode: '1010101', debit: 1200, credit: 0 },
         { accountCode: '4010210', debit: 300, credit: 0 },
         { accountCode: '2010201', debit: 0, credit: 300 },
-        { accountCode: '30101', debit: 0, credit: 500 },
+        { accountCode: '3010100', debit: 0, credit: 500 },
         { accountCode: '4010110', debit: 0, credit: 700 },
       ],
     });
@@ -219,7 +219,7 @@ describe('servicio de base de datos', () => {
     const filaPorCodigo = (codigo: string) => lineas.find((linea) => linea[0] === codigo)!;
     const filaPorEtiqueta = (etiqueta: string) => lineas.find((linea) => linea[0] === etiqueta)!;
 
-    expect(filaPorCodigo('30101')).toEqual(['30101', 'CAPITAL', '0', '500', '0', '500', '0', '500', '0', '0']);
+    expect(filaPorCodigo('3010100')).toEqual(['3010100', 'CAPITAL', '0', '500', '0', '500', '0', '500', '0', '0']);
     expect(filaPorCodigo('4010210').slice(6)).toEqual(['0', '0', '300', '0']);
     expect(filaPorEtiqueta('Sumas').slice(2).map(Number)).toEqual([1500, 1500, 1500, 1500, 1200, 800, 300, 700]);
     expect(filaPorEtiqueta('Resultado del Ejercicio (Utilidad)').slice(6).map(Number)).toEqual([0, 400, 400, 0]);
@@ -294,7 +294,7 @@ describe('servicio de base de datos', () => {
       description: 'Aporte de capital',
       entries: [
         { accountCode: '1010101', debit: 5000, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 5000 },
+        { accountCode: '3010100', debit: 0, credit: 5000 },
       ],
     });
 
@@ -707,7 +707,7 @@ describe('servicio de base de datos', () => {
       description: 'Aporte de capital',
       entries: [
         { accountCode: '1010101', debit: 5000, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 5000 },
+        { accountCode: '3010100', debit: 0, credit: 5000 },
       ],
     });
     const manual = (servicio.getSnapshot() as Snapshot).journalEntries

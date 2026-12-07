@@ -475,72 +475,72 @@
     "category": "pasivo"
   },
   {
-    "code": "30101",
+    "code": "3010100",
     "name": "CAPITAL",
     "category": "patrimonio"
   },
   {
-    "code": "30102",
+    "code": "3010200",
     "name": "CAPITAL PREFERENTE",
     "category": "patrimonio"
   },
   {
-    "code": "30103",
+    "code": "3010300",
     "name": "ACCIONISTAS",
     "category": "patrimonio"
   },
   {
-    "code": "30201",
+    "code": "3020100",
     "name": "PERDIDAS ACUMULADAS",
     "category": "patrimonio"
   },
   {
-    "code": "30202",
+    "code": "3020200",
     "name": "UTILIDADES ACUMULADAS",
     "category": "patrimonio"
   },
   {
-    "code": "30203",
+    "code": "3020300",
     "name": "PERDIDAS Y GANANCIAS EJERCICIO",
     "category": "patrimonio"
   },
   {
-    "code": "30301",
+    "code": "3030100",
     "name": "CTA CTE SOCIO 1",
     "category": "patrimonio"
   },
   {
-    "code": "30302",
+    "code": "3030200",
     "name": "CTA CTE SOCIO 2",
     "category": "patrimonio"
   },
   {
-    "code": "30303",
+    "code": "3030300",
     "name": "DIVIDENDOS PROVISORIOS",
     "category": "patrimonio"
   },
   {
-    "code": "304",
+    "code": "3040000",
     "name": "ACCIONES PROPIAS EN CARTERA",
     "category": "patrimonio"
   },
   {
-    "code": "305",
+    "code": "3050000",
     "name": "OTRAS PARTICIP. PATRIMONIO",
     "category": "patrimonio"
   },
   {
-    "code": "30601",
+    "code": "3060100",
     "name": "REVALORIZACION CAPITAL PROPIO",
     "category": "patrimonio"
   },
   {
-    "code": "307",
+    "code": "3070000",
     "name": "PATRIMONIO DUEÑOS CONTROLADORA",
     "category": "patrimonio"
   },
   {
-    "code": "308",
+    "code": "3080000",
     "name": "PARTICIPACIONES NO CONTROLADOR",
     "category": "patrimonio"
   },
