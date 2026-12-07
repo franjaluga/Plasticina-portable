@@ -314,6 +314,7 @@ describe('servicio de base de datos', () => {
     expect(texto).toContain('N° Correlativo');
     expect(texto).toContain('Cobro a clientes');
     expect(texto).toContain('Asiento manual');
+    expect(texto).toContain(';.;Asiento manual;.;');
     expect(texto).toContain('Aporte de capital;5000;5000');
     expect(texto).toContain('Saldos totales y Libro de Caja');
     expect(texto).toContain('Flujo de Ingreso y Egreso;Montos que afectan a la Base Imponible');

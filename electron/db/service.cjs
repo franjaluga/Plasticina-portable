@@ -2538,9 +2538,9 @@ function createService(db) {
                 rows.push([
                   correlative,
                   1,
-                  journal.entryNumber,
+                  '.',
                   'Asiento manual',
-                  '',
+                  '.',
                   utils.formatDate(journal.date),
                   glosa,
                   flow,
@@ -2555,9 +2555,9 @@ function createService(db) {
                 rows.push([
                   correlative,
                   2,
-                  journal.entryNumber,
+                  '.',
                   'Asiento manual',
-                  '',
+                  '.',
                   utils.formatDate(journal.date),
                   glosa,
                   flow,

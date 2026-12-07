@@ -685,6 +685,12 @@ describe('selectores de documentos y contabilidad', () => {
     expect(libro.movements.map((fila) => fila.documentTypeName)).toEqual([
       'Asiento manual', 'Asiento manual', 'Asiento manual', 'Asiento manual',
     ]);
+    expect(libro.movements.map((fila) => fila.documentNumber)).toEqual([
+      '.', '.', '.', '.',
+    ]);
+    expect(libro.movements.map((fila) => fila.rut)).toEqual([
+      '.', '.', '.', '.',
+    ]);
     expect(libro.movements.every((fila) => fila.taxBase === 0)).toBe(true);
     expect(libro.control).toHaveLength(0);
     expect(libro.totals).toEqual({

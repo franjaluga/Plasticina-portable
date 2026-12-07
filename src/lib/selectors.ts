@@ -709,7 +709,7 @@ export const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
 export interface CashBookMovement {
   correlative: number;
   operationType: 1 | 2;
-  documentNumber: number;
+  documentNumber: number | string;
   documentTypeName: string;
   rut: string;
   entityName: string;
@@ -915,9 +915,9 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
             movements.push({
               correlative: movements.length + 1,
               operationType: 1,
-              documentNumber: journal.entryNumber,
+              documentNumber: '.',
               documentTypeName: 'Asiento manual',
-              rut: '',
+              rut: '.',
               entityName: '',
               date: journal.date,
               glosa,
@@ -934,9 +934,9 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
             movements.push({
               correlative: movements.length + 1,
               operationType: 2,
-              documentNumber: journal.entryNumber,
+              documentNumber: '.',
               documentTypeName: 'Asiento manual',
-              rut: '',
+              rut: '.',
               entityName: '',
               date: journal.date,
               glosa,
