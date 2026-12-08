@@ -18,6 +18,7 @@ const Database = require('better-sqlite3');
 const schemaModule = require('./schema.cjs');
 const migrationModule = require('./migration.cjs');
 const periodsRepo = require('./repositories/periods.cjs');
+const quickJournalsRepo = require('./repositories/quick-journals.cjs');
 
 const CATEGORIES = new Set(accountsRepo.CATEGORIES);
 const MAX_IMPORT_ROWS = 2000;
@@ -60,6 +61,15 @@ const FIELD_ALIASES = {
   plusOthTax: ['valorotroimpuesto', 'valorotroimp', 'plusothtax', 'plus_oth_tax'],
   minusOthTax: ['ivaretenidototal', 'minusothtax', 'minus_oth_tax'],
   total: ['montototal', 'total'],
+};
+
+const QUICK_JOURNAL_SLUGS = new Set(['iva-monthly']);
+const IVA_ACCOUNTS = {
+  debito: '2010920',
+  credito: '1010802',
+  pago: '2010230',
+  remanente: '1010803',
+  reajuste: '4012501',
 };
 
 function createService(db) {
@@ -388,7 +398,7 @@ function createService(db) {
     const mapping = {
       net: { accountCode: netCode, side: opposite },
       exempt: { accountCode: '4010120', side: opposite },
-      vatRec: { accountCode: '1010802', side: opposite },
+      vatRec: { accountCode: sale ? '2010920' : '1010802', side: opposite },
       vatNoRec: { accountCode: '4011021', side: opposite },
       plusOthTax: { accountCode: '1010804', side: opposite },
       minusOthTax: { accountCode: '1010804', side: isCreditNote ? (sale ? 'credit' : 'debit') : (sale ? 'debit' : 'credit') },
@@ -965,6 +975,8 @@ function createService(db) {
     utils.assert(journal, 'Asiento no encontrado.');
     utils.assert(!journal.vcDocumentId, 'Este asiento pertenece a un documento y no puede editarse como manual.');
     utils.assert(journal.refDocPayed === null, 'Un pago no puede editarse como asiento manual; elimínalo y registra un nuevo pago si corresponde.');
+    utils.assert(!quickJournalsRepo.byJournal(db, journal.id),
+      'Este asiento fue generado por un asiento rápido. Regénéralo desde Asientos Rápidos.');
     assertActiveOwnerOfRecord(journal.ownerId, 'El asiento');
     assertJournalPeriodOpen(journal);
     const errors = [];
@@ -1104,6 +1116,577 @@ function createService(db) {
         totalCredit: amount,
         isBalanced: true,
       }, entries);
+    });
+    return snapshot();
+  }
+
+  function requireQuickSlug(value) {
+    const slug = String(value || 'iva-monthly').trim() || 'iva-monthly';
+    utils.assert(QUICK_JOURNAL_SLUGS.has(slug), 'El asiento rápido solicitado no existe.');
+    return slug;
+  }
+
+  function readQuickPeriod(payload) {
+    const source = payload || {};
+    const year = Number(source.year);
+    const month = Number(source.month);
+    utils.assert(Number.isInteger(year) && year >= 2000, 'Debe indicar un año válido para el asiento rápido.');
+    utils.assert(Number.isInteger(month) && month >= 1 && month <= 12, 'Debe indicar un mes válido para el asiento rápido.');
+    return { year, month };
+  }
+
+  function quickPeriodOpen(owner, year, month) {
+    if (periodKey(year, month) < periodKey(owner.startYear, owner.startMonth)) return false;
+    return !periodsRepo.isClosed(db, owner.id, year, month);
+  }
+
+  function ivaSourceAmount(value) {
+    const parsed = utils.pesosEnteros(value);
+    utils.assert(parsed !== null, 'Los movimientos de IVA deben estar expresados en pesos enteros.');
+    return parsed;
+  }
+
+  function quickSourceItems(ownerId, year, month, excludeJournalIds) {
+    const excluded = new Set((excludeJournalIds || []).map(Number));
+    const journals = journalsRepo.list(db, { ownerId, year }).filter((journal) => {
+      if (excluded.has(journal.id)) return false;
+      const iso = utils.parseDate(journal.date);
+      return iso && Number(iso.slice(0, 4)) === Number(year) && Number(iso.slice(5, 7)) === Number(month);
+    });
+    const sources = [];
+    journals.forEach((journal) => {
+      const sums = new Map();
+      journalsRepo.entries.byJournal(db, journal.id).forEach((entry) => {
+        if (entry.accountCode !== IVA_ACCOUNTS.debito && entry.accountCode !== IVA_ACCOUNTS.credito) return;
+        const current = sums.get(entry.accountCode) || { debit: 0, credit: 0 };
+        current.debit += ivaSourceAmount(entry.debit);
+        current.credit += ivaSourceAmount(entry.credit);
+        sums.set(entry.accountCode, current);
+      });
+      sums.forEach((amounts, accountCode) => {
+        if (amounts.debit === 0 && amounts.credit === 0) return;
+        sources.push({
+          key: journal.vcDocumentId ? `doc-${journal.vcDocumentId}` : `j-${journal.id}`,
+          journalId: journal.id,
+          documentId: journal.vcDocumentId,
+          accountCode,
+          debit: amounts.debit,
+          credit: amounts.credit,
+          journalUpdatedAt: journal.updatedAt || '',
+        });
+      });
+    });
+    return sources.sort((a, b) => a.key.localeCompare(b.key) || a.accountCode.localeCompare(b.accountCode));
+  }
+
+  function ivaBalances(sources) {
+    let debito = 0;
+    let credito = 0;
+    sources.forEach((source) => {
+      if (source.accountCode === IVA_ACCOUNTS.debito) debito += source.credit - source.debit;
+      else credito += source.debit - source.credit;
+    });
+    return {
+      ivaDebito: Math.max(0, Math.round(debito)),
+      ivaCredito: Math.max(0, Math.round(credito)),
+    };
+  }
+
+  function utmKey(year, month) {
+    return `utm_${Number(year)}_${String(Number(month)).padStart(2, '0')}`;
+  }
+
+  function shiftPeriod(year, month, delta) {
+    const total = Number(year) * 12 + (Number(month) - 1) + Number(delta);
+    return { year: Math.floor(total / 12), month: (total % 12) + 1 };
+  }
+
+  function readUtmRecord(year, month) {
+    const key = utmKey(year, month);
+    const raw = settingsRepo.get(db, key);
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      return { key, value: null, text: '' };
+    }
+    const text = utils.normalizeUtmInteger(raw) ?? '';
+    const value = text === '' ? null : Number(text);
+    return { key, value, text };
+  }
+
+  function monthLabel(year, month) {
+    return `${utils.monthName(month)} ${year}`;
+  }
+
+  function setUtmYear(payload) {
+    const source = payload || {};
+    const year = Number(source.year);
+    utils.assert(Number.isInteger(year) && year >= 2000, 'Debe indicar un año válido para la UTM.');
+    const rawValues = source.values && typeof source.values === 'object' && !Array.isArray(source.values)
+      ? source.values
+      : {};
+    const values = {};
+    for (let month = 1; month <= 12; month += 1) {
+      const raw = rawValues[month] !== undefined ? rawValues[month] : rawValues[String(month)];
+      if (raw === undefined || raw === null || String(raw).trim() === '') continue;
+      const text = String(raw).trim();
+      const value = Number(text);
+      utils.assert(/^\d+$/.test(text) && Number.isSafeInteger(value) && value > 0,
+        `La UTM de ${utils.monthName(month)} debe ser un número entero positivo.`);
+      values[month] = String(value);
+    }
+    run(() => {
+      for (let month = 1; month <= 12; month += 1) {
+        const key = utmKey(year, month);
+        if (values[month]) settingsRepo.set(db, key, values[month]);
+        else settingsRepo.remove(db, key);
+      }
+    });
+    return snapshot();
+  }
+
+  function latestQuickRunBefore(ownerId, slug, year, month) {
+    const limit = periodKey(year, month);
+    return quickJournalsRepo.list(db, ownerId, slug)
+      .filter((run) => periodKey(run.year, run.month) < limit)
+      .sort((left, right) => periodKey(right.year, right.month) - periodKey(left.year, left.month))[0] || null;
+  }
+
+  function quickPreviousContext(owner, slug, year, month, options) {
+    const opts = options || {};
+    const seen = opts.seen || new Set();
+    const latest = opts.latest === undefined ? latestQuickRunBefore(owner.id, slug, year, month) : opts.latest;
+    const previous = shiftPeriod(year, month, -1);
+    const context = {
+      previousRun: latest,
+      previousRunView: null,
+      previousRemanente: 0,
+      remanenteApplied: 0,
+      reajuste: 0,
+      utmPreviousKey: '',
+      utmPrevious: '',
+      utmCurrentKey: '',
+      utmCurrent: '',
+      blocked: false,
+      blockedReason: '',
+      missingUtm: false,
+      chainStale: false,
+    };
+    if (!latest) {
+      const sources = quickSourceItems(owner.id, previous.year, previous.month, []);
+      if (sources.length > 0) {
+        context.blocked = true;
+        context.blockedReason = `Primero genera el asiento de IVA de ${monthLabel(previous.year, previous.month)}.`;
+      }
+      return context;
+    }
+    context.previousRunView = quickRunView(latest, owner, { seen });
+    if (context.previousRunView.stale) {
+      context.chainStale = true;
+      context.blocked = true;
+      context.blockedReason = `El asiento de IVA de ${monthLabel(latest.year, latest.month)} está desincronizado. Regenéralo antes de continuar.`;
+    }
+    for (let cursor = shiftPeriod(latest.year, latest.month, 1);
+      periodKey(cursor.year, cursor.month) <= periodKey(previous.year, previous.month);
+      cursor = shiftPeriod(cursor.year, cursor.month, 1)) {
+      const existing = quickJournalsRepo.byPeriod(db, owner.id, slug, cursor.year, cursor.month);
+      if (existing) continue;
+      const sources = quickSourceItems(owner.id, cursor.year, cursor.month, []);
+      if (sources.length > 0) {
+        context.blocked = true;
+        context.blockedReason = `Falta el asiento de IVA de ${monthLabel(cursor.year, cursor.month)}. Genera los meses pendientes en orden.`;
+        break;
+      }
+    }
+    if (latest.resultKind === 'remanente' && latest.resultAmount > 0) {
+      context.previousRemanente = latest.resultAmount;
+      const sourceDeclaration = shiftPeriod(latest.year, latest.month, 1);
+      const currentDeclaration = shiftPeriod(year, month, 1);
+      const previousUtm = readUtmRecord(sourceDeclaration.year, sourceDeclaration.month);
+      const currentUtm = readUtmRecord(currentDeclaration.year, currentDeclaration.month);
+      context.utmPreviousKey = previousUtm.key;
+      context.utmCurrentKey = currentUtm.key;
+      if (previousUtm.value === null || currentUtm.value === null) {
+        context.missingUtm = true;
+        context.blocked = true;
+        const missing = [];
+        if (previousUtm.value === null) missing.push(previousUtm.key);
+        if (currentUtm.value === null) missing.push(currentUtm.key);
+        context.blockedReason = `Falta configurar la UTM ${missing.join(' y ')} para reajustar el remanente anterior.`;
+      } else {
+        context.utmPrevious = previousUtm.text;
+        context.utmCurrent = currentUtm.text;
+        context.remanenteApplied = Math.max(0,
+          Math.round(context.previousRemanente * currentUtm.value / previousUtm.value));
+        context.reajuste = context.remanenteApplied - context.previousRemanente;
+      }
+    }
+    return context;
+  }
+
+  function quickJournalPlan(balance, previousContext) {
+    const context = previousContext || {};
+    const previousRemanente = Number(context.previousRemanente) || 0;
+    const remanenteApplied = Number(context.remanenteApplied) || 0;
+    const reajuste = Number(context.reajuste) || 0;
+    const { ivaDebito, ivaCredito } = balance;
+    const hasCurrentIva = ivaDebito > 0 || ivaCredito > 0;
+    const entries = [];
+    const pushReajuste = () => {
+      if (reajuste > 0) {
+        entries.push({ accountCode: IVA_ACCOUNTS.remanente, componentName: 'reajuste_remanente', debit: reajuste, credit: 0 });
+        entries.push({ accountCode: IVA_ACCOUNTS.reajuste, componentName: 'reajuste_remanente', debit: 0, credit: reajuste });
+      } else if (reajuste < 0) {
+        entries.push({ accountCode: IVA_ACCOUNTS.reajuste, componentName: 'reajuste_remanente', debit: Math.abs(reajuste), credit: 0 });
+        entries.push({ accountCode: IVA_ACCOUNTS.remanente, componentName: 'reajuste_remanente', debit: 0, credit: Math.abs(reajuste) });
+      }
+    };
+    if (!hasCurrentIva) {
+      pushReajuste();
+      const total = entries.reduce((sum, entry) => sum + entry.debit, 0);
+      return {
+        ...balance,
+        resultKind: previousRemanente > 0 ? 'remanente' : 'cuadra',
+        resultAmount: previousRemanente > 0 ? remanenteApplied : 0,
+        entries,
+        totalDebit: total,
+        totalCredit: total,
+        canGenerate: total > 0,
+        previousRemanente,
+        remanenteApplied,
+        reajuste,
+      };
+    }
+    if (ivaDebito > 0) {
+      entries.push({ accountCode: IVA_ACCOUNTS.debito, componentName: 'iva_debito', debit: ivaDebito, credit: 0 });
+    }
+    if (ivaCredito > 0) {
+      entries.push({ accountCode: IVA_ACCOUNTS.credito, componentName: 'iva_credito', debit: 0, credit: ivaCredito });
+    }
+    pushReajuste();
+    if (remanenteApplied > 0) {
+      entries.push({ accountCode: IVA_ACCOUNTS.remanente, componentName: 'remanente_anterior', debit: 0, credit: remanenteApplied });
+    }
+    const difference = ivaDebito - ivaCredito - remanenteApplied;
+    let resultKind = 'cuadra';
+    let resultAmount = 0;
+    if (difference > 0) {
+      resultKind = 'pago';
+      resultAmount = difference;
+      entries.push({ accountCode: IVA_ACCOUNTS.pago, componentName: 'iva_pago', debit: 0, credit: difference });
+    } else if (difference < 0) {
+      resultKind = 'remanente';
+      resultAmount = Math.abs(difference);
+      entries.push({
+        accountCode: IVA_ACCOUNTS.remanente,
+        componentName: 'iva_remanente',
+        debit: Math.abs(difference),
+        credit: 0,
+      });
+    }
+    const total = entries.reduce((sum, entry) => sum + entry.debit, 0);
+    return {
+      ...balance,
+      resultKind,
+      resultAmount,
+      entries,
+      totalDebit: total,
+      totalCredit: total,
+      canGenerate: total > 0 && entries.length >= 2,
+      previousRemanente,
+      remanenteApplied,
+      reajuste,
+    };
+  }
+
+  function groupQuickSources(sources) {
+    const grouped = new Map();
+    (sources || []).forEach((source) => {
+      const key = String(source.key || '');
+      const current = grouped.get(key) || {
+        key,
+        journalId: Number(source.journalId),
+        documentId: source.documentId === null || source.documentId === undefined ? null : Number(source.documentId),
+        debit: 0,
+        credit: 0,
+        journalUpdatedAt: String(source.journalUpdatedAt || ''),
+      };
+      current.debit += ivaSourceAmount(source.debit);
+      current.credit += ivaSourceAmount(source.credit);
+      if (source.journalUpdatedAt && source.journalUpdatedAt > current.journalUpdatedAt) {
+        current.journalUpdatedAt = String(source.journalUpdatedAt);
+      }
+      grouped.set(key, current);
+    });
+    return grouped;
+  }
+
+  function quickStaleness(run, currentSources) {
+    const stored = groupQuickSources(run.sources);
+    const current = groupQuickSources(currentSources);
+    const keys = new Set([...stored.keys(), ...current.keys()]);
+    let pendingCount = 0;
+    keys.forEach((key) => {
+      const previous = stored.get(key);
+      const next = current.get(key);
+      if (!previous || !next
+        || previous.debit !== next.debit
+        || previous.credit !== next.credit
+        || previous.journalUpdatedAt !== next.journalUpdatedAt) {
+        pendingCount += 1;
+      }
+    });
+    return { stale: pendingCount > 0, pendingCount };
+  }
+
+  function quickRunView(run, owner, options) {
+    const opts = options || {};
+    const seen = opts.seen || new Set();
+    if (seen.has(run.id)) {
+      return {
+        ...run,
+        stale: false,
+        pendingCount: 0,
+        ownPendingCount: 0,
+        chainStale: false,
+        blocked: false,
+        blockedReason: '',
+        missingUtm: false,
+      };
+    }
+    const nextSeen = new Set(seen);
+    nextSeen.add(run.id);
+    const own = quickStaleness(run, quickSourceItems(run.ownerId, run.year, run.month, [run.journalId]));
+    const context = quickPreviousContext(owner, run.slug, run.year, run.month, { seen: nextSeen });
+    const chainChanged = run.previousRunId !== (context.previousRun ? context.previousRun.id : null)
+      || run.previousRemanente !== context.previousRemanente
+      || run.remanenteApplied !== context.remanenteApplied
+      || run.reajuste !== context.reajuste
+      || run.utmPreviousKey !== context.utmPreviousKey
+      || run.utmPrevious !== context.utmPrevious
+      || run.utmCurrentKey !== context.utmCurrentKey
+      || run.utmCurrent !== context.utmCurrent;
+    const chainStale = context.chainStale || context.blocked || chainChanged;
+    return {
+      ...run,
+      stale: own.stale || chainStale,
+      pendingCount: own.pendingCount,
+      ownPendingCount: own.pendingCount,
+      chainStale,
+      blocked: context.blocked,
+      blockedReason: context.blockedReason,
+      missingUtm: context.missingUtm,
+    };
+  }
+
+  function quickContextView(context) {
+    return {
+      previousRemanente: context.previousRemanente,
+      remanenteApplied: context.remanenteApplied,
+      reajuste: context.reajuste,
+      utmPreviousKey: context.utmPreviousKey,
+      utmPrevious: context.utmPrevious,
+      utmCurrentKey: context.utmCurrentKey,
+      utmCurrent: context.utmCurrent,
+      blocked: context.blocked,
+      blockedReason: context.blockedReason,
+      missingUtm: context.missingUtm,
+    };
+  }
+
+  function previewQuickJournal(payload) {
+    const owner = requireActiveOwner();
+    const slug = requireQuickSlug(payload && payload.slug);
+    const { year, month } = readQuickPeriod(payload);
+    const periodOpen = quickPeriodOpen(owner, year, month);
+    const run = quickJournalsRepo.byPeriod(db, owner.id, slug, year, month);
+    const context = quickPreviousContext(owner, slug, year, month);
+    const sources = quickSourceItems(owner.id, year, month, run ? [run.journalId] : []);
+    const balance = ivaBalances(sources);
+    const plan = quickJournalPlan(balance, context);
+    const runView = run ? quickRunView(run, owner) : null;
+    return {
+      slug,
+      year,
+      month,
+      ownerId: owner.id,
+      ivaDebito: plan.ivaDebito,
+      ivaCredito: plan.ivaCredito,
+      resultKind: plan.resultKind,
+      resultAmount: plan.resultAmount,
+      entries: plan.entries,
+      sources,
+      periodOpen,
+      ...quickContextView(context),
+      canGenerate: periodOpen && !run && plan.canGenerate && !context.blocked,
+      canRegenerate: periodOpen && Boolean(run) && plan.canGenerate && !context.blocked,
+      run: runView,
+      stale: runView ? runView.stale : false,
+      pendingCount: runView ? runView.pendingCount : 0,
+    };
+  }
+
+  function quickJournalOverview(payload) {
+    const owner = requireActiveOwner();
+    const slug = requireQuickSlug(payload && payload.slug);
+    const year = Number(payload && payload.year);
+    utils.assert(Number.isInteger(year) && year >= 2000, 'Debe indicar un año válido para el asiento rápido.');
+    const runs = quickJournalsRepo.list(db, owner.id, slug, year);
+    const byMonth = new Map(runs.map((run) => [run.month, run]));
+    const months = [];
+    for (let month = 1; month <= 12; month += 1) {
+      const run = byMonth.get(month);
+      const runView = run ? quickRunView(run, owner) : null;
+      const context = quickPreviousContext(owner, slug, year, month);
+      const sources = quickSourceItems(owner.id, year, month, run ? [run.journalId] : []);
+      const balance = ivaBalances(sources);
+      const plan = quickJournalPlan(balance, context);
+      const periodOpen = quickPeriodOpen(owner, year, month);
+      let status = 'sin_movimiento';
+      if (runView) status = runView.stale ? 'desincronizado' : 'generada';
+      else if (!periodOpen) status = 'cerrado';
+      else if (context.blocked) status = context.missingUtm ? 'falta_utm' : 'bloqueado';
+      else if (plan.canGenerate) status = 'pendiente';
+      months.push({
+        year,
+        month,
+        periodOpen,
+        status,
+        ivaDebito: run ? run.ivaDebito : plan.ivaDebito,
+        ivaCredito: run ? run.ivaCredito : plan.ivaCredito,
+        resultKind: run ? run.resultKind : plan.resultKind,
+        resultAmount: run ? run.resultAmount : plan.resultAmount,
+        previousRemanente: run ? run.previousRemanente : context.previousRemanente,
+        remanenteApplied: run ? run.remanenteApplied : context.remanenteApplied,
+        reajuste: run ? run.reajuste : context.reajuste,
+        utmPreviousKey: run ? run.utmPreviousKey : context.utmPreviousKey,
+        utmPrevious: run ? run.utmPrevious : context.utmPrevious,
+        utmCurrentKey: run ? run.utmCurrentKey : context.utmCurrentKey,
+        utmCurrent: run ? run.utmCurrent : context.utmCurrent,
+        previewIvaDebito: plan.ivaDebito,
+        previewIvaCredito: plan.ivaCredito,
+        blocked: context.blocked,
+        blockedReason: context.blockedReason,
+        missingUtm: context.missingUtm,
+        run: runView,
+        stale: runView ? runView.stale : false,
+        pendingCount: runView ? runView.pendingCount : 0,
+      });
+    }
+    return { ownerId: owner.id, slug, year, months };
+  }
+
+  function createQuickJournal(payload) {
+    const owner = requireActiveOwner();
+    const slug = requireQuickSlug(payload && payload.slug);
+    const { year, month } = readQuickPeriod(payload);
+    assertPeriodOpen(owner.id, year, month);
+    const existing = quickJournalsRepo.byPeriod(db, owner.id, slug, year, month);
+    utils.assert(!existing, 'Ya existe un asiento rápido para ese mes. Elimínalo o regenéralo.');
+    const context = quickPreviousContext(owner, slug, year, month);
+    utils.assert(!context.blocked, context.blockedReason || 'No se puede generar el asiento de IVA en este mes.');
+    const sources = quickSourceItems(owner.id, year, month, []);
+    const plan = quickJournalPlan(ivaBalances(sources), context);
+    utils.assert(plan.canGenerate, 'No hay movimientos de IVA ni reajuste de remanente para generar en ese mes.');
+    assertEntryAccountsExist(owner.id, plan.entries);
+    const date = utils.monthEnd(year, month);
+    const timestamp = new Date().toISOString();
+    run(() => {
+      const journal = insertJournalInternal({
+        ownerId: owner.id,
+        vcDocumentId: null,
+        refDocPayed: null,
+        year,
+        entryNumber: journalsRepo.nextEntryNumber(db, owner.id, year),
+        date,
+        description: `Centralización IVA ${utils.monthName(month)} ${year}`,
+        totalDebit: plan.totalDebit,
+        totalCredit: plan.totalCredit,
+        isBalanced: true,
+      }, plan.entries);
+      quickJournalsRepo.create(db, {
+        ownerId: owner.id,
+        slug,
+        year,
+        month,
+        journalId: journal.id,
+        ivaDebito: plan.ivaDebito,
+        ivaCredito: plan.ivaCredito,
+        resultKind: plan.resultKind,
+        resultAmount: plan.resultAmount,
+        previousRunId: context.previousRun ? context.previousRun.id : null,
+        previousRemanente: context.previousRemanente,
+        remanenteApplied: context.remanenteApplied,
+        reajuste: context.reajuste,
+        utmPreviousKey: context.utmPreviousKey,
+        utmPrevious: context.utmPrevious,
+        utmCurrentKey: context.utmCurrentKey,
+        utmCurrent: context.utmCurrent,
+        sources,
+      }, timestamp);
+    });
+    return snapshot();
+  }
+
+  function regenerateQuickJournal(payload) {
+    const runRecord = quickJournalsRepo.find(db, Number(payload && payload.id));
+    utils.assert(runRecord, 'Asiento rápido no encontrado.');
+    const owner = assertActiveOwnerOfRecord(runRecord.ownerId, 'El asiento rápido');
+    assertPeriodOpen(owner.id, runRecord.year, runRecord.month);
+    const journal = journalsRepo.find(db, runRecord.journalId);
+    utils.assert(journal, 'El asiento contable del asiento rápido no existe. Elimínalo de la lista para volver a generarlo.');
+    const context = quickPreviousContext(owner, runRecord.slug, runRecord.year, runRecord.month);
+    utils.assert(!context.blocked, context.blockedReason || 'No se puede regenerar el asiento de IVA en este mes.');
+    const sources = quickSourceItems(owner.id, runRecord.year, runRecord.month, [runRecord.journalId]);
+    const plan = quickJournalPlan(ivaBalances(sources), context);
+    utils.assert(plan.canGenerate, 'No hay movimientos de IVA ni reajuste de remanente para regenerar el asiento. Elimínalo si corresponde.');
+    assertEntryAccountsExist(owner.id, plan.entries);
+    const date = utils.monthEnd(runRecord.year, runRecord.month);
+    const timestamp = new Date().toISOString();
+    run(() => {
+      journalsRepo.entries.removeByJournal(db, journal.id);
+      plan.entries.forEach((entry) => journalsRepo.entries.create(db, journal.id, entry, timestamp));
+      journalsRepo.update(db, journal.id, {
+        date,
+        year: runRecord.year,
+        entryNumber: journal.entryNumber,
+        description: `Centralización IVA ${utils.monthName(runRecord.month)} ${runRecord.year}`,
+        totalDebit: plan.totalDebit,
+        totalCredit: plan.totalCredit,
+        isBalanced: true,
+        updatedAt: timestamp,
+      });
+      quickJournalsRepo.update(db, runRecord.id, {
+        ivaDebito: plan.ivaDebito,
+        ivaCredito: plan.ivaCredito,
+        resultKind: plan.resultKind,
+        resultAmount: plan.resultAmount,
+        previousRunId: context.previousRun ? context.previousRun.id : null,
+        previousRemanente: context.previousRemanente,
+        remanenteApplied: context.remanenteApplied,
+        reajuste: context.reajuste,
+        utmPreviousKey: context.utmPreviousKey,
+        utmPrevious: context.utmPrevious,
+        utmCurrentKey: context.utmCurrentKey,
+        utmCurrent: context.utmCurrent,
+        sources,
+      }, timestamp);
+    });
+    return snapshot();
+  }
+
+  function deleteQuickJournal(payload) {
+    const runRecord = quickJournalsRepo.find(db, Number(payload && payload.id));
+    utils.assert(runRecord, 'Asiento rápido no encontrado.');
+    assertActiveOwnerOfRecord(runRecord.ownerId, 'El asiento rápido');
+    assertPeriodOpen(runRecord.ownerId, runRecord.year, runRecord.month);
+    const journal = journalsRepo.find(db, runRecord.journalId);
+    utils.assert(!journal || !journal.vcDocumentId, 'El asiento asociado no corresponde a un asiento rápido.');
+    run(() => {
+      quickJournalsRepo.remove(db, runRecord.id);
+      if (!journal) return;
+      const entryIds = journalsRepo.entries.byJournal(db, journal.id).map((entry) => entry.id);
+      closingAdjustmentsRepo.removeBySourceEntryIds(db, entryIds);
+      journalsRepo.entries.removeByJournal(db, journal.id);
+      journalsRepo.remove(db, journal.id);
     });
     return snapshot();
   }
@@ -2796,17 +3379,19 @@ function createService(db) {
         vc_documents: ['id', 'owner_id', 'month_register', 'year_register', 'type_vc', 'entity_id', 'document_type_id', 'folio', 'date', 'rut_ref', 'folio_ref', 'td_ref', 'date_centralize', 'net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
         journals: ['id', 'owner_id', 'vc_document_id', 'ref_doc_payed', 'year', 'entry_number', 'date', 'description', 'total_debit', 'total_credit', 'is_balanced', 'created_at', 'updated_at'],
         journal_entries: ['id', 'journal_id', 'account_code', 'component_name', 'debit', 'credit', 'tax_base_override', 'created_at', 'updated_at'],
+        quick_journal_runs: ['id', 'owner_id', 'slug', 'year', 'month', 'journal_id', 'iva_debito', 'iva_credito', 'result_kind', 'result_amount', 'previous_run_id', 'previous_remanente', 'remanente_applied', 'reajuste', 'utm_previous_key', 'utm_previous', 'utm_current_key', 'utm_current', 'sources_json', 'created_at', 'updated_at'],
         closing_adjustments: ['id', 'owner_id', 'source_entry_id', 'year', 'date', 'kind', 'amount', 'created_at', 'updated_at'],
         periods: ['id', 'owner_id', 'year', 'month', 'closed_at', 'reopened_at'],
         settings: ['key', 'value'],
       };
       const deleteOrder = [
-        'closing_adjustments', 'periods', 'journal_entries', 'journals', 'vc_documents',
+        'quick_journal_runs', 'closing_adjustments', 'periods', 'journal_entries', 'journals', 'vc_documents',
         'account_template_items', 'account_templates', 'accounts', 'document_types', 'entities', 'owners', 'settings',
       ];
       const insertOrder = [
         'owners', 'periods', 'entities', 'document_types', 'accounts', 'account_templates',
-        'account_template_items', 'vc_documents', 'journals', 'journal_entries', 'closing_adjustments', 'settings',
+        'account_template_items', 'vc_documents', 'journals', 'journal_entries', 'quick_journal_runs',
+        'closing_adjustments', 'settings',
       ];
       run(() => {
         deleteOrder.forEach((table) => db.exec(`DELETE FROM main.${table}`));
@@ -2859,6 +3444,12 @@ function createService(db) {
     updateManualJournal,
     deleteJournal,
     recordPayment,
+    setUtmYear,
+    previewQuickJournal,
+    quickJournalOverview,
+    createQuickJournal,
+    regenerateQuickJournal,
+    deleteQuickJournal,
     createTemplate,
     updateTemplate,
     deleteTemplate,

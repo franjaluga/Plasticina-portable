@@ -143,7 +143,7 @@ function instantaneaRatios(conInventarios = true, conCostosFinancieros = true): 
     { id: 4, ownerId: 1, code: '1020801', name: 'Propiedades, planta y equipo', category: 'activo' },
     { id: 5, ownerId: 1, code: '2010201', name: 'Proveedores', category: 'pasivo' },
     { id: 6, ownerId: 1, code: '2010101', name: 'Banco', category: 'pasivo' },
-    { id: 7, ownerId: 1, code: '30101', name: 'Capital', category: 'patrimonio' },
+    { id: 7, ownerId: 1, code: '3010100', name: 'Capital', category: 'patrimonio' },
     { id: 8, ownerId: 1, code: '4010110', name: 'Ventas', category: 'ganancia' },
     { id: 9, ownerId: 1, code: '4010210', name: 'Costo de ventas', category: 'perdida' },
     { id: 11, ownerId: 1, code: '4010701', name: 'Gastos de administración', category: 'perdida' },
@@ -178,7 +178,7 @@ function instantaneaRatios(conInventarios = true, conCostosFinancieros = true): 
     agregar('1020801', 2000, 0),
     agregar('2010201', 0, 500),
     agregar('2010101', 0, 300),
-    agregar('30101', 0, 2300),
+    agregar('3010100', 0, 2300),
     agregar('4010110', 0, 2000),
     agregar('4010210', 800, 0),
     agregar('4010701', 200, 0),
@@ -336,8 +336,8 @@ describe('selectores de documentos y contabilidad', () => {
       accounts: [
         cuenta('1010101', 'activo', 'Caja'),
         cuenta('2010201', 'pasivo', 'Proveedores'),
-        cuenta('30101', 'patrimonio', 'CAPITAL'),
-        cuenta('30201', 'patrimonio', 'PERDIDAS ACUMULADAS'),
+        cuenta('3010100', 'patrimonio', 'CAPITAL'),
+        cuenta('3020100', 'patrimonio', 'PERDIDAS ACUMULADAS'),
         cuenta('4010110', 'ganancia', 'Ventas'),
         cuenta('4010210', 'perdida', 'COSTO VENTAS AFECTAS'),
       ],
@@ -346,19 +346,19 @@ describe('selectores de documentos y contabilidad', () => {
         partida(1, 1, '1010101', 1200, 0),
         partida(2, 1, '4010210', 300, 0),
         partida(3, 1, '2010201', 0, 300),
-        partida(4, 1, '30101', 0, 500),
+        partida(4, 1, '3010100', 0, 500),
         partida(5, 1, '4010110', 0, 700),
-        partida(6, 1, '30201', 50, 0),
+        partida(6, 1, '3020100', 50, 0),
         partida(7, 1, '1010101', 0, 50),
       ],
     });
 
     const saldo = taxBalance(captura, 2025, 3);
     const porCodigo = new Map(saldo.map((fila) => [fila.code, fila]));
-    expect(porCodigo.get('30101')).toMatchObject({
+    expect(porCodigo.get('3010100')).toMatchObject({
       category: 'patrimonio', balance: 500, asset: 0, liability: 500, loss: 0, profit: 0,
     });
-    expect(porCodigo.get('30201')).toMatchObject({
+    expect(porCodigo.get('3020100')).toMatchObject({
       category: 'patrimonio', balance: 50, asset: 50, liability: 0,
     });
     expect(saldo.reduce((sum, fila) => sum + fila.asset, 0)).toBe(1200);
@@ -420,13 +420,13 @@ describe('selectores de documentos y contabilidad', () => {
     const captura = instantanea({
       accounts: [
         { id: 1, ownerId: 1, code: '1010101', name: 'Caja', category: 'activo' },
-        { id: 2, ownerId: 1, code: '30101', name: 'CAPITAL', category: 'patrimonio' },
+        { id: 2, ownerId: 1, code: '3010100', name: 'CAPITAL', category: 'patrimonio' },
         { id: 3, ownerId: 1, code: '2010201', name: 'Proveedores', category: 'pasivo' },
       ],
       journals: [asiento(1, { date: '2025-03-31' })],
       journalEntries: [
         partida(1, 1, '1010101', 800, 0),
-        partida(2, 1, '30101', 0, 500),
+        partida(2, 1, '3010100', 0, 500),
         partida(3, 1, '2010201', 0, 300),
       ],
       settings: {
@@ -597,7 +597,7 @@ describe('selectores de documentos y contabilidad', () => {
         partida(1, 1, '1010101', 0, 1190, 'manual', -1000),
         partida(2, 1, '4010905', 1190, 0),
         partida(3, 2, '1010101', 500, 0),
-        partida(4, 2, '30101', 0, 500),
+        partida(4, 2, '3010100', 0, 500),
       ],
     });
 
@@ -670,7 +670,7 @@ describe('selectores de documentos y contabilidad', () => {
       ],
       journalEntries: [
         partida(1, 1, '1010101', 1000, 0, 'manual'),
-        partida(2, 1, '30101', 0, 1000, 'manual'),
+        partida(2, 1, '3010100', 0, 1000, 'manual'),
         partida(3, 2, '50101', 300, 0, 'manual'),
         partida(4, 2, '1010101', 0, 300, 'manual'),
         partida(5, 3, '1010101', 200, 0, 'manual'),

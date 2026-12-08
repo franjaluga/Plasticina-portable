@@ -22,6 +22,8 @@ function mapJournal(row) {
     totalDebit: num(row.total_debit),
     totalCredit: num(row.total_credit),
     isBalanced: Number(row.is_balanced) === 1,
+    createdAt: row.created_at === null || row.created_at === undefined ? null : String(row.created_at),
+    updatedAt: row.updated_at === null || row.updated_at === undefined ? null : String(row.updated_at),
   };
 }
 

@@ -45,7 +45,7 @@ describe('servicio de base de datos', () => {
     };
   }
 
-  it('siembra 161 cuentas y una empresa activa', () => {
+  it('siembra 161 cuentas, una empresa activa y las UTM 2026', () => {
     expect(inicial.accounts).toHaveLength(161);
     expect(inicial.templateItems).toHaveLength(161);
     expect(inicial.owners).toHaveLength(1);
@@ -53,6 +53,20 @@ describe('servicio de base de datos', () => {
     expect(inicial.settings.activeOwnerId).toBe(inicial.owners[0].id);
     expect(inicial.documents).toHaveLength(0);
     expect(inicial.journals).toHaveLength(0);
+    expect(inicial.settings.utmValues).toMatchObject({
+      utm_2026_01: '69751',
+      utm_2026_02: '69611',
+      utm_2026_03: '69889',
+      utm_2026_04: '69889',
+      utm_2026_05: '70588',
+      utm_2026_06: '71506',
+      utm_2026_07: '71649',
+      utm_2026_08: '71649',
+      utm_2026_09: '71721',
+      utm_2026_10: '72151',
+      utm_2026_11: '72440',
+      utm_2026_12: '72802',
+    });
   });
 
   it('crea una empresa con su plan de cuentas y valida los datos', () => {
@@ -133,7 +147,7 @@ describe('servicio de base de datos', () => {
     expect(partidas.map((entry) => [entry.componentName, entry.accountCode, entry.debit, entry.credit]))
       .toEqual(expect.arrayContaining([
         ['net', '4010110', 0, 100000],
-        ['vatRec', '1010802', 0, 19000],
+        ['vatRec', '2010920', 0, 19000],
         ['total', '1010401', 119000, 0],
       ]));
     expect(() => servicio.postDocument({ id, netAccount: '4010110' }))
@@ -723,9 +737,17 @@ describe('servicio de base de datos', () => {
     const importado = servicio.importJson({ text: texto }) as Snapshot;
     expect(importado.documents).toHaveLength(1);
     expect(importado.documents[0]).toMatchObject({ folio: 1, total: 119000 });
-    expect(importado.journalEntries.find((entry) => entry.accountCode === '1010101')?.taxBaseOverride)
+    expect(importado.journalEntries.find((entry: any) => entry.accountCode === '1010101')?.taxBaseOverride)
       .toBe(-1500);
     expect(() => servicio.importJson({ text: '{' })).toThrow(/JSON ingresado no es válido/);
+
+    const conLegado = JSON.parse(texto) as { settings: { utmValues: Record<string, string> } };
+    conLegado.settings.utmValues.utm_2026_01 = '69751.00';
+    const importadoLegacy = servicio.importJson({ text: JSON.stringify(conLegado) }) as Snapshot;
+    expect(importadoLegacy.settings.utmValues?.utm_2026_01).toBe('69751');
+
+    conLegado.settings.utmValues.utm_2026_01 = '69751.50';
+    expect(() => servicio.importJson({ text: JSON.stringify(conLegado) })).toThrow(/enteros positivos/);
   });
 
   it('restaura la siembra inicial al reiniciar', () => {
@@ -743,5 +765,6 @@ describe('servicio de base de datos', () => {
     expect(reiniciado.journals).toHaveLength(0);
     expect(reiniciado.journalEntries).toHaveLength(0);
     expect(reiniciado.settings.activeOwnerId).toBe(reiniciado.owners[0].id);
+    expect(reiniciado.settings.utmValues?.['utm_2026_01']).toBe('69751');
   });
 });

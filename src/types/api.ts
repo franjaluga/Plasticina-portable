@@ -65,6 +65,8 @@ export interface Journal {
   totalDebit: number;
   totalCredit: number;
   isBalanced: boolean;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface JournalEntry {
@@ -98,6 +100,111 @@ export interface Period {
   reopenedAt: string | null;
 }
 
+export interface QuickJournalSource {
+  key: string;
+  journalId: number;
+  documentId: number | null;
+  accountCode: string;
+  debit: number;
+  credit: number;
+  journalUpdatedAt: string;
+}
+
+export type QuickJournalResultKind = 'pago' | 'remanente' | 'cuadra';
+
+export interface QuickJournalRun {
+  id: number;
+  ownerId: number;
+  slug: string;
+  year: number;
+  month: number;
+  journalId: number;
+  ivaDebito: number;
+  ivaCredito: number;
+  resultKind: QuickJournalResultKind;
+  resultAmount: number;
+  previousRunId: number | null;
+  previousRemanente: number;
+  remanenteApplied: number;
+  reajuste: number;
+  utmPreviousKey: string;
+  utmPrevious: string;
+  utmCurrentKey: string;
+  utmCurrent: string;
+  sources: QuickJournalSource[];
+  createdAt: string;
+  updatedAt: string;
+  stale?: boolean;
+  pendingCount?: number;
+  ownPendingCount?: number;
+  chainStale?: boolean;
+  blocked?: boolean;
+  blockedReason?: string;
+  missingUtm?: boolean;
+}
+
+export interface QuickJournalPreview {
+  slug: string;
+  year: number;
+  month: number;
+  ownerId: number;
+  ivaDebito: number;
+  ivaCredito: number;
+  resultKind: QuickJournalResultKind;
+  resultAmount: number;
+  entries: JournalLineInput[];
+  sources: QuickJournalSource[];
+  periodOpen: boolean;
+  previousRemanente: number;
+  remanenteApplied: number;
+  reajuste: number;
+  utmPreviousKey: string;
+  utmPrevious: string;
+  utmCurrentKey: string;
+  utmCurrent: string;
+  blocked: boolean;
+  blockedReason: string;
+  missingUtm: boolean;
+  canGenerate: boolean;
+  canRegenerate: boolean;
+  run: QuickJournalRun | null;
+  stale: boolean;
+  pendingCount: number;
+}
+
+export interface QuickJournalMonth {
+  year: number;
+  month: number;
+  periodOpen: boolean;
+  status: 'generada' | 'pendiente' | 'sin_movimiento' | 'desincronizado' | 'bloqueado' | 'falta_utm' | 'cerrado';
+  ivaDebito: number;
+  ivaCredito: number;
+  resultKind: QuickJournalResultKind;
+  resultAmount: number;
+  previousRemanente: number;
+  remanenteApplied: number;
+  reajuste: number;
+  utmPreviousKey: string;
+  utmPrevious: string;
+  utmCurrentKey: string;
+  utmCurrent: string;
+  previewIvaDebito: number;
+  previewIvaCredito: number;
+  blocked: boolean;
+  blockedReason: string;
+  missingUtm: boolean;
+  run: QuickJournalRun | null;
+  stale: boolean;
+  pendingCount: number;
+}
+
+export interface QuickJournalOverview {
+  ownerId: number;
+  slug: string;
+  year: number;
+  months: QuickJournalMonth[];
+}
+
 export interface Template {
   id: number;
   slug: string;
@@ -123,6 +230,7 @@ export interface Settings {
   niifEsfMapping: NiifEsfMapping;
   niifErrFuncionMapping: NiifErrMapping;
   niifErrNaturalezaMapping: NiifErrMapping;
+  utmValues?: Record<string, string>;
   ownerSettings?: Record<string, string | null>;
 }
 
@@ -136,6 +244,7 @@ export interface Snapshot {
   journalEntries: JournalEntry[];
   closingAdjustments: ClosingAdjustment[];
   periods: Period[];
+  quickJournalRuns?: QuickJournalRun[];
   templates: Template[];
   templateItems: TemplateItem[];
   settings: Settings;
@@ -213,6 +322,12 @@ export type CsvKind =
 export interface PlasticinaApi {
   getSnapshot(): Promise<Snapshot>;
   setWorkingYear(payload: { year: number }): Promise<Snapshot>;
+  setUtmYear(payload: { year: number; values: Record<string, string | number> }): Promise<Snapshot>;
+  previewQuickJournal(payload: { slug: string; year: number; month: number }): Promise<QuickJournalPreview>;
+  quickJournalOverview(payload: { slug: string; year: number }): Promise<QuickJournalOverview>;
+  createQuickJournal(payload: { slug: string; year: number; month: number }): Promise<Snapshot>;
+  regenerateQuickJournal(payload: { id: number }): Promise<Snapshot>;
+  deleteQuickJournal(payload: { id: number }): Promise<Snapshot>;
   setNiifEsfMapping(payload: { mapping: NiifEsfMapping }): Promise<Snapshot>;
   setNiifErrMapping(payload: { kind: 'funcion' | 'naturaleza'; mapping: NiifErrMapping }): Promise<Snapshot>;
   createOwner(payload: {

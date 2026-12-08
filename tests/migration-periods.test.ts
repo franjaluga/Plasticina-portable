@@ -42,7 +42,8 @@ function crearBaseV2(archivo: string, montoFraccionario = false) {
       (1, '1010101', 'Caja', 'activo'),
       (1, '1010401', 'Clientes', 'activo'),
       (1, '1010802', 'IVA crédito fiscal', 'activo'),
-      (1, '30101', 'Capital', 'patrimonio'),
+      (1, '2010920', 'IVA débito fiscal', 'pasivo'),
+      (1, '3010100', 'Capital', 'patrimonio'),
       (1, '4010110', 'Ingresos', 'ganancia'),
       (2, '4010110', 'Ingresos', 'ganancia');
     CREATE TABLE account_templates (
@@ -92,7 +93,7 @@ function crearBaseV2(archivo: string, montoFraccionario = false) {
       VALUES (1, 1, 2025, 1, '2025-03-31', 'Aporte', 1000, 1000, '2025-03-31T00:00:00', '2025-03-31T00:00:00');
     INSERT INTO journal_entries (id, journal_id, account_code, component_name, debit, credit, created_at, updated_at) VALUES
       (1, 1, '1010101', 'manual', 1000, 0, '2025-03-31T00:00:00', '2025-03-31T00:00:00'),
-      (2, 1, '30101', 'manual', 0, 1000, '2025-03-31T00:00:00', '2025-03-31T00:00:00');
+      (2, 1, '3010100', 'manual', 0, 1000, '2025-03-31T00:00:00', '2025-03-31T00:00:00');
     INSERT INTO closing_adjustments (owner_id, source_entry_id, year, date, kind, amount, created_at, updated_at)
       VALUES (1, 1, 2025, '2025-12-31', 'a', -500, '2025-12-31T00:00:00', '2025-12-31T00:00:00');
   `);
@@ -192,7 +193,7 @@ describe('migración v2 a v3 y cierre de períodos', () => {
       description: 'Bloqueado',
       entries: [
         { accountCode: '1010101', debit: 700, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 700 },
+        { accountCode: '3010100', debit: 0, credit: 700 },
       ],
     })).toThrow(/está cerrado/);
 
@@ -207,7 +208,7 @@ describe('migración v2 a v3 y cierre de períodos', () => {
       description: 'Permitido tras reapertura',
       entries: [
         { accountCode: '1010101', debit: 700, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 700 },
+        { accountCode: '3010100', debit: 0, credit: 700 },
       ],
     });
     expect(asiento.journals.some((journal: any) => journal.date === '2025-03-15')).toBe(true);
@@ -228,7 +229,7 @@ describe('migración v2 a v3 y cierre de períodos', () => {
       description: 'Fraccionario',
       entries: [
         { accountCode: '1010101', debit: 100.5, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 100.5 },
+        { accountCode: '3010100', debit: 0, credit: 100.5 },
       ],
     })).toThrow(/enteros en pesos/);
     expect(() => servicio.createManualJournal({
@@ -236,7 +237,7 @@ describe('migración v2 a v3 y cierre de períodos', () => {
       description: 'Cuenta inexistente',
       entries: [
         { accountCode: '9999999', debit: 100, credit: 0 },
-        { accountCode: '30101', debit: 0, credit: 100 },
+        { accountCode: '3010100', debit: 0, credit: 100 },
       ],
     })).toThrow(/no existe para la empresa/);
 

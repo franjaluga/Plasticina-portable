@@ -119,6 +119,30 @@ const STATEMENTS = [
     reopened_at TEXT,
     UNIQUE (owner_id, year, month)
   )`,
+  `CREATE TABLE IF NOT EXISTS quick_journal_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    slug TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+    journal_id INTEGER NOT NULL UNIQUE REFERENCES journals(id) ON DELETE CASCADE,
+    iva_debito INTEGER NOT NULL DEFAULT 0 CHECK (iva_debito = CAST(iva_debito AS INTEGER)),
+    iva_credito INTEGER NOT NULL DEFAULT 0 CHECK (iva_credito = CAST(iva_credito AS INTEGER)),
+    result_kind TEXT NOT NULL CHECK (result_kind IN ('pago', 'remanente', 'cuadra')),
+    result_amount INTEGER NOT NULL DEFAULT 0 CHECK (result_amount = CAST(result_amount AS INTEGER)),
+    previous_run_id INTEGER,
+    previous_remanente INTEGER NOT NULL DEFAULT 0 CHECK (previous_remanente = CAST(previous_remanente AS INTEGER)),
+    remanente_applied INTEGER NOT NULL DEFAULT 0 CHECK (remanente_applied = CAST(remanente_applied AS INTEGER)),
+    reajuste INTEGER NOT NULL DEFAULT 0 CHECK (reajuste = CAST(reajuste AS INTEGER)),
+    utm_previous_key TEXT NOT NULL DEFAULT '',
+    utm_previous TEXT NOT NULL DEFAULT '',
+    utm_current_key TEXT NOT NULL DEFAULT '',
+    utm_current TEXT NOT NULL DEFAULT '',
+    sources_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (owner_id, slug, year, month)
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_owners_active ON owners(is_active)',
   'CREATE INDEX IF NOT EXISTS idx_accounts_owner_code ON accounts(owner_id, code)',
   'CREATE INDEX IF NOT EXISTS idx_template_items_template ON account_template_items(template_id)',
@@ -131,6 +155,7 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_journal_entries_code ON journal_entries(account_code)',
   'CREATE INDEX IF NOT EXISTS idx_closing_adjustments_owner_year ON closing_adjustments(owner_id, year)',
   'CREATE INDEX IF NOT EXISTS idx_periods_owner ON periods(owner_id, year, month)',
+  'CREATE INDEX IF NOT EXISTS idx_quick_journal_runs_owner ON quick_journal_runs(owner_id, slug, year, month)',
 ];
 
 const EXPECTED_VERSION = 3;
@@ -211,6 +236,13 @@ function validateSchema(db) {
   }
 }
 
+function ensureColumns(db, table, columns) {
+  const found = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name));
+  columns.forEach(({ name, definition }) => {
+    if (!found.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+  });
+}
+
 function applySchema(db) {
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
@@ -225,6 +257,16 @@ function applySchema(db) {
     void 0;
   }
   STATEMENTS.forEach((statement) => db.exec(statement));
+  ensureColumns(db, 'quick_journal_runs', [
+    { name: 'previous_run_id', definition: 'INTEGER' },
+    { name: 'previous_remanente', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    { name: 'remanente_applied', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    { name: 'reajuste', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    { name: 'utm_previous_key', definition: "TEXT NOT NULL DEFAULT ''" },
+    { name: 'utm_previous', definition: "TEXT NOT NULL DEFAULT ''" },
+    { name: 'utm_current_key', definition: "TEXT NOT NULL DEFAULT ''" },
+    { name: 'utm_current', definition: "TEXT NOT NULL DEFAULT ''" },
+  ]);
   const meta = db.prepare('SELECT COUNT(*) AS count FROM schema_meta').get();
   if (!meta.count) db.prepare('INSERT INTO schema_meta (version) VALUES (?)').run(EXPECTED_VERSION);
   return db;

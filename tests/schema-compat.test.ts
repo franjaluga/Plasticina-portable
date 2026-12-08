@@ -11,7 +11,11 @@ const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as 
   isCompatible: (ruta: string) => boolean;
 };
 const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
-  createService: (db: unknown) => { getSnapshot: () => any; createOwner: (payload: any) => any };
+  createService: (db: unknown) => {
+    getSnapshot: () => any;
+    createOwner: (payload: any) => any;
+    setUtmYear: (payload: any) => any;
+  };
 };
 
 describe('compatibilidad del esquema SQLite', () => {
@@ -64,6 +68,23 @@ describe('compatibilidad del esquema SQLite', () => {
     const segunda = createDatabase(archivo);
     const instantanea = createService(segunda).getSnapshot();
     expect(instantanea.owners.some((owner: any) => owner.name === 'Empresa Persistida')).toBe(true);
+    segunda.close();
+  });
+
+  it('siembra las UTM 2026 sin sobrescribir valores personalizados', () => {
+    const archivo = path.join(temporal, 'utm.sqlite');
+    const primera = createDatabase(archivo);
+    const servicio = createService(primera);
+    expect(servicio.getSnapshot().settings.utmValues.utm_2026_01).toBe('69751');
+
+    servicio.setUtmYear({ year: 2026, values: { 1: '70000' } });
+    primera.prepare('UPDATE settings SET value = ? WHERE key = ?').run('70000.00', 'utm_2026_01');
+    primera.close();
+
+    const segunda = createDatabase(archivo);
+    const instantanea = createService(segunda).getSnapshot();
+    expect(instantanea.settings.utmValues.utm_2026_01).toBe('70000');
+    expect(instantanea.settings.utmValues.utm_2026_02).toBeUndefined();
     segunda.close();
   });
 });

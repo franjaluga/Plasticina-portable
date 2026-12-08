@@ -15,6 +15,10 @@ function set(db, key, value) {
     ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(key), value === null || value === undefined ? null : String(value));
 }
 
+function remove(db, key) {
+  return db.prepare('DELETE FROM settings WHERE key = ?').run(String(key)).changes > 0;
+}
+
 function all(db) {
   const result = {};
   db.prepare('SELECT key, value FROM settings ORDER BY key').all().forEach((row) => {
@@ -23,4 +27,4 @@ function all(db) {
   return result;
 }
 
-module.exports = { get, getNumber, set, all };
+module.exports = { get, getNumber, set, remove, all };

@@ -161,13 +161,19 @@ export function WelcomePage() {
               to="/ingress/manual"
               className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
             >
-              <span>Menú Ingreso Manual</span> →
+              <span>Ingresar documentos manualmente</span> →
             </Link>
             <Link
               to="/accounting/manual-journals/create"
-              className="w-full text-xs font-semibold bg-slate-900 text-white p-2.5 rounded-lg hover:bg-slate-800 transition flex items-center justify-between"
+              className="w-full text-xs font-semibold bg-indigo-600 text-on-accent p-2.5 rounded-lg hover:bg-indigo-700 transition flex items-center justify-between"
             >
-              <span>+ Nuevo Asiento Directo</span> →
+              <span>Nuevo asiento contable manual</span> →
+            </Link>
+            <Link
+              to="/accounting/quick-journals"
+              className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
+            >
+              <span>Nuevo Asiento contable automatizado</span> →
             </Link>
           </div>
         </div>

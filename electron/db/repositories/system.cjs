@@ -1,7 +1,8 @@
 'use strict';
 
 const seedAccountsData = require('../seed-accounts.json');
-const { today, parseDate, nullable, pesosEnteros } = require('../utils.cjs');
+const utmDefaultsData = require('../utm-defaults.json');
+const { today, parseDate, nullable, pesosEnteros, normalizeUtmInteger } = require('../utils.cjs');
 const ownersRepo = require('./owners.cjs');
 const accountsRepo = require('./accounts.cjs');
 const mastersRepo = require('./masters.cjs');
@@ -11,6 +12,7 @@ const templatesRepo = require('./templates.cjs');
 const settingsRepo = require('./settings.cjs');
 const closingAdjustmentsRepo = require('./closing-adjustments.cjs');
 const periodsRepo = require('./periods.cjs');
+const quickJournalsRepo = require('./quick-journals.cjs');
 
 const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
 const NIIF_ESF_CLASSIFICATION_IDS = new Set([
@@ -218,6 +220,58 @@ function enteroOError(value, label) {
   return parsed;
 }
 
+function utmValuesFrom(settings) {
+  const result = {};
+  Object.entries(settings || {}).forEach(([key, value]) => {
+    if (!/^utm_\d{4}_\d{2}$/.test(key)) return;
+    if (value === null || value === undefined || String(value).trim() === '') return;
+    result[key] = normalizeUtmInteger(value) ?? '';
+  });
+  return result;
+}
+
+function normalizeUtmValues(value) {
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const result = {};
+  Object.entries(source).forEach(([key, raw]) => {
+    if (!/^utm_\d{4}_\d{2}$/.test(key)) return;
+    const text = String(raw === null || raw === undefined ? '' : raw).trim().replace(',', '.');
+    if (text === '') return;
+    const normalized = normalizeUtmInteger(raw);
+    if (normalized === null) {
+      throw new Error('El respaldo JSON no es válido: las UTM deben ser números enteros positivos.');
+    }
+    result[key] = normalized;
+  });
+  return result;
+}
+
+function normalizeQuickSources(value) {
+  let parsed = value;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      parsed = [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed.map((item) => {
+    const source = item && typeof item === 'object' ? item : {};
+    return {
+      key: String(pick(source, ['key'], '')),
+      journalId: Number(pick(source, ['journalId', 'journal_id'], 0)),
+      documentId: pick(source, ['documentId', 'document_id'], null) === null
+        ? null
+        : Number(pick(source, ['documentId', 'document_id'], null)),
+      accountCode: String(pick(source, ['accountCode', 'account_code'], '')),
+      debit: enteroOError(pick(source, ['debit'], 0), 'sources.debit'),
+      credit: enteroOError(pick(source, ['credit'], 0), 'sources.credit'),
+      journalUpdatedAt: String(pick(source, ['journalUpdatedAt', 'journal_updated_at'], '')),
+    };
+  });
+}
+
 function getSnapshot(db) {
   const settings = settingsRepo.all(db);
   const owners = ownersRepo.list(db);
@@ -237,6 +291,7 @@ function getSnapshot(db) {
     journalEntries: journalsRepo.entries.listAll(db),
     closingAdjustments: closingAdjustmentsRepo.listAll(db),
     periods: periodsRepo.listAll(db),
+    quickJournalRuns: quickJournalsRepo.listAll(db),
     templates: templatesRepo.templates.list(db),
     templateItems: templatesRepo.items.list(db),
     settings: {
@@ -246,6 +301,7 @@ function getSnapshot(db) {
       niifEsfMapping: niifEsfMappingFor(db, resolvedOwnerId, accounts),
       niifErrFuncionMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'funcion'),
       niifErrNaturalezaMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'naturaleza'),
+      utmValues: utmValuesFrom(settings),
       ownerSettings: Object.fromEntries(Object.keys(settings).filter((key) => key.startsWith('cash_accounts_') || key.startsWith('niif_')).map((key) => [key, settings[key]])),
     },
   };
@@ -271,6 +327,31 @@ function seedTemplate(db) {
   return template;
 }
 
+function seedDefaultUtm(db) {
+  Object.entries(utmDefaultsData).forEach(([year, months]) => {
+    const marker = `utm_defaults_${year}_seeded`;
+    if (settingsRepo.get(db, marker) !== undefined) return;
+    Object.entries(months).forEach(([month, value]) => {
+      const key = `utm_${year}_${String(month).padStart(2, '0')}`;
+      const current = settingsRepo.get(db, key);
+      if (current === undefined || current === null || String(current).trim() === '') {
+        settingsRepo.set(db, key, String(value));
+      }
+    });
+    settingsRepo.set(db, marker, '1');
+  });
+}
+
+function normalizeStoredUtm(db) {
+  Object.keys(settingsRepo.all(db) || {}).forEach((key) => {
+    if (!/^utm_\d{4}_\d{2}$/.test(key)) return;
+    const value = settingsRepo.get(db, key);
+    if (value === undefined || value === null || String(value).trim() === '') return;
+    const normalized = normalizeUtmInteger(value);
+    if (normalized !== null) settingsRepo.set(db, key, normalized);
+  });
+}
+
 function seedIfEmpty(db) {
   const owners = ownersRepo.list(db);
   if (owners.length === 0) {
@@ -293,6 +374,7 @@ function seedIfEmpty(db) {
       seedTemplate(db);
       settingsRepo.set(db, 'working_year', currentYear());
       settingsRepo.set(db, 'active_owner_id', owner.id);
+      seedDefaultUtm(db);
       return getSnapshot(db);
     })();
   }
@@ -305,11 +387,14 @@ function seedIfEmpty(db) {
   } else {
     settingsRepo.set(db, 'active_owner_id', null);
   }
+  normalizeStoredUtm(db);
+  seedDefaultUtm(db);
   return getSnapshot(db);
 }
 
 function clearAll(db) {
   db.exec(`
+    DELETE FROM quick_journal_runs;
     DELETE FROM closing_adjustments;
     DELETE FROM periods;
     DELETE FROM journal_entries;
@@ -426,6 +511,31 @@ function normalizeSnapshot(raw) {
       ? null
       : String(pick(row, ['reopenedAt', 'reopened_at'], null)),
   }));
+  const quickJournalRuns = collection('quickJournalRuns', 'quick_journal_runs').map((row) => ({
+    id: Number(pick(row, ['id'], 0)),
+    ownerId: Number(pick(row, ['ownerId', 'owner_id'], 0)),
+    slug: String(pick(row, ['slug'], '')),
+    year: Number(pick(row, ['year'], 0)),
+    month: Number(pick(row, ['month'], 0)),
+    journalId: Number(pick(row, ['journalId', 'journal_id'], 0)),
+    ivaDebito: enteroOError(pick(row, ['ivaDebito', 'iva_debito'], 0), 'iva_debito'),
+    ivaCredito: enteroOError(pick(row, ['ivaCredito', 'iva_credito'], 0), 'iva_credito'),
+    resultKind: String(pick(row, ['resultKind', 'result_kind'], 'pago')),
+    resultAmount: enteroOError(pick(row, ['resultAmount', 'result_amount'], 0), 'result_amount'),
+    previousRunId: pick(row, ['previousRunId', 'previous_run_id'], null) === null
+      ? null
+      : Number(pick(row, ['previousRunId', 'previous_run_id'], null)),
+    previousRemanente: enteroOError(pick(row, ['previousRemanente', 'previous_remanente'], 0), 'previous_remanente'),
+    remanenteApplied: enteroOError(pick(row, ['remanenteApplied', 'remanente_applied'], 0), 'remanente_applied'),
+    reajuste: enteroOError(pick(row, ['reajuste'], 0), 'reajuste'),
+    utmPreviousKey: String(pick(row, ['utmPreviousKey', 'utm_previous_key'], '')),
+    utmPrevious: String(pick(row, ['utmPrevious', 'utm_previous'], '')),
+    utmCurrentKey: String(pick(row, ['utmCurrentKey', 'utm_current_key'], '')),
+    utmCurrent: String(pick(row, ['utmCurrent', 'utm_current'], '')),
+    sources: normalizeQuickSources(pick(row, ['sources', 'sources_json'], [])),
+    createdAt: String(pick(row, ['createdAt', 'created_at'], '')),
+    updatedAt: String(pick(row, ['updatedAt', 'updated_at'], '')),
+  }));
   const templates = collection('templates', 'templates').map((row) => ({
     id: Number(pick(row, ['id'], 0)),
     slug: String(pick(row, ['slug'], '')),
@@ -453,6 +563,7 @@ function normalizeSnapshot(raw) {
       .filter(([key]) => key.startsWith('cash_accounts_') || key.startsWith('niif_'))
       .map(([key, value]) => [key, value === null || value === undefined ? null : String(value)]))
     : {};
+  const utmValues = normalizeUtmValues(pick(settings, ['utmValues', 'utm_values'], {}));
   return {
     owners,
     accounts,
@@ -463,6 +574,7 @@ function normalizeSnapshot(raw) {
     journalEntries,
     closingAdjustments,
     periods,
+    quickJournalRuns,
     templates,
     templateItems,
     settings: {
@@ -471,6 +583,7 @@ function normalizeSnapshot(raw) {
         ? null
         : Number(activeOwnerIdRaw),
       cashAccountCodes,
+      utmValues,
       ownerSettings,
     },
   };
@@ -542,6 +655,23 @@ function validateNormalized(snapshot) {
     if (!Number.isInteger(period.month) || period.month < 1 || period.month > 12) fail('Existe un período con mes inválido.');
     if (!Number.isInteger(period.year) || period.year < 2000) fail('Existe un período con año inválido.');
   });
+  checkUniqueIds(snapshot.quickJournalRuns || [], 'Los asientos rápidos');
+  const quickKeys = new Set();
+  (snapshot.quickJournalRuns || []).forEach((run) => {
+    if (!ownerIds.has(run.ownerId)) fail('Existe un asiento rápido sin empresa asociada.');
+    if (!['pago', 'remanente', 'cuadra'].includes(run.resultKind)) fail('Existe un asiento rápido con resultado inválido.');
+    if (!Number.isInteger(run.month) || run.month < 1 || run.month > 12) fail('Existe un asiento rápido con mes inválido.');
+    if (!Number.isInteger(run.year) || run.year < 2000) fail('Existe un asiento rápido con año inválido.');
+    const journal = journalById.get(run.journalId);
+    if (!journal || journal.ownerId !== run.ownerId) fail('Existe un asiento rápido sin asiento contable válido.');
+    if (!Array.isArray(run.sources)) fail('Existe un asiento rápido con fuentes inválidas.');
+    if (!Number.isInteger(run.previousRemanente) || run.previousRemanente < 0) fail('Existe un asiento rápido con remanente anterior inválido.');
+    if (!Number.isInteger(run.remanenteApplied) || run.remanenteApplied < 0) fail('Existe un asiento rápido con remanente aplicado inválido.');
+    if (!Number.isInteger(run.reajuste)) fail('Existe un asiento rápido con reajuste inválido.');
+    const key = `${run.ownerId}:${run.slug}:${run.year}:${run.month}`;
+    if (quickKeys.has(key)) fail('Existe más de un asiento rápido para el mismo mes.');
+    quickKeys.add(key);
+  });
 }
 
 function replace(db, rawSnapshot) {
@@ -570,6 +700,7 @@ function replace(db, rawSnapshot) {
     snapshot.documents.forEach((row) => documentsRepo.insertWithId(db, row));
     snapshot.journals.forEach((row) => journalsRepo.insertWithId(db, row, timestamp));
     snapshot.journalEntries.forEach((row) => journalsRepo.entries.insertWithId(db, row, timestamp));
+    (snapshot.quickJournalRuns || []).forEach((row) => quickJournalsRepo.insertWithId(db, row, timestamp));
     snapshot.closingAdjustments.forEach((row) => closingAdjustmentsRepo.insertWithId(db, row, timestamp));
     snapshot.periods.forEach((row) => {
       db.prepare(`INSERT INTO periods (id, owner_id, year, month, closed_at, reopened_at)
@@ -591,6 +722,10 @@ function replace(db, rawSnapshot) {
     Object.entries(snapshot.settings.ownerSettings || {}).forEach(([key, value]) => {
       settingsRepo.set(db, key, value);
     });
+    Object.entries(snapshot.settings.utmValues || {}).forEach(([key, value]) => {
+      settingsRepo.set(db, key, value);
+    });
+    seedDefaultUtm(db);
     return getSnapshot(db);
   })();
 }

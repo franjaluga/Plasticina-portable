@@ -41,6 +41,13 @@ function redondeoImpuesto(value) {
   return Math.round(num(value));
 }
 
+function normalizeUtmInteger(value) {
+  const text = String(value === null || value === undefined ? '' : value).trim().replace(',', '.');
+  if (!/^\d+(?:\.0+)?$/.test(text)) return null;
+  const parsed = Number(text);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? String(parsed) : null;
+}
+
 function isIntegerValue(value, min, max) {
   if (typeof value === 'boolean') return false;
   if (typeof value === 'number' && !Number.isInteger(value)) return false;
@@ -251,6 +258,7 @@ module.exports = {
   round2,
   pesosEnteros,
   redondeoImpuesto,
+  normalizeUtmInteger,
   isIntegerValue,
   isNumericValue,
   makeIso,

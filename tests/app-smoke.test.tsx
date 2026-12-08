@@ -123,6 +123,30 @@ describe('recorrido de vistas de la aplicación', () => {
     expect((container.querySelector(`input[name="custom_net_account[${id}][code]"]`) as HTMLInputElement).value).toBe('4010110');
   });
 
+  it('protege la UTM con edición explícita y guarda los cambios', async () => {
+    const inicial = servicio.getSnapshot() as Snapshot;
+    const anio = inicial.settings.workingYear;
+    servicio.setUtmYear({ year: anio, values: { 1: '70000', 2: '71000' } });
+    const { container } = renderizar('/system/config');
+
+    await waitFor(() => expect(container.textContent).toContain('70000'));
+    expect(screen.getByRole('button', { name: 'Editar UTM' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /enero/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar UTM' }));
+    expect(container.textContent).toContain('número entero');
+    const enero = screen.getByRole('textbox', { name: /enero/i });
+    expect((enero as HTMLInputElement).value).toBe('70000');
+    fireEvent.change(enero, { target: { value: '70501' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar UTM' }));
+
+    await waitFor(() => {
+      const actual = servicio.getSnapshot() as Snapshot;
+      expect(actual.settings.utmValues?.[`utm_${anio}_01`]).toBe('70501');
+    });
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /enero/i })).toBeNull());
+  });
+
   it('avisa cuando la cuenta escrita en pendientes no coincide', async () => {
     crearDocumentoPendiente();
     const { container } = renderizar('/vc-documents/pendientes');
@@ -173,8 +197,38 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain(`Sistema Contable v${APP_VERSION}`);
     expect(container.textContent).toContain(`Versión ${APP_VERSION}`);
     expect(container.textContent).toContain('sistemas@tributacion-nacional.cl');
-    expect(screen.getByRole('link', { name: /Menú Ingreso Manual/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /\+ Nuevo Asiento Directo/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Ingresar documentos manualmente/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Nuevo asiento contable manual/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Nuevo Asiento contable automatizado/ })).toBeTruthy();
+  });
+
+  it('muestra el número y enlace del asiento de IVA generado', async () => {
+    const inicial = servicio.getSnapshot() as Snapshot;
+    const anio = inicial.settings.workingYear;
+    servicio.createManualJournal({
+      date: `${anio}-01-31`,
+      description: 'IVA del mes',
+      entries: [
+        { accountCode: '1010101', debit: 1000, credit: 0 },
+        { accountCode: '2010920', debit: 0, credit: 1000 },
+      ],
+    });
+    const generado = servicio.createQuickJournal({ slug: 'iva-monthly', year: anio, month: 1 }) as Snapshot;
+    const run = generado.quickJournalRuns!.find((item) => item.month === 1)!;
+    const journal = generado.journals.find((item) => item.id === run.journalId)!;
+
+    renderizar('/accounting/quick-journals/iva');
+
+    const enlaceTabla = await screen.findByRole('link', { name: new RegExp(`Asiento N° ${journal.entryNumber}`) });
+    expect(enlaceTabla.getAttribute('href')).toBe(`/accounting/journals/${journal.id}/detail`);
+
+    fireEvent.click(enlaceTabla.closest('tr')!);
+
+    await waitFor(() => {
+      const enlaces = screen.getAllByRole('link', { name: new RegExp(`Asiento N° ${journal.entryNumber}`) });
+      expect(enlaces.length).toBeGreaterThanOrEqual(2);
+      expect(enlaces.every((enlace) => enlace.getAttribute('href') === `/accounting/journals/${journal.id}/detail`)).toBe(true);
+    });
   });
 
   it('mantiene solo compras y ventas en la vista de importadores', async () => {

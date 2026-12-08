@@ -46,6 +46,8 @@ import { JournalEditPage } from '../features/accounting/JournalEditPage';
 import { ManualJournalCreatePage } from '../features/accounting/ManualJournalCreatePage';
 import { ManualJournalCreatedPage } from '../features/accounting/ManualJournalCreatedPage';
 import { ManualJournalEditPage } from '../features/accounting/ManualJournalEditPage';
+import { QuickJournalsIndexPage } from '../features/accounting/QuickJournalsIndexPage';
+import { QuickJournalIvaPage } from '../features/accounting/QuickJournalIvaPage';
 import { PaymentsIndexPage } from '../features/accounting/PaymentsIndexPage';
 import { LedgerPage } from '../features/accounting/LedgerPage';
 import { TemplatesIndexPage } from '../features/masters/TemplatesIndexPage';
@@ -105,6 +107,8 @@ export function AppRoutes() {
         <Route path="/accounting/manual-journals/create" element={<ManualJournalCreatePage />} />
         <Route path="/accounting/manual-journals/created" element={<ManualJournalCreatedPage />} />
         <Route path="/accounting/manual-journals/:id/edit" element={<ManualJournalEditPage />} />
+        <Route path="/accounting/quick-journals" element={<QuickJournalsIndexPage />} />
+        <Route path="/accounting/quick-journals/iva" element={<QuickJournalIvaPage />} />
         <Route path="/accounting/payments" element={<PaymentsIndexPage />} />
         <Route path="/accounting/ledger" element={<LedgerPage />} />
         <Route path="/masters/account-templates" element={<TemplatesIndexPage />} />
