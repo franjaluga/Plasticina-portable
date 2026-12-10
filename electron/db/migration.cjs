@@ -78,6 +78,40 @@ const PERIODS_TABLE = `CREATE TABLE IF NOT EXISTS periods (
   UNIQUE (owner_id, year, month)
 )`;
 
+const V4_TABLES = [
+  `CREATE TABLE IF NOT EXISTS tax_patterns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    pattern TEXT NOT NULL,
+    label TEXT NOT NULL,
+    account_code TEXT NOT NULL,
+    applies_to TEXT NOT NULL DEFAULT 'both' CHECK (applies_to IN ('C', 'V', 'both')),
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (owner_id, pattern, applies_to)
+  )`,
+  `CREATE TABLE IF NOT EXISTS vc_document_taxes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id INTEGER NOT NULL REFERENCES vc_documents(id) ON DELETE CASCADE,
+    code TEXT NOT NULL,
+    rate_bp INTEGER NOT NULL DEFAULT -1,
+    amount INTEGER NOT NULL DEFAULT 0 CHECK (amount = CAST(amount AS INTEGER)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (document_id, code, rate_bp)
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_tax_patterns_owner ON tax_patterns(owner_id, applies_to)',
+  'CREATE INDEX IF NOT EXISTS idx_document_taxes_document ON vc_document_taxes(document_id)',
+];
+
+const DOCUMENT_TYPE_NAMES = {
+  56: 'Nota de Débito Electrónica',
+  61: 'Nota de Crédito Electrónica',
+  111: 'Nota de Débito de Exportación',
+  112: 'Nota de Crédito de Exportación',
+};
+
 const INDEXES = [
   'CREATE INDEX IF NOT EXISTS idx_documents_owner_period ON vc_documents(owner_id, year_register, month_register, type_vc)',
   'CREATE INDEX IF NOT EXISTS idx_documents_owner ON vc_documents(owner_id)',
@@ -177,6 +211,21 @@ function preflight(db) {
   return problems;
 }
 
+function migrateV3ToV4(db) {
+  db.transaction(() => {
+    V4_TABLES.forEach((statement) => db.exec(statement));
+    const updateDocumentType = db.prepare('UPDATE document_types SET name = ? WHERE doctype = ?');
+    Object.entries(DOCUMENT_TYPE_NAMES).forEach(([doctype, name]) => {
+      updateDocumentType.run(name, Number(doctype));
+    });
+    const updated = db.prepare('UPDATE schema_meta SET version = 4').run();
+    if (updated.changes !== 1) throw new Error('No se pudo actualizar la versión del esquema (schema_meta).');
+    const fkRows = db.prepare('PRAGMA foreign_key_check').all();
+    if (fkRows.length > 0) throw new Error('La migración dejó referencias inconsistentes; se revierte.');
+  })();
+  return db;
+}
+
 function migrateV2ToV3(db) {
   const before = tableState(db);
   db.pragma('foreign_keys = OFF');
@@ -227,4 +276,6 @@ module.exports = {
   statesEqual,
   preflight,
   migrateV2ToV3,
+  migrateV3ToV4,
+  V4_TABLES,
 };

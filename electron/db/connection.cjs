@@ -39,11 +39,11 @@ function isCompatible(filePath) {
   }
 }
 
-function verifyBackup(backupPath, before) {
+function verifyBackup(backupPath, before, expectedVersion) {
   let backup = null;
   try {
     backup = new Database(backupPath, { readonly: true });
-    if (migration.readVersion(backup) !== 2) return false;
+    if (migration.readVersion(backup) !== expectedVersion) return false;
     if (!migration.integrityOk(backup)) return false;
     return migration.statesEqual(before, migration.tableState(backup));
   } catch {
@@ -85,11 +85,37 @@ function createDatabase(filePath) {
         db.close();
         db = null;
         const quarantined = quarantineDatabase(target);
-        console.warn(`Esquema v3 inválido; se preservó en ${quarantined} y se crea una nueva.`);
+        console.warn(`Esquema v4 inválido; se preservó en ${quarantined} y se crea una nueva.`);
         return freshDatabase(target);
       }
       applySchema(db);
       systemRepo.seedIfEmpty(db);
+      return db;
+    }
+
+    if (version === 3) {
+      const before = migration.tableState(db);
+      const backupPath = `${target}.pre-v4-${stamp()}.bak`;
+      db.prepare('VACUUM INTO ?').run(backupPath);
+      try { fs.chmodSync(backupPath, 0o600); } catch { void 0; }
+      if (!verifyBackup(backupPath, before, 3)) {
+        db.close();
+        db = null;
+        throw new Error('No se pudo verificar la copia de seguridad previa a la migración. Tu base quedó intacta (versión 3).');
+      }
+      try {
+        migration.migrateV3ToV4(db);
+        applySchema(db);
+        if (!validateSchema(db) || !migration.integrityOk(db)) {
+          throw new Error('La validación posterior a la migración no fue satisfactoria.');
+        }
+        systemRepo.seedIfEmpty(db);
+      } catch (error) {
+        db.close();
+        db = null;
+        throw new Error(`La migración a v4 no se aplicó; tu base quedó intacta (versión 3). Detalle: ${error.message}`);
+      }
+      console.warn(`Base migrada a v4. Copia previa conservada en ${backupPath}`);
       return db;
     }
 
@@ -104,18 +130,28 @@ function createDatabase(filePath) {
       const backupPath = `${target}.pre-v3-${stamp()}.bak`;
       db.prepare('VACUUM INTO ?').run(backupPath);
       try { fs.chmodSync(backupPath, 0o600); } catch { void 0; }
-      if (!verifyBackup(backupPath, before)) {
+      if (!verifyBackup(backupPath, before, 2)) {
         db.close();
         db = null;
         throw new Error('No se pudo verificar la copia de seguridad previa a la migración. Tu base quedó intacta (versión 2).');
       }
       migration.migrateV2ToV3(db);
+      const beforeV4 = migration.tableState(db);
+      const backupV4Path = `${target}.pre-v4-${stamp()}.bak`;
+      db.prepare('VACUUM INTO ?').run(backupV4Path);
+      try { fs.chmodSync(backupV4Path, 0o600); } catch { void 0; }
+      if (!verifyBackup(backupV4Path, beforeV4, 3)) {
+        db.close();
+        db = null;
+        throw new Error('No se pudo verificar la copia de seguridad previa a la migración. Tu base quedó intacta (versión 3).');
+      }
+      migration.migrateV3ToV4(db);
       applySchema(db);
       if (!validateSchema(db) || !migration.integrityOk(db)) {
         throw new Error('La validación posterior a la migración no fue satisfactoria.');
       }
       systemRepo.seedIfEmpty(db);
-      console.warn(`Base migrada a v3. Copia previa conservada en ${backupPath}`);
+      console.warn(`Base migrada a v4. Copias previas conservadas en ${backupPath} y ${backupV4Path}`);
       return db;
     }
 
@@ -130,7 +166,7 @@ function createDatabase(filePath) {
       db = null;
     }
     const message = error && error.message ? error.message : '';
-    if (message.startsWith('No se puede migrar') || message.startsWith('No se pudo verificar') || message.includes('validación posterior')) {
+    if (message.startsWith('No se puede migrar') || message.startsWith('No se pudo verificar') || message.includes('validación posterior') || message.startsWith('La migración a v4')) {
       throw error;
     }
     if (message.startsWith('La migración') || message.startsWith('Los totales') || message.startsWith('No se pudo actualizar')) {

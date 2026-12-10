@@ -106,7 +106,7 @@ export function defaultNiifEsfClassificationId(account: Pick<Account, 'code' | '
   if (code.startsWith('201')) {
     if (/^20101/.test(code)) return 'pasivos_financieros';
     if (/^20102/.test(code)) return 'acreedores_comerciales';
-    if (/^2010230|^2010299|^2010910|^2010911|^2010920|^2010925|^2010930|^2010940|^2010990/.test(code)) return 'impuestos_corrientes';
+    if (/^20109/.test(code)) return 'impuestos_corrientes';
     if (/^20104|^20105|^20110|^20111/.test(code)) return 'acreedores_comerciales';
     return 'acreedores_comerciales';
   }

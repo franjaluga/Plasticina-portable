@@ -124,7 +124,7 @@ export function ImportPurchasesPage() {
                 {REQUIRED_COLUMNS.join(' · ')}
               </p>
               <p className="mt-2 text-[11px] text-slate-400">
-                Separador automático (coma, punto y coma o tabulador) · Fechas DD/MM/AAAA.
+                Separador automático (coma, punto y coma o tabulador) · Fechas DD/MM/AAAA o DD/MM/AA HH:MM.
               </p>
             </div>
 

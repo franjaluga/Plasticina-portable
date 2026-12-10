@@ -13,9 +13,16 @@ import {
   inputClass,
 } from '../../components';
 import { currentYear, today, yearOptions } from '../../lib/format';
-import { documentTypeByDoctype } from '../../lib/selectors';
+import { COMMON_TAX_CODES, COMMON_TAX_RATES, resolveTaxPatternAccount } from '../../lib/otherTaxes';
+import { activeOwner, documentTypeByDoctype } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import type { DocumentInput } from '../../types/api';
+
+interface TaxRow {
+  code: string;
+  rate: string;
+  amount: number;
+}
 
 interface FormState {
   monthRegister: string;
@@ -35,8 +42,8 @@ interface FormState {
   exempt: number;
   vatRec: number;
   vatNoRec: number;
-  plusOthTax: number;
   minusOthTax: number;
+  otherTaxes: TaxRow[];
 }
 
 interface AutoRefs {
@@ -45,7 +52,7 @@ interface AutoRefs {
   folioRef: boolean;
 }
 
-type AmountKey = 'net' | 'exempt' | 'vatRec' | 'vatNoRec' | 'plusOthTax' | 'minusOthTax';
+type AmountKey = 'net' | 'exempt' | 'vatRec' | 'vatNoRec' | 'minusOthTax';
 type TextFieldKey =
   | 'monthRegister'
   | 'yearRegister'
@@ -96,14 +103,17 @@ export function DocumentCreatePage() {
     exempt: 0,
     vatRec: 0,
     vatNoRec: 0,
-    plusOthTax: 0,
     minusOthTax: 0,
+    otherTaxes: [],
   }));
   const [autoRefs, setAutoRefs] = useState<AutoRefs>({ rutRef: true, tdRef: true, folioRef: true });
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
-  const computedTotal = form.net + form.exempt + form.vatRec + form.vatNoRec + form.plusOthTax - form.minusOthTax;
+  const owner = activeOwner(snapshot);
+  const taxPatterns = (snapshot.taxPatterns ?? []).filter((pattern) => owner && pattern.ownerId === owner.id);
+  const taxTotal = form.otherTaxes.reduce((sum, row) => sum + row.amount, 0);
+  const computedTotal = form.net + form.exempt + form.vatRec + form.vatNoRec + taxTotal - form.minusOthTax;
   const years = yearOptions(Math.min(snapshot.settings.workingYear, currentYear()), currentYear() + 1);
   const documentTypes = [...snapshot.documentTypes].sort((left, right) => left.doctype - right.doctype);
 
@@ -143,6 +153,21 @@ export function DocumentCreatePage() {
     setForm((current) => applyReferences({ ...current, folio: value }, autoRefs));
   };
 
+  const updateTaxRow = (index: number, patch: Partial<TaxRow>) => {
+    setForm((current) => ({
+      ...current,
+      otherTaxes: current.otherTaxes.map((row, position) => (position === index ? { ...row, ...patch } : row)),
+    }));
+  };
+
+  const addTaxRow = () => {
+    setForm((current) => ({ ...current, otherTaxes: [...current.otherTaxes, { code: '', rate: '', amount: 0 }] }));
+  };
+
+  const removeTaxRow = (index: number) => {
+    setForm((current) => ({ ...current, otherTaxes: current.otherTaxes.filter((_row, position) => position !== index) }));
+  };
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const payload: DocumentInput = {
@@ -163,9 +188,16 @@ export function DocumentCreatePage() {
       exempt: form.exempt,
       vatRec: form.vatRec,
       vatNoRec: form.vatNoRec,
-      plusOthTax: form.plusOthTax,
+      plusOthTax: taxTotal,
       minusOthTax: form.minusOthTax,
       total: computedTotal,
+      otherTaxes: form.otherTaxes
+        .filter((row) => row.code.trim() !== '' || row.amount !== 0)
+        .map((row) => ({
+          code: row.code.trim(),
+          rate: row.rate.trim() === '' ? null : row.rate.trim(),
+          amount: row.amount,
+        })),
     };
     void run('createDocument', payload)
       .then(() => {
@@ -180,7 +212,6 @@ export function DocumentCreatePage() {
     { key: 'exempt', label: 'Exento' },
     { key: 'vatRec', label: 'IVA recuperable' },
     { key: 'vatNoRec', label: 'IVA no recuperable' },
-    { key: 'plusOthTax', label: 'Otros impuestos (+)' },
     { key: 'minusOthTax', label: 'Impuestos retenidos (-)' },
   ];
 
@@ -415,6 +446,110 @@ export function DocumentCreatePage() {
                 />
               </Field>
             </div>
+          </CardBody>
+        </Card>
+
+        <Card className="mb-4">
+          <CardHeader
+            title="5. Otros impuestos"
+            actions={
+              <button
+                type="button"
+                onClick={addTaxRow}
+                className="rounded-lg border border-indigo-300 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+              >
+                + Agregar impuesto
+              </button>
+            }
+          />
+          <CardBody>
+            <p className="mb-3 text-xs text-slate-500">
+              Agrega cada impuesto adicional con su código, tasa y monto. El total de otros impuestos se calcula automáticamente.
+            </p>
+            {form.otherTaxes.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-slate-300 p-3 text-xs text-slate-500">
+                No hay impuestos adicionales. Usa el botón Agregar impuesto si el documento los incluye.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {form.otherTaxes.map((row, index) => {
+                  const suggested = resolveTaxPatternAccount(taxPatterns, row.code.trim(), form.typeVc);
+                  return (
+                    <div key={index} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <Field label={`Código impuesto ${index + 1}`} htmlFor={`tax-code-${index}`}>
+                          <input
+                            id={`tax-code-${index}`}
+                            type="text"
+                            list="other-tax-codes"
+                            value={row.code}
+                            placeholder="Ej: 24"
+                            className={inputClass}
+                            onChange={(event) => updateTaxRow(index, { code: event.currentTarget.value })}
+                          />
+                        </Field>
+                        <Field label="Tasa (%)" htmlFor={`tax-rate-${index}`}>
+                          <input
+                            id={`tax-rate-${index}`}
+                            type="text"
+                            inputMode="decimal"
+                            list="other-tax-rates"
+                            value={row.rate}
+                            placeholder="Ej: 31,5"
+                            className={inputClass}
+                            onChange={(event) => updateTaxRow(index, { rate: event.currentTarget.value })}
+                          />
+                        </Field>
+                        <Field label="Monto" htmlFor={`tax-amount-${index}`}>
+                          <NumberField
+                            id={`tax-amount-${index}`}
+                            name={`tax-amount-${index}`}
+                            step="1"
+                            min={0}
+                            value={row.amount}
+                            onValueChange={(value) => updateTaxRow(index, { amount: value })}
+                            className="text-right font-mono"
+                          />
+                        </Field>
+                        <div className="flex items-end justify-between gap-2">
+                          <div className="pb-2 text-xs">
+                            <span className="font-semibold text-slate-500">Cuenta sugerida: </span>
+                            {row.code.trim() === '' ? (
+                              <span className="text-slate-400">Ingresa un código</span>
+                            ) : suggested ? (
+                              <span className="font-mono font-semibold text-emerald-700">{suggested}</span>
+                            ) : (
+                              <span className="text-amber-700">Sin patrón configurado</span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeTaxRow(index)}
+                            className="rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                          >
+                            Quitar
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="mt-3 flex items-center justify-end gap-2 text-sm">
+              <span className="font-semibold text-slate-600">Total otros impuestos:</span>
+              <span className="font-mono font-bold text-slate-900">{taxTotal}</span>
+            </div>
+            <datalist id="other-tax-codes">
+              {COMMON_TAX_CODES.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </datalist>
+            <datalist id="other-tax-rates">
+              {COMMON_TAX_RATES.map((rate) => (
+                <option key={rate} value={rate} />
+              ))}
+            </datalist>
           </CardBody>
         </Card>
 

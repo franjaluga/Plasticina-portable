@@ -18,6 +18,16 @@ export function DocumentBatchProcessedPage() {
       return 0;
     }
   });
+  const [storedWarnings] = useState<Array<{ id: number; message: string }>>(() => {
+    try {
+      const raw = sessionStorage.getItem('plasticina.batchWarnings');
+      sessionStorage.removeItem('plasticina.batchWarnings');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
@@ -34,6 +44,20 @@ export function DocumentBatchProcessedPage() {
         title="Documentos contabilizados"
         subtitle={`${processedCount} documentos procesados correctamente.`}
       />
+      {storedWarnings.length > 0 && (
+        <Card className="mb-4">
+          <CardBody>
+            <h2 className="text-base font-semibold text-amber-800">Advertencias de otros impuestos</h2>
+            <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-amber-800">
+              {storedWarnings.map((warning) => (
+                <li key={`${warning.id}-${warning.message}`}>
+                  Documento {warning.id}: {warning.message}
+                </li>
+              ))}
+            </ul>
+          </CardBody>
+        </Card>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
           <CardBody>

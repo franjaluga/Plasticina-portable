@@ -13,8 +13,27 @@ const settingsRepo = require('./settings.cjs');
 const closingAdjustmentsRepo = require('./closing-adjustments.cjs');
 const periodsRepo = require('./periods.cjs');
 const quickJournalsRepo = require('./quick-journals.cjs');
+const taxPatternsRepo = require('./tax-patterns.cjs');
+const documentTaxesRepo = require('./document-taxes.cjs');
 
 const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
+const STANDARD_ACCOUNT_PLAN = 'standard_pyme';
+const DEFAULT_TAX_PATTERNS = [
+  { pattern: '14', label: 'Código 14 · IVA margen comercialización (compra)', accountCode: '4011021', appliesTo: 'C' },
+  { pattern: '14', label: 'Código 14 · IVA margen comercialización (venta)', accountCode: '2010932', appliesTo: 'V' },
+  { pattern: '18', label: 'Código 18 · IVA anticipado carne (compra)', accountCode: '1010816', appliesTo: 'C' },
+  { pattern: '18', label: 'Código 18 · IVA anticipado carne (venta)', accountCode: '2010933', appliesTo: 'V' },
+  { pattern: '24', label: 'Código 24 · ILA alcoholes (compra)', accountCode: '1010810', appliesTo: 'C' },
+  { pattern: '24', label: 'Código 24 · ILA alcoholes (venta)', accountCode: '2010926', appliesTo: 'V' },
+  { pattern: '25', label: 'Código 25 · ILA alcoholes (compra)', accountCode: '1010811', appliesTo: 'C' },
+  { pattern: '25', label: 'Código 25 · ILA alcoholes (venta)', accountCode: '2010927', appliesTo: 'V' },
+  { pattern: '26', label: 'Código 26 · ILA alcoholes (compra)', accountCode: '1010812', appliesTo: 'C' },
+  { pattern: '26', label: 'Código 26 · ILA alcoholes (venta)', accountCode: '2010928', appliesTo: 'V' },
+  { pattern: '27', label: 'Código 27 · ILA analcohólicas (compra)', accountCode: '1010813', appliesTo: 'C' },
+  { pattern: '27', label: 'Código 27 · ILA analcohólicas (venta)', accountCode: '2010929', appliesTo: 'V' },
+  { pattern: '271', label: 'Código 271 · ILA azúcares (compra)', accountCode: '1010814', appliesTo: 'C' },
+  { pattern: '271', label: 'Código 271 · ILA azúcares (venta)', accountCode: '2010931', appliesTo: 'V' },
+];
 const NIIF_ESF_CLASSIFICATION_IDS = new Set([
   'efectivo_equivalentes',
   'deudores_comerciales',
@@ -119,7 +138,7 @@ function defaultNiifClassification(code) {
   if (value.startsWith('201')) {
     if (/^20101/.test(value)) return 'pasivos_financieros';
     if (/^20102/.test(value)) return 'acreedores_comerciales';
-    if (/^2010230|^2010299|^2010910|^2010911|^2010920|^2010925|^2010930|^2010940|^2010990/.test(value)) return 'impuestos_corrientes';
+    if (/^20109/.test(value)) return 'impuestos_corrientes';
     if (/^20104|^20105|^20110|^20111/.test(value)) return 'acreedores_comerciales';
     return 'acreedores_comerciales';
   }
@@ -292,6 +311,8 @@ function getSnapshot(db) {
     closingAdjustments: closingAdjustmentsRepo.listAll(db),
     periods: periodsRepo.listAll(db),
     quickJournalRuns: quickJournalsRepo.listAll(db),
+    taxPatterns: taxPatternsRepo.list(db),
+    documentTaxes: documentTaxesRepo.list(db),
     templates: templatesRepo.templates.list(db),
     templateItems: templatesRepo.items.list(db),
     settings: {
@@ -316,15 +337,77 @@ function seedTemplate(db) {
       description: 'Plan de cuentas estándar para PYME',
     });
   }
-  if (templatesRepo.items.list(db, template.id).length === 0) {
-    seedAccountsData.forEach((item) => templatesRepo.items.create(db, {
+  const existing = new Set(templatesRepo.items.list(db, template.id).map((item) => item.code));
+  seedAccountsData.forEach((item) => {
+    if (existing.has(String(item.code))) return;
+    templatesRepo.items.create(db, {
       templateId: template.id,
       code: String(item.code),
       name: String(item.name),
       category: String(item.category),
-    }));
-  }
+    });
+  });
   return template;
+}
+
+function seedTaxPatternsForOwner(db, ownerId, accountPlanType) {
+  if (String(accountPlanType || STANDARD_ACCOUNT_PLAN) !== STANDARD_ACCOUNT_PLAN) return 0;
+  const accounts = accountsRepo.list(db, ownerId);
+  const codes = new Set(accounts.map((account) => account.code));
+  let created = 0;
+  DEFAULT_TAX_PATTERNS.forEach((pattern) => {
+    if (!codes.has(pattern.accountCode)) return;
+    if (taxPatternsRepo.byKey(db, ownerId, pattern.pattern, pattern.appliesTo)) return;
+    taxPatternsRepo.create(db, {
+      ownerId,
+      pattern: pattern.pattern,
+      label: pattern.label,
+      accountCode: pattern.accountCode,
+      appliesTo: pattern.appliesTo,
+      isActive: true,
+    });
+    created += 1;
+  });
+  return created;
+}
+
+function fixDocumentTypeNames(db) {
+  const fixes = {
+    56: { previous: ['Nota de Crédito', 'Nota de Credito'], name: 'Nota de Débito Electrónica' },
+    61: { previous: ['Nota de Débito', 'Nota de Debito'], name: 'Nota de Crédito Electrónica' },
+    111: {
+      previous: ['Nota de Crédito de Exportación', 'Nota de Credito de Exportacion'],
+      name: 'Nota de Débito de Exportación',
+    },
+  };
+  const rows = db.prepare('SELECT id, doctype, name FROM document_types').all();
+  const update = db.prepare('UPDATE document_types SET name = ? WHERE id = ?');
+  rows.forEach((row) => {
+    const fix = fixes[row.doctype];
+    if (fix && fix.previous.includes(row.name)) update.run(fix.name, row.id);
+  });
+}
+
+function seedV4Data(db) {
+  fixDocumentTypeNames(db);
+  if (settingsRepo.get(db, 'v4_seed_done') === '1') return;
+  seedTemplate(db);
+  const owners = ownersRepo.list(db);
+  owners.forEach((owner) => {
+    if (owner.accountPlanType !== STANDARD_ACCOUNT_PLAN) return;
+    const existing = new Set(accountsRepo.list(db, owner.id).map((account) => account.code));
+    seedAccountsData.forEach((item) => {
+      if (existing.has(String(item.code))) return;
+      accountsRepo.create(db, {
+        ownerId: owner.id,
+        code: String(item.code),
+        name: String(item.name),
+        category: String(item.category),
+      });
+    });
+    seedTaxPatternsForOwner(db, owner.id, owner.accountPlanType);
+  });
+  settingsRepo.set(db, 'v4_seed_done', '1');
 }
 
 function seedDefaultUtm(db) {
@@ -375,6 +458,7 @@ function seedIfEmpty(db) {
       settingsRepo.set(db, 'working_year', currentYear());
       settingsRepo.set(db, 'active_owner_id', owner.id);
       seedDefaultUtm(db);
+      seedV4Data(db);
       return getSnapshot(db);
     })();
   }
@@ -389,6 +473,7 @@ function seedIfEmpty(db) {
   }
   normalizeStoredUtm(db);
   seedDefaultUtm(db);
+  seedV4Data(db);
   return getSnapshot(db);
 }
 
@@ -399,7 +484,9 @@ function clearAll(db) {
     DELETE FROM periods;
     DELETE FROM journal_entries;
     DELETE FROM journals;
+    DELETE FROM vc_document_taxes;
     DELETE FROM vc_documents;
+    DELETE FROM tax_patterns;
     DELETE FROM account_template_items;
     DELETE FROM account_templates;
     DELETE FROM accounts;
@@ -511,6 +598,22 @@ function normalizeSnapshot(raw) {
       ? null
       : String(pick(row, ['reopenedAt', 'reopened_at'], null)),
   }));
+  const taxPatterns = collection('taxPatterns', 'tax_patterns').map((row) => ({
+    id: Number(pick(row, ['id'], 0)),
+    ownerId: Number(pick(row, ['ownerId', 'owner_id'], 0)),
+    pattern: String(pick(row, ['pattern'], '')),
+    label: String(pick(row, ['label'], '')),
+    accountCode: String(pick(row, ['accountCode', 'account_code'], '')),
+    appliesTo: String(pick(row, ['appliesTo', 'applies_to'], 'both')),
+    isActive: Boolean(pick(row, ['isActive', 'is_active'], true)),
+  }));
+  const documentTaxes = collection('documentTaxes', 'vc_document_taxes').map((row) => ({
+    id: Number(pick(row, ['id'], 0)),
+    documentId: Number(pick(row, ['documentId', 'document_id'], 0)),
+    code: String(pick(row, ['code'], '')),
+    rateBp: Number(pick(row, ['rateBp', 'rate_bp'], -1)),
+    amount: enteroOError(pick(row, ['amount'], 0), 'amount'),
+  }));
   const quickJournalRuns = collection('quickJournalRuns', 'quick_journal_runs').map((row) => ({
     id: Number(pick(row, ['id'], 0)),
     ownerId: Number(pick(row, ['ownerId', 'owner_id'], 0)),
@@ -575,6 +678,8 @@ function normalizeSnapshot(raw) {
     closingAdjustments,
     periods,
     quickJournalRuns,
+    taxPatterns,
+    documentTaxes,
     templates,
     templateItems,
     settings: {
@@ -655,6 +760,40 @@ function validateNormalized(snapshot) {
     if (!Number.isInteger(period.month) || period.month < 1 || period.month > 12) fail('Existe un período con mes inválido.');
     if (!Number.isInteger(period.year) || period.year < 2000) fail('Existe un período con año inválido.');
   });
+  checkUniqueIds(snapshot.taxPatterns || [], 'Los patrones de impuestos');
+  const patternKeys = new Set();
+  (snapshot.taxPatterns || []).forEach((pattern) => {
+    if (!ownerIds.has(pattern.ownerId)) fail('Existe un patrón de impuestos sin empresa asociada.');
+    if (!['C', 'V', 'both'].includes(pattern.appliesTo)) fail('Existe un patrón con tipo de aplicación inválido.');
+    if (!String(pattern.pattern || '').trim()) fail('Existe un patrón de impuestos vacío.');
+    const codes = accountCodesByOwner.get(pattern.ownerId) || new Set();
+    if (!codes.has(pattern.accountCode)) fail(`La cuenta ${pattern.accountCode} del patrón no existe para la empresa.`);
+    const key = `${pattern.ownerId}:${pattern.pattern}:${pattern.appliesTo}`;
+    if (patternKeys.has(key)) fail('Existe más de un patrón de impuestos para el mismo código y tipo de documento.');
+    patternKeys.add(key);
+  });
+
+  checkUniqueIds(snapshot.documentTaxes || [], 'Los impuestos de documentos');
+  const documentById = new Map(snapshot.documents.map((row) => [row.id, row]));
+  const taxKeys = new Set();
+  const taxTotals = new Map();
+  (snapshot.documentTaxes || []).forEach((tax) => {
+    const document = documentById.get(tax.documentId);
+    if (!document) fail('Existe un impuesto de documento sin documento asociado.');
+    if (!/^\d{1,3}$/.test(String(tax.code))) fail('Existe un impuesto de documento con código inválido.');
+    if (!Number.isInteger(tax.rateBp) || tax.rateBp < -1) fail('Existe un impuesto de documento con tasa inválida.');
+    if (!Number.isInteger(tax.amount) || tax.amount < 0) fail('Existe un impuesto de documento con monto inválido.');
+    const key = `${tax.documentId}:${tax.code}:${tax.rateBp}`;
+    if (taxKeys.has(key)) fail('Existe más de un impuesto con el mismo código y tasa en un documento.');
+    taxKeys.add(key);
+    taxTotals.set(tax.documentId, (taxTotals.get(tax.documentId) || 0) + tax.amount);
+  });
+  snapshot.documents.forEach((document) => {
+    if ((taxTotals.get(document.id) || 0) > document.plusOthTax) {
+      fail(`El detalle de otros impuestos del documento folio ${document.folio} supera el total declarado.`);
+    }
+  });
+
   checkUniqueIds(snapshot.quickJournalRuns || [], 'Los asientos rápidos');
   const quickKeys = new Set();
   (snapshot.quickJournalRuns || []).forEach((run) => {
@@ -695,9 +834,11 @@ function replace(db, rawSnapshot) {
     snapshot.entities.forEach((row) => mastersRepo.entities.insertWithId(db, row));
     documentTypes.forEach((row) => mastersRepo.documentTypes.insertWithId(db, row));
     snapshot.accounts.forEach((row) => accountsRepo.insertWithId(db, row));
+    (snapshot.taxPatterns || []).forEach((row) => taxPatternsRepo.insertWithId(db, row, timestamp));
     snapshot.templates.forEach((row) => templatesRepo.templates.insertWithId(db, row));
     snapshot.templateItems.forEach((row) => templatesRepo.items.insertWithId(db, row));
     snapshot.documents.forEach((row) => documentsRepo.insertWithId(db, row));
+    (snapshot.documentTaxes || []).forEach((row) => documentTaxesRepo.insertWithId(db, row, timestamp));
     snapshot.journals.forEach((row) => journalsRepo.insertWithId(db, row, timestamp));
     snapshot.journalEntries.forEach((row) => journalsRepo.entries.insertWithId(db, row, timestamp));
     (snapshot.quickJournalRuns || []).forEach((row) => quickJournalsRepo.insertWithId(db, row, timestamp));
@@ -726,6 +867,7 @@ function replace(db, rawSnapshot) {
       settingsRepo.set(db, key, value);
     });
     seedDefaultUtm(db);
+    seedV4Data(db);
     return getSnapshot(db);
   })();
 }
@@ -745,10 +887,11 @@ function documentTypeName(doctype) {
     39: 'Boleta Electrónica',
     41: 'Boleta Exenta',
     52: 'Guía de Despacho',
-    56: 'Nota de Crédito',
-    61: 'Nota de Débito',
+    56: 'Nota de Débito Electrónica',
+    61: 'Nota de Crédito Electrónica',
     110: 'Factura de Exportación',
-    111: 'Nota de Crédito de Exportación',
+    111: 'Nota de Débito de Exportación',
+    112: 'Nota de Crédito de Exportación',
   };
   return names[Number(doctype)] || `Documento ${doctype}`;
 }
@@ -756,9 +899,13 @@ function documentTypeName(doctype) {
 module.exports = {
   seedAccountsData,
   DEFAULT_CASH_ACCOUNT_CODES,
+  DEFAULT_TAX_PATTERNS,
+  STANDARD_ACCOUNT_PLAN,
   currentYear,
   getSnapshot,
   seedTemplate,
+  seedTaxPatternsForOwner,
+  seedV4Data,
   seedIfEmpty,
   clearAll,
   normalizeSnapshot,

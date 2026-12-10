@@ -4,12 +4,12 @@
 
 - App de escritorio React 19 + Electron + SQLite nativa (`better-sqlite3`). No Angular, PHP ni sql.js/asm.js.
 - El renderer nunca accede a SQLite: solo llama al main por IPC. Toda regla de negocio vive en `electron/db/`.
-- Esquema v3: `connection.cjs` migra una base v2 a v3 con respaldo previo `.pre-v3-*.bak` verificado (`electron/db/migration.cjs`); si el preflight falla (montos fraccionarios, huérfanos) aborta sin tocar el archivo. Una base de versión desconocida/ilegible se pone en cuarentena (`.quarantine-<ts>`, nunca se borra) y se crea una limpia. Montos siempre enteros CLP (`INTEGER` + CHECK).
+- Esquema v4: `connection.cjs` migra v2→v3→v4 con respaldos `.pre-v3-*.bak` y `.pre-v4-*.bak` verificados (`electron/db/migration.cjs`); si el preflight falla (montos fraccionarios, huérfanos) aborta sin tocar el archivo. v4 agrega `tax_patterns` y `vc_document_taxes` (detalle de otros impuestos). Una base de versión desconocida/ilegible se pone en cuarentena (`.quarantine-<ts>`, nunca se borra) y se crea una limpia. Montos siempre enteros CLP (`INTEGER` + CHECK).
 
 ## Estructura real
 
 - Paquete npm único en la raíz; no hay workspaces ni `angular-shell/`. `src/` es React, `electron/` es main/preload, `tests/` es Vitest.
-- `src/app/routes.tsx` declara las 36 vistas con `HashRouter`; `src/state/AppContext.tsx` mantiene el snapshot y expone `run(method, payload)`.
+- `src/app/routes.tsx` declara las vistas con `HashRouter`; `src/state/AppContext.tsx` mantiene el snapshot y expone `run(method, payload)`.
 - `window.plasticina.call(method, payload)` (preload) llega a `electron/ipc/router.cjs`, que solo permite los métodos listados y delega en `electron/db/service.cjs`.
 - `electron/db/` es granular: `schema.cjs`, `connection.cjs`, `migration.cjs`, `repositories/*` (incl. `periods.cjs`), `utils.cjs`, `service.cjs`. Las escrituras van en transacciones; `Service` devuelve un `Snapshot` completo. El cierre de períodos (`closePeriod`/`reopenPeriod`, secuencial) bloquea toda mutación en service vía `assertPeriodOpen`; la reapertura es libre con confirmación.
 - `electron/main.cjs` guarda `plasticina.sqlite` en `app.getPath('userData')`. El renderer se carga desde `dist/index.html` con `loadFile`.
@@ -31,5 +31,5 @@
 - UI, mensajes de error y tests en español; 2 espacios; sin comentarios en código nuevo.
 - Mutaciones desde componentes: `void run('nombreMetodo', payload).catch(() => {})`; `run` ya refresca el snapshot y muestra errores.
 - `api` es un Proxy tipado en `src/api/client.ts`; añadir un método implica actualizar `src/types/api.ts`, `electron/ipc/router.cjs` y `electron/db/service.cjs`.
-- `sessionStorage` solo transporta estado entre pantallas: `plasticina.importPreview`, `plasticina.batchProcessed`, `plasticina.lastManualJournal`.
+- `sessionStorage` solo transporta estado entre pantallas: `plasticina.importPreview`, `plasticina.batchProcessed`, `plasticina.batchWarnings`, `plasticina.lastManualJournal`.
 - El esquema y las reglas contables (cuadratura, cuentas por componente, períodos, pagos) están en `electron/db/service.cjs`; no reimplementarlas en React.

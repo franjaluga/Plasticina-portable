@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Field, PageHeader, Select } from '../../components';
 import { currentYear, date, money, monthName, monthOptions, yearOptions } from '../../lib/format';
 import { documentBookGroups, documentRows } from '../../lib/selectors';
-import type { DocumentBookGroup, DocumentBookTotals } from '../../lib/selectors';
+import type { DocumentBookGroup, DocumentBookTotals, DocumentRow } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
 const AMOUNT_COLUMNS: Array<{ key: keyof DocumentBookTotals; label: string }> = [
@@ -48,11 +48,34 @@ function SubtotalCells({ totals }: { totals: DocumentBookTotals }) {
   );
 }
 
-function BookGroup({ group }: { group: DocumentBookGroup }) {
+function taxCodesFor(rows: DocumentRow[]): string[] {
+  return Array.from(new Set(rows.flatMap((row) => (row.otherTaxes ?? []).map((tax) => tax.code))))
+    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
+}
+
+function taxAmountFor(row: DocumentRow, code: string): number {
+  return (row.otherTaxes ?? [])
+    .filter((tax) => tax.code === code)
+    .reduce((sum, tax) => sum + tax.amount, 0);
+}
+
+function TaxCells({ rows, taxCodes }: { rows: DocumentRow[]; taxCodes: string[] }) {
+  return (
+    <>
+      {taxCodes.map((code) => (
+        <td key={code} className="px-4 py-2 text-right">
+          {money(rows.reduce((sum, row) => sum + taxAmountFor(row, code), 0))}
+        </td>
+      ))}
+    </>
+  );
+}
+
+function BookGroup({ group, taxCodes, columnCount }: { group: DocumentBookGroup; taxCodes: string[]; columnCount: number }) {
   return (
     <tbody className="divide-y divide-slate-200 bg-white">
       <tr className="bg-slate-100">
-        <td colSpan={10} className="px-4 py-2 text-xs font-bold uppercase tracking-wide text-slate-700">
+        <td colSpan={columnCount} className="px-4 py-2 text-xs font-bold uppercase tracking-wide text-slate-700">
           {group.documentTypeId} · {group.documentTypeName}
         </td>
       </tr>
@@ -78,6 +101,11 @@ function BookGroup({ group }: { group: DocumentBookGroup }) {
               {money(row[column.key])}
             </td>
           ))}
+          {taxCodes.map((code) => (
+            <td key={code} className="px-4 py-3 text-right">
+              {money(taxAmountFor(row, code))}
+            </td>
+          ))}
         </tr>
       ))}
       <tr className="border-t border-slate-300 bg-slate-50 font-semibold text-slate-800">
@@ -85,6 +113,7 @@ function BookGroup({ group }: { group: DocumentBookGroup }) {
           Subtotal {group.documentTypeId}
         </td>
         <SubtotalCells totals={group.totals} />
+        <TaxCells rows={group.rows} taxCodes={taxCodes} />
       </tr>
     </tbody>
   );
@@ -114,6 +143,8 @@ export function DocumentQueryPage() {
     return true;
   });
   const book = documentBookGroups(rows);
+  const taxCodes = taxCodesFor(rows);
+  const columnCount = 3 + AMOUNT_COLUMNS.length + taxCodes.length;
   const typeLabel = typeVc === 'C' ? 'Compras' : typeVc === 'V' ? 'Ventas' : 'Compras y Ventas';
 
   const handleDownload = () => {
@@ -228,12 +259,22 @@ export function DocumentQueryPage() {
                       {column.label}
                     </th>
                   ))}
+                  {taxCodes.map((code) => (
+                    <th key={code} className="px-4 py-3 text-right">
+                      Imp. {code}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               {book.groups.length > 0 ? (
                 <>
                   {book.groups.map((group) => (
-                    <BookGroup key={group.documentTypeId} group={group} />
+                    <BookGroup
+                      key={group.documentTypeId}
+                      group={group}
+                      taxCodes={taxCodes}
+                      columnCount={columnCount}
+                    />
                   ))}
                   <tfoot>
                     <tr className="border-t-2 border-slate-800 bg-gray-800 font-bold text-white">
@@ -241,13 +282,14 @@ export function DocumentQueryPage() {
                         Total general
                       </td>
                       <SubtotalCells totals={book.totals} />
+                      <TaxCells rows={rows} taxCodes={taxCodes} />
                     </tr>
                   </tfoot>
                 </>
               ) : (
                 <tbody>
                   <tr>
-                    <td colSpan={10} className="px-4 py-8 text-center text-sm text-slate-500">
+                    <td colSpan={columnCount} className="px-4 py-8 text-center text-sm text-slate-500">
                       No se encontraron documentos con los filtros seleccionados.
                     </td>
                   </tr>

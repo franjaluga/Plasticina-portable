@@ -85,6 +85,8 @@ function parseDate(value) {
   if (match) return makeIso(Number(match[1]), Number(match[2]), Number(match[3]));
   match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:$|[ T])/.exec(text);
   if (match) return makeIso(Number(match[3]), Number(match[2]), Number(match[1]));
+  match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2})(?:$|[ T])/.exec(text);
+  if (match) return makeIso(2000 + Number(match[3]), Number(match[2]), Number(match[1]));
   const time = Date.parse(text);
   if (!Number.isNaN(time)) {
     const date = new Date(time);

@@ -145,8 +145,15 @@ export function DocumentPendingPage() {
           return;
         }
         sessionStorage.setItem('plasticina.batchProcessed', String(processed));
+        if (result.warnings.length > 0) {
+          sessionStorage.setItem('plasticina.batchWarnings', JSON.stringify(result.warnings));
+        } else {
+          sessionStorage.removeItem('plasticina.batchWarnings');
+        }
         if (errors > 0) {
           flash('warning', `${processed} documentos contabilizados y ${errors} con errores.`);
+        } else if (result.warnings.length > 0) {
+          flash('warning', `${processed} documentos contabilizados con ${result.warnings.length} advertencia(s) de impuestos.`);
         } else {
           flash('success', `${processed} documentos contabilizados correctamente.`);
         }

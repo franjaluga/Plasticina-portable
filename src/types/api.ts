@@ -30,6 +30,24 @@ export interface DocumentType {
   name: string;
 }
 
+export interface DocumentTax {
+  id: number;
+  documentId: number;
+  code: string;
+  rateBp: number;
+  amount: number;
+}
+
+export interface TaxPattern {
+  id: number;
+  ownerId: number;
+  pattern: string;
+  label: string;
+  accountCode: string;
+  appliesTo: 'C' | 'V' | 'both';
+  isActive: boolean;
+}
+
 export interface VcDocument {
   id: number;
   ownerId: number;
@@ -51,6 +69,7 @@ export interface VcDocument {
   plusOthTax: number;
   minusOthTax: number;
   total: number;
+  otherTaxes?: DocumentTax[];
 }
 
 export interface Journal {
@@ -245,6 +264,8 @@ export interface Snapshot {
   closingAdjustments: ClosingAdjustment[];
   periods: Period[];
   quickJournalRuns?: QuickJournalRun[];
+  taxPatterns?: TaxPattern[];
+  documentTaxes?: DocumentTax[];
   templates: Template[];
   templateItems: TemplateItem[];
   settings: Settings;
@@ -279,6 +300,14 @@ export interface DocumentInput {
   plusOthTax: number;
   minusOthTax: number;
   total: number;
+  otherTaxes?: DocumentTaxInput[];
+}
+
+export interface DocumentTaxInput {
+  code: string;
+  rate?: number | string | null;
+  amount: number;
+  rateBp?: number;
 }
 
 export type ImportKind = 'purchases' | 'sales-invoice' | 'sales-boleta';
@@ -294,17 +323,22 @@ export interface ImportPreview {
   rows: ImportRow[];
   issues: Record<string, string[]>;
   valid: boolean;
+  groupCount?: number;
+  notices?: string[];
 }
 
 export interface ImportValidation {
   rows: ImportRow[];
   issues: Record<string, string[]>;
   valid: boolean;
+  groupCount?: number;
+  notices?: string[];
 }
 
 export interface BatchResult {
   processed: number[];
   errors: Array<{ id: number; error: string }>;
+  warnings: Array<{ id: number; message: string }>;
 }
 
 export type CsvKind =
@@ -353,6 +387,23 @@ export interface PlasticinaApi {
     category: Category;
   }): Promise<Snapshot>;
   deleteAccount(payload: { id: number }): Promise<Snapshot>;
+  createTaxPattern(payload: {
+    pattern: string;
+    label: string;
+    accountCode: string;
+    appliesTo: 'C' | 'V' | 'both';
+    isActive: boolean;
+  }): Promise<Snapshot>;
+  updateTaxPattern(payload: {
+    id: number;
+    pattern: string;
+    label: string;
+    accountCode: string;
+    appliesTo: 'C' | 'V' | 'both';
+    isActive: boolean;
+  }): Promise<Snapshot>;
+  deleteTaxPattern(payload: { id: number }): Promise<Snapshot>;
+  restoreTaxPatterns(): Promise<Snapshot>;
   createDocument(payload: DocumentInput): Promise<Snapshot>;
   deleteDocument(payload: { id: number }): Promise<Snapshot>;
   postDocument(payload: { id: number; netAccount: string }): Promise<Snapshot>;

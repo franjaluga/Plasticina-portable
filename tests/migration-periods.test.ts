@@ -31,7 +31,12 @@ function crearBaseV2(archivo: string, montoFraccionario = false) {
     INSERT INTO entities (id, rut, name) VALUES (1, '11111111-1', 'Proveedor Uno');
     CREATE TABLE document_types (
       id INTEGER PRIMARY KEY AUTOINCREMENT, doctype INTEGER NOT NULL UNIQUE, name TEXT NOT NULL);
-    INSERT INTO document_types (id, doctype, name) VALUES (1, 33, 'Factura Electrónica');
+    INSERT INTO document_types (id, doctype, name) VALUES
+      (1, 33, 'Factura Electrónica'),
+      (2, 56, 'Nota de Debito'),
+      (3, 61, 'Nota de Credito'),
+      (4, 111, 'Nota de Debito Exportacion'),
+      (5, 112, 'Nota de Credito Exportacion');
     CREATE TABLE accounts (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
@@ -104,12 +109,12 @@ function crearBaseV2(archivo: string, montoFraccionario = false) {
   db.close();
 }
 
-describe('migración v2 a v3 y cierre de períodos', () => {
+describe('migración v2 a v4 y cierre de períodos', () => {
   let temporal: string;
   let bases: any[] = [];
 
   beforeEach(() => {
-    temporal = fs.mkdtempSync(path.join(os.tmpdir(), 'plasticina-v3-'));
+    temporal = fs.mkdtempSync(path.join(os.tmpdir(), 'plasticina-v4-'));
     bases = [];
   });
 
@@ -129,7 +134,7 @@ describe('migración v2 a v3 y cierre de períodos', () => {
     crearBaseV2(archivo);
     const db = abrir(archivo);
     const version = db.prepare('SELECT version FROM schema_meta').get();
-    expect(version.version).toBe(3);
+    expect(version.version).toBe(4);
     const documento = db.prepare('SELECT net, typeof(net) AS tipo FROM vc_documents').get();
     expect(documento.net).toBe(100000);
     expect(documento.tipo).toBe('integer');
@@ -137,7 +142,15 @@ describe('migración v2 a v3 y cierre de períodos', () => {
     expect(ajuste.amount).toBe(-500);
     const respaldos = fs.readdirSync(temporal).filter((name) => name.includes('.pre-v3-') && name.endsWith('.bak'));
     expect(respaldos.length).toBeGreaterThanOrEqual(1);
+    const respaldosV4 = fs.readdirSync(temporal).filter((name) => name.includes('.pre-v4-') && name.endsWith('.bak'));
+    expect(respaldosV4.length).toBeGreaterThanOrEqual(1);
     expect(fs.readdirSync(temporal).some((name) => name.startsWith('base.sqlite.quarantine-'))).toBe(false);
+    const nombres = Object.fromEntries(db.prepare('SELECT doctype, name FROM document_types').all()
+      .map((row: any) => [row.doctype, row.name]));
+    expect(nombres[56]).toBe('Nota de Débito Electrónica');
+    expect(nombres[61]).toBe('Nota de Crédito Electrónica');
+    expect(nombres[111]).toBe('Nota de Débito de Exportación');
+    expect(nombres[112]).toBe('Nota de Crédito de Exportación');
   });
 
   it('aborta la migración si existen montos fraccionarios y deja la v2 intacta', () => {
@@ -258,7 +271,7 @@ describe('migración v2 a v3 y cierre de períodos', () => {
     const anio = servicio.getSnapshot().settings.workingYear;
     servicio.createDocument({
       monthRegister: 1, yearRegister: anio, typeVc: 'V', rut: '11111111-1', entityName: 'Cliente',
-      documentTypeId: 56, folio: 9, date: `${anio}-01-05`, net: 100000, exempt: 0, vatRec: 19000,
+      documentTypeId: 61, folio: 9, date: `${anio}-01-05`, net: 100000, exempt: 0, vatRec: 19000,
       vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 119000,
     });
     const documento = servicio.getSnapshot().documents[0];

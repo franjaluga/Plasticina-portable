@@ -119,6 +119,7 @@ export function documentRows(snapshot: Snapshot): DocumentRow[] {
       entityRut: entity?.rut ?? '',
       documentTypeName: documentTypeName(snapshot, document.documentTypeId),
       posted: snapshot.journals.some((journal) => journal.vcDocumentId === document.id),
+      otherTaxes: (snapshot.documentTaxes ?? []).filter((tax) => tax.documentId === document.id),
     };
   });
 }

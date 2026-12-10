@@ -390,6 +390,18 @@ export function SystemConfigPage() {
         </Card>
 
         <Card>
+          <CardHeader title="Otros impuestos" />
+          <CardBody>
+            <p className="mb-3 text-xs text-slate-500">
+              Configura qué cuenta contable se usa para cada código de impuesto adicional en compras y ventas.
+            </p>
+            <Link to="/system/config/other-taxes" className={linkClass}>
+              Configurar patrones de impuestos
+            </Link>
+          </CardBody>
+        </Card>
+
+        <Card>
           <CardHeader title="Opciones avanzadas" />
           <CardBody>
             <p className="mb-3 text-xs text-slate-500">

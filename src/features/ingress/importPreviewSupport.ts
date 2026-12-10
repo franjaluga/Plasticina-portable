@@ -32,6 +32,14 @@ export const FIELD_ALIASES: Record<string, string[]> = {
   montoivanorecuperable: ['vatNoRec'],
   vatnorec: ['vatNoRec'],
   valorotroimpuesto: ['plusOthTax'],
+  codigootroimpuesto: ['taxCode'],
+  codotroimpuesto: ['taxCode'],
+  codimp: ['taxCode'],
+  codigoimpuesto: ['taxCode'],
+  tasaotroimpuesto: ['taxRate'],
+  tasaotroimp: ['taxRate'],
+  tasa: ['taxRate'],
+  tipocompra: ['purchaseType'],
   ivaretenidototal: ['minusOthTax'],
   rutref: ['rutRef'],
   foliodoctoreferencia: ['folioRef'],
@@ -167,6 +175,8 @@ export function useImportValidation(
     rows: initial.rows,
     issues: initial.issues,
     valid: initial.valid,
+    groupCount: initial.groupCount,
+    notices: initial.notices,
   });
   const [validating, setValidating] = useState(false);
   const [tick, setTick] = useState(0);
@@ -183,7 +193,7 @@ export function useImportValidation(
     const id = ++sequence.current;
     if (rows.length === 0) {
       setValidating(false);
-      setValidation({ rows: [], issues: initial.issues, valid: false });
+      setValidation({ rows: [], issues: initial.issues, valid: false, groupCount: 0, notices: initial.notices });
       return;
     }
     setValidating(true);

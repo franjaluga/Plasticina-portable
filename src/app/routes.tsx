@@ -28,6 +28,7 @@ import { FinancialRatiosContextPage } from '../features/reports/FinancialRatiosC
 import { FinancialRatiosPage } from '../features/reports/FinancialRatiosPage';
 import { SalesPurchasesBookPage } from '../features/reports/SalesPurchasesBookPage';
 import { SystemConfigPage } from '../features/system/SystemConfigPage';
+import { OtherTaxPatternsPage } from '../features/system/OtherTaxPatternsPage';
 import { ExportPage } from '../features/system/ExportPage';
 import { OwnersIndexPage } from '../features/owners/OwnersIndexPage';
 import { OwnersShowPage } from '../features/owners/OwnersShowPage';
@@ -85,6 +86,7 @@ export function AppRoutes() {
         <Route path="/reports/cash-book" element={<CashBookPage />} />
         <Route path="/reports/cash-book/export-csv" element={<ExportPage />} />
         <Route path="/system/config" element={<SystemConfigPage />} />
+        <Route path="/system/config/other-taxes" element={<OtherTaxPatternsPage />} />
         <Route path="/system/database/export" element={<ExportPage />} />
         <Route path="/accounting/system-journals/export-csv" element={<ExportPage />} />
         <Route path="/vc-documents/balance-tributario/export-csv" element={<ExportPage />} />

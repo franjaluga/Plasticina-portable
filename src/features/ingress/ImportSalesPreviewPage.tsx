@@ -115,6 +115,12 @@ export function ImportSalesPreviewPage() {
     0,
   );
   const validRows = Math.max(rows.length - invalidRows, 0);
+  const documentCount = validation.groupCount ?? rows.length;
+  const continuationRows = validation.rows.reduce(
+    (count, row) => count + (row?.__continuation ? 1 : 0),
+    0,
+  );
+  const notices = validation.notices ?? [];
   const canProcess = validation.valid && rows.length > 0;
 
   const changeCell = (index: number, header: string, value: string) => {
@@ -159,7 +165,7 @@ export function ImportSalesPreviewPage() {
     <div className="max-w-[95%] mx-auto p-8">
       <PageHeader
         title="Revisar ventas importadas"
-        subtitle={`${formatLabel} · ${headers.length} columnas · ${rows.length} fila${rows.length === 1 ? '' : 's'} · edita cualquier celda antes de procesar.`}
+        subtitle={`${formatLabel} · ${headers.length} columnas · ${documentCount} documento${documentCount === 1 ? '' : 's'} · ${rows.length} fila${rows.length === 1 ? '' : 's'}${continuationRows > 0 ? ` (${continuationRows} de impuesto adicional)` : ''} · edita cualquier celda antes de procesar.`}
         backHref={backHref}
         backLabel="Cargar otro CSV"
         actions={
@@ -200,6 +206,17 @@ export function ImportSalesPreviewPage() {
         </div>
       )}
 
+      {notices.length > 0 && (
+        <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+          <p className="text-xs font-bold text-amber-800">Ajustes por impuestos agrupados</p>
+          <ul className="mt-1 list-inside list-disc space-y-1 text-xs text-amber-800">
+            {notices.map((message, index) => (
+              <li key={index}>{message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="mb-3 text-xs font-semibold text-slate-700">
         Estado:{' '}
         <span className={canProcess && !validating ? 'text-emerald-700' : 'text-rose-600'}>
@@ -212,6 +229,7 @@ export function ImportSalesPreviewPage() {
                 : 'Revisa las celdas marcadas antes de procesar el archivo.'}
         </span>
         <span className="ml-2 font-normal text-slate-500">
+          {documentCount} documento{documentCount === 1 ? '' : 's'} ·{' '}
           {validRows} fila{validRows === 1 ? '' : 's'} lista{validRows === 1 ? '' : 's'} ·{' '}
           {invalidRows} con error{invalidRows === 1 ? '' : 'es'}
         </span>
@@ -241,7 +259,7 @@ export function ImportSalesPreviewPage() {
           title={!validation.valid ? 'Corrige los errores marcados en la grilla antes de importar.' : undefined}
           className="text-xs font-semibold bg-emerald-600 text-white px-5 py-2 rounded-lg hover:bg-emerald-700"
         >
-          Procesar {rows.length} documento{rows.length === 1 ? '' : 's'}
+          Procesar {documentCount} documento{documentCount === 1 ? '' : 's'}
         </button>
       </div>
 
@@ -266,6 +284,9 @@ export function ImportSalesPreviewPage() {
             {rows.map((row, rowIndex) => {
               const validationRow = validation.rows[rowIndex];
               const rowErrors = rowErrorMessages(validationRow);
+              const continuation = Boolean(validationRow?.__continuation);
+              const suggestedAccount = String(validationRow?.__suggestedAccount ?? '');
+              const taxCode = String(validationRow?.__taxCode ?? '');
               return (
                 <tr
                   key={rowIndex}
@@ -292,7 +313,9 @@ export function ImportSalesPreviewPage() {
                     >
                       {rowErrors.length > 0
                         ? `${rowErrors.length} error${rowErrors.length === 1 ? '' : 'es'}`
-                        : 'Lista'}
+                        : continuation
+                          ? 'Impuesto adicional'
+                          : 'Lista'}
                     </span>
                   </td>
                   {headers.map((header, column) => {
@@ -314,7 +337,15 @@ export function ImportSalesPreviewPage() {
                     );
                   })}
                   <td className="px-2 py-2 text-xs text-rose-600">
-                    {rowErrors.join(' · ')}
+                    {rowErrors.length > 0 && <div>{rowErrors.join(' · ')}</div>}
+                    {continuation && <div className="text-slate-500">Se agrupará en el documento principal.</div>}
+                    {taxCode && (
+                      <div className="text-slate-500">
+                        {suggestedAccount
+                          ? `Cuenta sugerida: ${suggestedAccount}`
+                          : 'Sin patrón de impuestos configurado.'}
+                      </div>
+                    )}
                   </td>
                 </tr>
               );

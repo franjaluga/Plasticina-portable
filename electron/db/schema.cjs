@@ -119,6 +119,28 @@ const STATEMENTS = [
     reopened_at TEXT,
     UNIQUE (owner_id, year, month)
   )`,
+  `CREATE TABLE IF NOT EXISTS tax_patterns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    pattern TEXT NOT NULL,
+    label TEXT NOT NULL,
+    account_code TEXT NOT NULL,
+    applies_to TEXT NOT NULL DEFAULT 'both' CHECK (applies_to IN ('C', 'V', 'both')),
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (owner_id, pattern, applies_to)
+  )`,
+  `CREATE TABLE IF NOT EXISTS vc_document_taxes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id INTEGER NOT NULL REFERENCES vc_documents(id) ON DELETE CASCADE,
+    code TEXT NOT NULL,
+    rate_bp INTEGER NOT NULL DEFAULT -1,
+    amount INTEGER NOT NULL DEFAULT 0 CHECK (amount = CAST(amount AS INTEGER)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (document_id, code, rate_bp)
+  )`,
   `CREATE TABLE IF NOT EXISTS quick_journal_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
@@ -156,15 +178,18 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_closing_adjustments_owner_year ON closing_adjustments(owner_id, year)',
   'CREATE INDEX IF NOT EXISTS idx_periods_owner ON periods(owner_id, year, month)',
   'CREATE INDEX IF NOT EXISTS idx_quick_journal_runs_owner ON quick_journal_runs(owner_id, slug, year, month)',
+  'CREATE INDEX IF NOT EXISTS idx_tax_patterns_owner ON tax_patterns(owner_id, applies_to)',
+  'CREATE INDEX IF NOT EXISTS idx_document_taxes_document ON vc_document_taxes(document_id)',
 ];
 
-const EXPECTED_VERSION = 3;
+const EXPECTED_VERSION = 4;
 
 const MONEY_COLUMNS = {
   vc_documents: ['net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
   journals: ['total_debit', 'total_credit'],
   journal_entries: ['debit', 'credit', 'tax_base_override'],
   closing_adjustments: ['amount'],
+  vc_document_taxes: ['amount'],
 };
 
 const REQUIRED_COLUMNS = {
@@ -196,6 +221,11 @@ const REQUIRED_COLUMNS = {
     'created_at', 'updated_at',
   ],
   periods: ['id', 'owner_id', 'year', 'month', 'closed_at', 'reopened_at'],
+  tax_patterns: [
+    'id', 'owner_id', 'pattern', 'label', 'account_code', 'applies_to',
+    'is_active', 'created_at', 'updated_at',
+  ],
+  vc_document_taxes: ['id', 'document_id', 'code', 'rate_bp', 'amount', 'created_at', 'updated_at'],
 };
 
 function validateSchema(db) {
@@ -225,8 +255,23 @@ function validateSchema(db) {
       return false;
     }
 
+    const taxFks = db.prepare('PRAGMA foreign_key_list(vc_document_taxes)').all();
+    if (!taxFks.some((fk) => fk.table === 'vc_documents' && fk.from === 'document_id' && String(fk.on_delete).toUpperCase() === 'CASCADE')) {
+      return false;
+    }
+
     const docSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'vc_documents'").get();
     if (!docSql || !String(docSql.sql || '').replace(/\s+/g, '').includes('UNIQUE(owner_id,entity_id,document_type_id,folio)')) {
+      return false;
+    }
+
+    const taxSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'vc_document_taxes'").get();
+    if (!taxSql || !String(taxSql.sql || '').replace(/\s+/g, '').includes('UNIQUE(document_id,code,rate_bp)')) {
+      return false;
+    }
+
+    const patternSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tax_patterns'").get();
+    if (!patternSql || !String(patternSql.sql || '').replace(/\s+/g, '').includes('UNIQUE(owner_id,pattern,applies_to)')) {
       return false;
     }
 

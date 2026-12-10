@@ -45,9 +45,9 @@ describe('servicio de base de datos', () => {
     };
   }
 
-  it('siembra 161 cuentas, una empresa activa y las UTM 2026', () => {
-    expect(inicial.accounts).toHaveLength(161);
-    expect(inicial.templateItems).toHaveLength(161);
+  it('siembra 175 cuentas, una empresa activa y las UTM 2026', () => {
+    expect(inicial.accounts).toHaveLength(175);
+    expect(inicial.templateItems).toHaveLength(175);
     expect(inicial.owners).toHaveLength(1);
     expect(inicial.owners[0]).toMatchObject({ rut: '55555555-5', name: 'Test', isActive: true });
     expect(inicial.settings.activeOwnerId).toBe(inicial.owners[0].id);
@@ -79,7 +79,7 @@ describe('servicio de base de datos', () => {
     }) as Snapshot;
     const nueva = conEmpresa.owners.find((owner) => owner.rut === '12345678-9')!;
     expect(nueva).toMatchObject({ name: 'Nueva Empresa', isActive: false, startMonth: 1 });
-    expect(conEmpresa.accounts.filter((account) => account.ownerId === nueva.id)).toHaveLength(161);
+    expect(conEmpresa.accounts.filter((account) => account.ownerId === nueva.id)).toHaveLength(175);
 
     expect(() => servicio.createOwner({
       rut: '12345678-9', name: 'Otra', startMonth: 1, startYear: anio,
@@ -760,7 +760,7 @@ describe('servicio de base de datos', () => {
     const reiniciado = servicio.reset() as Snapshot;
     expect(reiniciado.owners).toHaveLength(1);
     expect(reiniciado.owners[0]).toMatchObject({ rut: '55555555-5', isActive: true });
-    expect(reiniciado.accounts).toHaveLength(161);
+    expect(reiniciado.accounts).toHaveLength(175);
     expect(reiniciado.documents).toHaveLength(0);
     expect(reiniciado.journals).toHaveLength(0);
     expect(reiniciado.journalEntries).toHaveLength(0);

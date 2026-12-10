@@ -48,6 +48,11 @@ export function DocumentDetailPage() {
       .catch(() => {});
   };
 
+  const taxes = (snapshot.documentTaxes ?? [])
+    .filter((tax) => tax.documentId === document.id)
+    .slice()
+    .sort((left, right) => left.code.localeCompare(right.code) || left.rateBp - right.rateBp);
+
   const fields = [
     { label: 'ID', value: String(document.id) },
     { label: 'Empresa', value: String(document.ownerId) },
@@ -103,6 +108,37 @@ export function DocumentDetailPage() {
               </div>
             ))}
           </dl>
+        </CardBody>
+      </Card>
+      <Card className="mt-4">
+        <CardHeader title="Detalle de otros impuestos" />
+        <CardBody>
+          {taxes.length === 0 ? (
+            <p className="text-xs text-slate-500">El documento no tiene detalle de otros impuestos.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-left text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    <th className="px-2 py-2">Código</th>
+                    <th className="px-2 py-2">Tasa</th>
+                    <th className="px-2 py-2 text-right">Monto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {taxes.map((tax) => (
+                    <tr key={tax.id} className="border-b border-slate-100 last:border-0">
+                      <td className="px-2 py-2 font-mono font-semibold text-slate-700">{tax.code}</td>
+                      <td className="px-2 py-2 text-slate-600">
+                        {tax.rateBp < 0 ? '—' : `${(tax.rateBp / 100).toLocaleString('es-CL')} %`}
+                      </td>
+                      <td className="px-2 py-2 text-right font-mono font-semibold text-slate-800">{money(tax.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </CardBody>
       </Card>
     </div>

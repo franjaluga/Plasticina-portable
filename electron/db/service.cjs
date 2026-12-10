@@ -19,6 +19,8 @@ const schemaModule = require('./schema.cjs');
 const migrationModule = require('./migration.cjs');
 const periodsRepo = require('./repositories/periods.cjs');
 const quickJournalsRepo = require('./repositories/quick-journals.cjs');
+const taxPatternsRepo = require('./repositories/tax-patterns.cjs');
+const documentTaxesRepo = require('./repositories/document-taxes.cjs');
 
 const CATEGORIES = new Set(accountsRepo.CATEGORIES);
 const MAX_IMPORT_ROWS = 2000;
@@ -30,10 +32,11 @@ const DOCTYPE_NAMES = {
   39: 'Boleta Electrónica',
   41: 'Boleta Exenta',
   52: 'Guía de Despacho',
-  56: 'Nota de Crédito',
-  61: 'Nota de Débito',
+  56: 'Nota de Débito Electrónica',
+  61: 'Nota de Crédito Electrónica',
   110: 'Factura de Exportación',
-  111: 'Nota de Crédito de Exportación',
+  111: 'Nota de Débito de Exportación',
+  112: 'Nota de Crédito de Exportación',
 };
 const REQUIRED_HEADERS = {
   purchases: ['Tipo Doc', 'RUT Proveedor', 'Razon Social', 'Folio', 'Fecha Docto', 'Monto Total'],
@@ -59,10 +62,15 @@ const FIELD_ALIASES = {
   vatRec: ['montoivarecuperable', 'montoiva', 'vatrec', 'vat_rec'],
   vatNoRec: ['montoivanorecuperable', 'vatnorec', 'vat_no_rec'],
   plusOthTax: ['valorotroimpuesto', 'valorotroimp', 'plusothtax', 'plus_oth_tax'],
+  taxCode: ['codigootroimpuesto', 'codotroimpuesto', 'codimp', 'codigoimpuesto', 'codigoimp'],
+  taxRate: ['tasaotroimpuesto', 'tasaotroimp', 'tasa'],
+  purchaseType: ['tipocompra', 'purchase_type'],
   minusOthTax: ['ivaretenidototal', 'minusothtax', 'minus_oth_tax'],
   total: ['montototal', 'total'],
 };
 
+const MAX_DOCUMENT_TAXES = 20;
+const FALLBACK_TAX_ACCOUNTS = { C: '1010804', V: '2010925' };
 const QUICK_JOURNAL_SLUGS = new Set(['iva-monthly']);
 const IVA_ACCOUNTS = {
   debito: '2010920',
@@ -215,7 +223,87 @@ function createService(db) {
     return iso || '';
   }
 
-  function parseDocumentPayload(payload, expectedYear, errors) {
+  function normalizeTaxCode(value) {
+    const text = String(value === null || value === undefined ? '' : value).trim();
+    if (!/^\d{1,3}$/.test(text)) return null;
+    const numeric = Number(text);
+    return numeric > 0 ? String(numeric) : null;
+  }
+
+  function readTaxRateBp(value, label, errors) {
+    if (value === null || value === undefined || String(value).trim() === '') return -1;
+    const text = String(value).trim().replace(/%$/, '').replace(',', '.');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(text)) {
+      errors.push(`${label} debe ser una tasa válida con hasta dos decimales.`);
+      return -1;
+    }
+    const rateBp = Math.round(Number(text) * 100);
+    if (!Number.isSafeInteger(rateBp) || rateBp > 100000) {
+      errors.push(`${label} está fuera del rango permitido.`);
+      return -1;
+    }
+    return rateBp;
+  }
+
+  function parseTaxRows(value, errors) {
+    if (value === undefined || value === null) return [];
+    utils.assert(Array.isArray(value), 'El detalle de otros impuestos no es válido.');
+    utils.assert(value.length <= MAX_DOCUMENT_TAXES, `El documento no puede tener más de ${MAX_DOCUMENT_TAXES} impuestos adicionales.`);
+    const merged = new Map();
+    value.forEach((item, index) => {
+      const row = item && typeof item === 'object' ? item : {};
+      const label = `El impuesto adicional ${index + 1}`;
+      const codeRaw = pickValue(row, ['code', 'codigo', 'codigoOtroImpuesto', 'codImp'], null);
+      const amountRaw = pickValue(row, ['amount', 'monto', 'valor', 'value'], null);
+      const rateRaw = pickValue(row, ['rate', 'tasa'], null);
+      const rateBpRaw = pickValue(row, ['rateBp', 'rate_bp', 'tasabp'], null);
+      const hasCode = codeRaw !== null && String(codeRaw).trim() !== '';
+      const hasAmount = amountRaw !== null && String(amountRaw).trim() !== '';
+      if (!hasCode && !hasAmount) return;
+      if (!hasCode) {
+        errors.push(`${label} debe indicar un código.`);
+        return;
+      }
+      const code = normalizeTaxCode(codeRaw);
+      if (!code) {
+        errors.push(`${label} debe tener un código numérico de hasta tres dígitos.`);
+        return;
+      }
+      if (!hasAmount) {
+        errors.push(`${label} debe indicar un monto.`);
+        return;
+      }
+      const amount = utils.pesosEnteros(amountRaw);
+      if (amount === null || amount < 0) {
+        errors.push(`${label} debe tener un monto entero en pesos mayor o igual a cero.`);
+        return;
+      }
+      if (amount === 0) {
+        errors.push(`${label} debe tener un monto mayor que cero.`);
+        return;
+      }
+      let rateBp;
+      if (rateBpRaw !== null && String(rateBpRaw).trim() !== '') {
+        const numeric = Number(rateBpRaw);
+        if (!Number.isSafeInteger(numeric) || numeric < -1 || numeric > 100000) {
+          errors.push(`La tasa del impuesto adicional ${index + 1} está fuera del rango permitido.`);
+          rateBp = -1;
+        } else {
+          rateBp = numeric;
+        }
+      } else {
+        rateBp = readTaxRateBp(rateRaw, `La tasa del impuesto adicional ${index + 1}`, errors);
+      }
+      const key = `${code}:${rateBp}`;
+      const existing = merged.get(key);
+      if (existing) existing.amount += amount;
+      else merged.set(key, { code, rateBp, amount });
+    });
+    return [...merged.values()];
+  }
+
+  function parseDocumentPayload(payload, expectedYear, errors, options) {
+    const settings = options || {};
     const source = payload && typeof payload === 'object' ? payload : {};
     const monthRegister = readInteger(pickValue(source, ['monthRegister', 'month_register', 'monthregister', 'mes'], null), 'Mes de registro', 1, 12, errors);
     const yearRegister = readInteger(pickValue(source, ['yearRegister', 'year_register', 'yearregister', 'ano'], null), 'Año de registro', 2000, undefined, errors);
@@ -230,9 +318,17 @@ function createService(db) {
     const exempt = readNumber(pickValue(source, ['exempt', 'exento'], 0), 'Monto Exento', errors, false);
     const vatRec = readNumber(pickValue(source, ['vatRec', 'vat_rec', 'vatrec'], 0), 'IVA recuperable', errors, false);
     const vatNoRec = readNumber(pickValue(source, ['vatNoRec', 'vat_no_rec', 'vatnorec'], 0), 'IVA no recuperable', errors, false);
-    const plusOthTax = readNumber(pickValue(source, ['plusOthTax', 'plus_oth_tax', 'plusothtax'], 0), 'Otros impuestos', errors, false);
+    let plusOthTax = readNumber(pickValue(source, ['plusOthTax', 'plus_oth_tax', 'plusothtax'], 0), 'Otros impuestos', errors, false);
     const minusOthTax = readNumber(pickValue(source, ['minusOthTax', 'minus_oth_tax', 'minusothtax'], 0), 'Impuestos retenidos', errors, false);
     const total = readNumber(pickValue(source, ['total', 'montoTotal'], null), 'Monto Total', errors, true);
+    const otherTaxes = parseTaxRows(pickValue(source, ['otherTaxes', 'other_taxes', 'taxes', 'impuestos'], undefined), errors);
+    if (otherTaxes.length > 0) {
+      const taxSum = otherTaxes.reduce((sum, tax) => sum + tax.amount, 0);
+      if (settings.authoritativeTaxes !== false) plusOthTax = taxSum;
+      else if (taxSum > plusOthTax) {
+        errors.push(`El detalle de otros impuestos (${taxSum}) supera el total de otros impuestos (${plusOthTax}).`);
+      }
+    }
     [['Monto Neto', net], ['Monto Exento', exempt], ['IVA recuperable', vatRec], ['IVA no recuperable', vatNoRec], ['Otros impuestos', plusOthTax], ['Impuestos retenidos', minusOthTax]].forEach(([label, value]) => {
       if (value < 0) errors.push(`El campo ${label} no puede ser negativo.`);
     });
@@ -289,13 +385,19 @@ function createService(db) {
       plusOthTax,
       minusOthTax,
       total,
+      otherTaxes,
     };
   }
 
   function normalizeDocumentInput(payload, options) {
     const settings = options || {};
     const errors = [];
-    const document = parseDocumentPayload(payload, settings.centralizeYear === undefined ? workingYear() : settings.centralizeYear, errors);
+    const document = parseDocumentPayload(
+      payload,
+      settings.centralizeYear === undefined ? workingYear() : settings.centralizeYear,
+      errors,
+      { authoritativeTaxes: true },
+    );
     if (errors.length) throw new Error(errors[0]);
     return document;
   }
@@ -327,11 +429,20 @@ function createService(db) {
     if (documentsRepo.findByEntityTriple(db, entity.id, type.doctype, document.folio, owner.id)) {
       throw new Error('El documento con este RUT, tipo de documento y folio ya se encuentra registrado.');
     }
-    return documentsRepo.create(db, Object.assign({}, document, {
+    const created = documentsRepo.create(db, Object.assign({}, document, {
       ownerId: owner.id,
       entityId: entity.id,
       documentTypeId: type.doctype,
     }));
+    (document.otherTaxes || []).forEach((tax) => {
+      documentTaxesRepo.create(db, {
+        documentId: created.id,
+        code: tax.code,
+        rateBp: tax.rateBp,
+        amount: tax.amount,
+      });
+    });
+    return created;
   }
 
   function normalizeEntries(entries, fallback, ownerId) {
@@ -370,6 +481,33 @@ function createService(db) {
     return journal;
   }
 
+  function taxPatternMatches(pattern, code) {
+    const text = String(pattern || '').trim();
+    if (!text) return false;
+    const escaped = text
+      .split('*')
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*');
+    return new RegExp(`^${escaped}$`, 'i').test(String(code));
+  }
+
+  function resolveTaxPattern(ownerId, code, typeVc) {
+    const patterns = taxPatternsRepo.list(db, ownerId)
+      .filter((pattern) => pattern.isActive && (pattern.appliesTo === typeVc || pattern.appliesTo === 'both'))
+      .filter((pattern) => taxPatternMatches(pattern.pattern, code))
+      .map((pattern) => ({
+        pattern,
+        exact: pattern.pattern.includes('*') ? 0 : 1,
+        sameSide: pattern.appliesTo === typeVc ? 1 : 0,
+        length: pattern.pattern.replace(/\*/g, '').length,
+      }));
+    patterns.sort((left, right) => right.exact - left.exact
+      || right.sameSide - left.sameSide
+      || right.length - left.length
+      || left.pattern.id - right.pattern.id);
+    return patterns.length > 0 ? patterns[0].pattern : null;
+  }
+
   function postDocumentInternal(id, netAccount, description) {
     const documentId = Number(id);
     const document = documentsRepo.find(db, documentId);
@@ -392,17 +530,17 @@ function createService(db) {
     utils.assert(closingYear * 12 + closingMonth >= owner.startYear * 12 + owner.startMonth,
       `El cierre de mes ${closingDate} es anterior al inicio de actividades de la empresa.`);
     assertPeriodOpen(owner.id, closingYear, closingMonth);
-    const isCreditNote = document.documentTypeId === 56 || document.documentTypeId === 111;
+    const isCreditNote = document.documentTypeId === 61 || document.documentTypeId === 112;
     const sale = document.typeVc === 'V';
     const opposite = isCreditNote ? (sale ? 'debit' : 'credit') : (sale ? 'credit' : 'debit');
+    const totalSide = isCreditNote ? (sale ? 'credit' : 'debit') : (sale ? 'debit' : 'credit');
     const mapping = {
       net: { accountCode: netCode, side: opposite },
       exempt: { accountCode: '4010120', side: opposite },
       vatRec: { accountCode: sale ? '2010920' : '1010802', side: opposite },
       vatNoRec: { accountCode: '4011021', side: opposite },
-      plusOthTax: { accountCode: '1010804', side: opposite },
-      minusOthTax: { accountCode: '1010804', side: isCreditNote ? (sale ? 'credit' : 'debit') : (sale ? 'debit' : 'credit') },
-      total: { accountCode: sale ? '1010401' : '2010201', side: isCreditNote ? (sale ? 'credit' : 'debit') : (sale ? 'debit' : 'credit') },
+      minusOthTax: { accountCode: '1010804', side: totalSide },
+      total: { accountCode: sale ? '1010401' : '2010201', side: totalSide },
     };
     Object.keys(mapping).forEach((component) => {
       const amount = document[component];
@@ -415,25 +553,55 @@ function createService(db) {
     });
     utils.assert(document.total > 0, 'El documento no puede contabilizarse con total en cero.');
     const entries = [];
+    const warnings = [];
     let totalDebit = 0;
     let totalCredit = 0;
-    Object.keys(mapping).forEach((component) => {
-      const amount = document[component];
+    const addEntry = (accountCode, componentName, amount, side) => {
       if (amount === 0) return;
-      const debit = mapping[component].side === 'debit' ? amount : 0;
-      const credit = mapping[component].side === 'credit' ? amount : 0;
+      const debit = side === 'debit' ? amount : 0;
+      const credit = side === 'credit' ? amount : 0;
       totalDebit += debit;
       totalCredit += credit;
-      entries.push({
-        accountCode: mapping[component].accountCode,
-        componentName: component,
-        debit,
-        credit,
-      });
+      entries.push({ accountCode, componentName, debit, credit });
+    };
+    Object.keys(mapping).forEach((component) => {
+      addEntry(mapping[component].accountCode, component, document[component], mapping[component].side);
     });
+    const fallbackAccount = FALLBACK_TAX_ACCOUNTS[document.typeVc] || FALLBACK_TAX_ACCOUNTS.C;
+    const taxes = documentTaxesRepo.list(db, document.id);
+    let detailedTotal = 0;
+    taxes.forEach((tax) => {
+      detailedTotal += tax.amount;
+      const pattern = resolveTaxPattern(document.ownerId, tax.code, document.typeVc);
+      let accountCode = pattern ? pattern.accountCode : fallbackAccount;
+      if (!pattern) {
+        warnings.push(`El impuesto ${tax.code} no tiene un patrón configurado; se usó la cuenta ${fallbackAccount}.`);
+      } else if (!accountsRepo.byCode(db, document.ownerId, accountCode)) {
+        warnings.push(`La cuenta ${accountCode} del patrón ${pattern.pattern} no existe; se usó la cuenta ${fallbackAccount}.`);
+        accountCode = fallbackAccount;
+      }
+      utils.assert(
+        accountsRepo.byCode(db, document.ownerId, accountCode),
+        `La cuenta contable ${accountCode} no existe para la empresa del documento. Créala en el plan de cuentas antes de contabilizar.`,
+      );
+      addEntry(accountCode, `plusOthTax:${tax.code}`, tax.amount, opposite);
+    });
+    utils.assert(detailedTotal <= document.plusOthTax,
+      `El detalle de otros impuestos (${detailedTotal}) supera el total del documento (${document.plusOthTax}).`);
+    const fallbackAmount = document.plusOthTax - detailedTotal;
+    if (fallbackAmount > 0) {
+      utils.assert(
+        accountsRepo.byCode(db, document.ownerId, fallbackAccount),
+        `La cuenta contable ${fallbackAccount} no existe para la empresa del documento. Créala en el plan de cuentas antes de contabilizar.`,
+      );
+      warnings.push(taxes.length > 0
+        ? `El detalle de otros impuestos no cubre ${fallbackAmount} pesos; se usó la cuenta ${fallbackAccount}.`
+        : `El documento tiene otros impuestos sin detalle; se usó la cuenta ${fallbackAccount}.`);
+      addEntry(fallbackAccount, 'plusOthTax', fallbackAmount, opposite);
+    }
     utils.assert(totalDebit === totalCredit,
       `El asiento contable no está cuadrado. Total Debe: ${totalDebit}, Total Haber: ${totalCredit}.`);
-    return insertJournalInternal({
+    const journal = insertJournalInternal({
       ownerId: document.ownerId,
       vcDocumentId: document.id,
       refDocPayed: null,
@@ -445,6 +613,7 @@ function createService(db) {
       totalCredit,
       isBalanced: true,
     }, entries);
+    return { journal, warnings };
   }
 
   function planItemsFor(accountPlanType) {
@@ -730,6 +899,7 @@ function createService(db) {
         startYear,
       });
       plan.forEach((item) => accountsRepo.create(db, Object.assign({ ownerId: owner.id }, item)));
+      systemRepo.seedTaxPatternsForOwner(db, owner.id, accountPlanType);
     });
     return snapshot();
   }
@@ -830,7 +1000,12 @@ function createService(db) {
     if (category !== account.category && accountsRepo.hasMovements(db, account.ownerId, account.code)) {
       throw new Error('La categoría de la cuenta tiene movimientos y no puede modificarse.');
     }
-    run(() => accountsRepo.update(db, account.id, { code, name, category }));
+    run(() => {
+      accountsRepo.update(db, account.id, { code, name, category });
+      if (code !== account.code) {
+        taxPatternsRepo.renameAccountCode(db, account.ownerId, account.code, code);
+      }
+    });
     return snapshot();
   }
 
@@ -841,7 +1016,66 @@ function createService(db) {
     if (accountsRepo.hasMovements(db, account.ownerId, account.code)) {
       throw new Error(`No se puede eliminar la cuenta "${account.code} - ${account.name}" porque tiene movimientos registrados.`);
     }
+    if (taxPatternsRepo.countByAccount(db, account.ownerId, account.code) > 0) {
+      throw new Error(`No se puede eliminar la cuenta "${account.code} - ${account.name}" porque está asociada a patrones de otros impuestos.`);
+    }
     run(() => accountsRepo.remove(db, account.id));
+    return snapshot();
+  }
+
+  function readTaxPatternPayload(payload, current) {
+    const owner = requireActiveOwner();
+    const source = payload || {};
+    const errors = [];
+    const pattern = readText(source.pattern, 'Código del patrón', 50, errors, true);
+    const label = readText(source.label, 'Descripción', 120, errors, true);
+    const accountCode = readText(source.accountCode, 'Cuenta contable', 30, errors, true);
+    const appliesTo = String(source.appliesTo === undefined || source.appliesTo === null ? 'both' : source.appliesTo).trim();
+    if (!['C', 'V', 'both'].includes(appliesTo)) errors.push('El tipo de aplicación debe ser C, V o ambos.');
+    if (pattern !== '' && !/^[0-9*]+$/.test(pattern)) errors.push('El código del patrón solo puede contener números y el comodín *.');
+    if (errors.length) throw new Error(errors[0]);
+    utils.assert(accountsRepo.byCode(db, owner.id, accountCode), `La cuenta contable ${accountCode} no existe para la empresa activa.`);
+    const duplicate = taxPatternsRepo.byKey(db, owner.id, pattern, appliesTo);
+    if (duplicate && (!current || duplicate.id !== current.id)) {
+      throw new Error('Ya existe un patrón para ese código y tipo de documento.');
+    }
+    return {
+      ownerId: owner.id,
+      pattern,
+      label,
+      accountCode,
+      appliesTo,
+      isActive: source.isActive === undefined ? true : Boolean(source.isActive),
+    };
+  }
+
+  function createTaxPattern(payload) {
+    const data = readTaxPatternPayload(payload, null);
+    run(() => taxPatternsRepo.create(db, data));
+    return snapshot();
+  }
+
+  function updateTaxPattern(payload) {
+    const source = payload || {};
+    const current = taxPatternsRepo.find(db, source.id);
+    utils.assert(current, 'Patrón de impuestos no encontrado.');
+    assertActiveOwnerOfRecord(current.ownerId, 'El patrón de impuestos');
+    const data = readTaxPatternPayload(source, current);
+    run(() => taxPatternsRepo.update(db, current.id, data));
+    return snapshot();
+  }
+
+  function deleteTaxPattern(payload) {
+    const current = taxPatternsRepo.find(db, payload && payload.id);
+    utils.assert(current, 'Patrón de impuestos no encontrado.');
+    assertActiveOwnerOfRecord(current.ownerId, 'El patrón de impuestos');
+    run(() => taxPatternsRepo.remove(db, current.id));
+    return snapshot();
+  }
+
+  function restoreTaxPatterns() {
+    const owner = requireActiveOwner();
+    run(() => systemRepo.seedTaxPatternsForOwner(db, owner.id, owner.accountPlanType));
     return snapshot();
   }
 
@@ -884,7 +1118,7 @@ function createService(db) {
     const ids = Array.isArray(source.ids) ? source.ids : [];
     utils.assert(ids.length <= MAX_IMPORT_ROWS, `La selección supera el límite de ${MAX_IMPORT_ROWS} documentos.`);
     const netAccounts = source.netAccounts && typeof source.netAccounts === 'object' ? source.netAccounts : {};
-    const result = { processed: [], errors: [] };
+    const result = { processed: [], errors: [], warnings: [] };
     run(() => {
       ids.forEach((id) => {
         try {
@@ -892,7 +1126,8 @@ function createService(db) {
           if (account === undefined || String(account).trim() === '') {
             throw new Error('Debe indicar el código de la cuenta contable para el Neto en cada documento seleccionado.');
           }
-          db.transaction(() => postDocumentInternal(id, account, source.description))();
+          const posted = db.transaction(() => postDocumentInternal(id, account, source.description))();
+          posted.warnings.forEach((message) => result.warnings.push({ id: Number(id), message }));
           result.processed.push(Number(id));
         } catch (error) {
           result.errors.push({ id: Number(id), error: error.message });
@@ -1848,10 +2083,62 @@ function createService(db) {
     if (!issues[key].includes(message)) issues[key].push(message);
   }
 
+  function readRowText(row, field) {
+    return row && row[field] !== undefined && row[field] !== null ? String(row[field]).trim() : '';
+  }
+
+  function safeRowAmount(row, field) {
+    const value = utils.pesosEnteros(readRowText(row, field));
+    return value === null ? 0 : value;
+  }
+
+  function rowGroupKey(row) {
+    const rut = utils.normalizeText(utils.normalizeRut(readRowText(row, 'rut')));
+    const documentTypeId = Number(readRowText(row, 'documentTypeId'));
+    const folio = Number(readRowText(row, 'folio'));
+    if (!rut || !Number.isInteger(documentTypeId) || documentTypeId <= 0) return null;
+    if (!Number.isInteger(folio) || folio <= 0) return null;
+    return [rut, documentTypeId, folio].join('|');
+  }
+
+  function rowHasTaxData(row) {
+    if (readRowText(row, 'taxCode') !== '') return true;
+    return safeRowAmount(row, 'plusOthTax') !== 0;
+  }
+
+  function rowHasDocumentAmounts(row) {
+    return ['net', 'exempt', 'vatRec', 'vatNoRec', 'minusOthTax'].some((field) => {
+      if (readRowText(row, field) === '') return false;
+      return safeRowAmount(row, field) !== 0;
+    });
+  }
+
+  function rowTaxableBase(row) {
+    const fields = ['net', 'exempt', 'vatRec', 'vatNoRec', 'plusOthTax'];
+    return fields.reduce((sum, field) => sum + safeRowAmount(row, field), 0) - safeRowAmount(row, 'minusOthTax');
+  }
+
+  function parseRowTaxes(row, errors) {
+    if (!rowHasTaxData(row)) return [];
+    return parseTaxRows([{
+      code: readRowText(row, 'taxCode'),
+      rate: readRowText(row, 'taxRate'),
+      amount: readRowText(row, 'plusOthTax'),
+    }], errors);
+  }
+
+  function validateCentralizeDate(entry, input, startKey, startLabel) {
+    if (startKey === null || !input.dateCentralize) return;
+    const centralizeYear = Number(input.dateCentralize.slice(0, 4));
+    const centralizeMonth = Number(input.dateCentralize.slice(5, 7));
+    if (centralizeYear * 12 + centralizeMonth < startKey) {
+      entry.errors.push(`La fecha de centralización ${utils.formatDate(input.dateCentralize)} es anterior al inicio de actividades (${startLabel}).`);
+    }
+  }
+
   function validateImportRows(kind, rows, month, year, missingHeaders) {
     const issues = {};
-    const seen = {};
-    const prepared = [];
+    const notices = [];
     (missingHeaders || []).forEach((header) => addIssue(issues, `Falta la columna obligatoria: ${header}.`));
     const owner = ownersRepo.active(db);
     const startKey = owner ? owner.startYear * 12 + owner.startMonth : null;
@@ -1865,7 +2152,7 @@ function createService(db) {
       addIssue(issues, `El periodo ${periodLabel(month, year)} es anterior al inicio de actividades (${startLabel}).`);
       periodInvalid = true;
     }
-    rows.forEach((row, index) => {
+    const entries = rows.map((row, index) => {
       const source = Object.assign({}, row);
       if (source.monthRegister === undefined || source.monthRegister === null || source.monthRegister === '') source.monthRegister = month;
       if (source.yearRegister === undefined || source.yearRegister === null || source.yearRegister === '') source.yearRegister = year;
@@ -1885,55 +2172,138 @@ function createService(db) {
           ? `El periodo ${periodLabel(rowMonth, rowYear)} es anterior al inicio de actividades (${startLabel}).`
           : `El periodo ${periodLabel(rowMonth, rowYear)} de la fila es anterior al inicio de actividades (${startLabel}).`;
         errors.push(message);
-        addIssue(issues, message);
       }
       if (owner
         && Number.isInteger(rowMonth) && rowMonth >= 1 && rowMonth <= 12
         && Number.isInteger(rowYear) && rowYear >= 2000
         && periodsRepo.isClosed(db, owner.id, rowYear, rowMonth)) {
-        const message = `El periodo ${periodLabel(rowMonth, rowYear)} de la fila está cerrado.`;
-        errors.push(message);
-        addIssue(issues, message);
+        errors.push(`El periodo ${periodLabel(rowMonth, rowYear)} de la fila está cerrado.`);
       }
-      const input = parseDocumentPayload(source, year, errors);
-      if (startKey !== null && input.dateCentralize) {
-        const centralizeYear = Number(input.dateCentralize.slice(0, 4));
-        const centralizeMonth = Number(input.dateCentralize.slice(5, 7));
-        if (centralizeYear * 12 + centralizeMonth < startKey) {
-          const message = `La fecha de centralización ${utils.formatDate(input.dateCentralize)} es anterior al inicio de actividades (${startLabel}).`;
-          errors.push(message);
-          addIssue(issues, message);
-        }
-      }
-      const key = [utils.normalizeText(input.rut), input.documentTypeId, input.folio].join('|');
-      if (input.rut && input.documentTypeId > 0 && input.folio > 0) {
-        if (seen[key] !== undefined) {
-          const message = `Documento duplicado en el CSV (fila ${seen[key] + 2}).`;
-          errors.push(message);
-          const previous = prepared[seen[key]];
-          if (previous) {
-            previous.errors.push(`Documento duplicado en el CSV (fila ${index + 2}).`);
-          }
-        } else {
-          seen[key] = index;
-        }
-        if (documentsRepo.findByTriple(db, input.rut, input.documentTypeId, input.folio, owner ? owner.id : undefined)) {
-          errors.push('El documento ya se encuentra registrado en la base de datos.');
-        }
-      }
-      const unique = errors.filter((message, position) => errors.indexOf(message) === position);
-      source.__errors = unique;
-      unique.forEach((message) => addIssue(issues, message));
-      prepared.push({ input, errors: unique, row: source });
+      return {
+        index,
+        source,
+        errors,
+        input: null,
+        taxInputs: [],
+        primary: readRowText(source, 'total') !== '',
+        continuation: readRowText(source, 'total') === '' && rowHasTaxData(source),
+        key: rowGroupKey(source),
+      };
     });
-    prepared.forEach((item) => {
-      item.row.__errors = item.errors.slice();
-      item.row.__errorFields = errorsByField(item.errors);
+    const groups = new Map();
+    entries.forEach((entry) => {
+      if (!entry.key) return;
+      if (!groups.has(entry.key)) groups.set(entry.key, []);
+      groups.get(entry.key).push(entry);
+    });
+    groups.forEach((members) => {
+      const primaries = members.filter((entry) => entry.primary);
+      const continuations = members.filter((entry) => !entry.primary && entry.continuation);
+      continuations.forEach((entry) => {
+        entry.taxInputs = parseRowTaxes(entry.source, entry.errors);
+      });
+      if (primaries.length > 1) {
+        primaries.forEach((entry, position) => {
+          const other = primaries[(position + 1) % primaries.length];
+          entry.errors.push(`Documento duplicado en el CSV (fila ${other.index + 2}).`);
+        });
+        continuations.forEach((entry) => {
+          entry.errors.push('El impuesto adicional pertenece a un documento duplicado en el CSV.');
+        });
+        return;
+      }
+      if (primaries.length === 0) {
+        continuations.forEach((entry) => {
+          entry.errors.push('El impuesto adicional no tiene una fila principal con Monto Total.');
+        });
+        return;
+      }
+      const primary = primaries[0];
+      continuations.forEach((entry) => {
+        if (rowHasDocumentAmounts(entry.source)) {
+          entry.errors.push('La fila de impuesto adicional no debe incluir montos del documento.');
+        }
+      });
+      primary.taxInputs = parseRowTaxes(primary.source, primary.errors);
+      const allTaxes = primary.taxInputs.concat(...continuations.map((entry) => entry.taxInputs));
+      const primaryPlus = safeRowAmount(primary.source, 'plusOthTax');
+      const extras = continuations.reduce((sum, entry) => sum + entry.taxInputs.reduce((taxSum, tax) => taxSum + tax.amount, 0), 0);
+      const base = rowTaxableBase(primary.source);
+      const totalRaw = safeRowAmount(primary.source, 'total');
+      let finalPlus = primaryPlus;
+      let finalTotal = totalRaw;
+      const groupErrors = primary.errors.length > 0 || continuations.some((entry) => entry.errors.length > 0);
+      if (extras > 0 && !groupErrors) {
+        if (totalRaw === base + extras) {
+          finalPlus = primaryPlus + extras;
+        } else if (totalRaw === base) {
+          finalPlus = primaryPlus + extras;
+          finalTotal = base + extras;
+          notices.push(`Fila ${primary.index + 2}: el total se ajustó de ${totalRaw} a ${finalTotal} para incluir los impuestos adicionales agrupados.`);
+        } else {
+          finalPlus = primaryPlus + extras;
+        }
+      }
+      const inputSource = Object.assign({}, primary.source, {
+        plusOthTax: finalPlus,
+        total: finalTotal,
+        otherTaxes: allTaxes,
+      });
+      primary.input = parseDocumentPayload(inputSource, year, primary.errors, { authoritativeTaxes: false });
+      validateCentralizeDate(primary, primary.input, startKey, startLabel);
+      if (owner && primary.input.rut && primary.input.documentTypeId > 0 && primary.input.folio > 0
+        && documentsRepo.findByTriple(db, primary.input.rut, primary.input.documentTypeId, primary.input.folio, owner.id)) {
+        primary.errors.push('El documento ya se encuentra registrado en la base de datos.');
+      }
+    });
+    entries.forEach((entry) => {
+      if (entry.key && groups.has(entry.key)) return;
+      if (entry.primary) {
+        entry.taxInputs = parseRowTaxes(entry.source, entry.errors);
+        const inputSource = Object.assign({}, entry.source, { otherTaxes: entry.taxInputs });
+        entry.input = parseDocumentPayload(inputSource, year, entry.errors, { authoritativeTaxes: false });
+        validateCentralizeDate(entry, entry.input, startKey, startLabel);
+      } else if (entry.continuation) {
+        entry.errors.push('No se puede asociar el impuesto adicional porque falta RUT, tipo de documento o folio.');
+        entry.taxInputs = parseRowTaxes(entry.source, entry.errors);
+      } else {
+        entry.errors.push('La fila no tiene Monto Total ni impuesto adicional.');
+        entry.input = parseDocumentPayload(entry.source, year, entry.errors, { authoritativeTaxes: false });
+      }
+    });
+    entries.forEach((entry) => {
+      const unique = entry.errors.filter((message, position) => entry.errors.indexOf(message) === position);
+      entry.errors = unique;
+      const row = entry.source;
+      row.__errors = unique.slice();
+      row.__errorFields = errorsByField(unique);
+      row.__continuation = Boolean(entry.continuation);
+      row.__groupId = entry.key || `fila-${entry.index + 1}`;
+      const accounts = [];
+      entry.taxInputs.forEach((tax) => {
+        if (!owner) return;
+        const pattern = resolveTaxPattern(owner.id, tax.code, row.typeVc);
+        if (pattern && !accounts.includes(pattern.accountCode)) accounts.push(pattern.accountCode);
+      });
+      row.__suggestedAccount = accounts.join(', ');
+      const firstTax = entry.taxInputs[0];
+      row.__taxCode = firstTax ? firstTax.code : readRowText(row, 'taxCode');
+      row.__taxRate = firstTax && firstTax.rateBp >= 0 ? firstTax.rateBp / 100 : null;
+      row.__taxAmount = firstTax ? firstTax.amount : safeRowAmount(row, 'plusOthTax');
+      unique.forEach((message) => addIssue(issues, message));
     });
     const valid = !periodInvalid
       && !(missingHeaders && missingHeaders.length)
-      && prepared.every((item) => item.errors.length === 0);
-    return { rows: prepared.map((item) => item.row), prepared, issues, valid };
+      && entries.every((entry) => entry.errors.length === 0);
+    return {
+      rows: entries.map((entry) => entry.source),
+      prepared: entries,
+      groups: entries.filter((entry) => entry.primary && entry.input).map((entry) => ({ primaryIndex: entry.index, input: entry.input })),
+      issues,
+      valid,
+      groupCount: entries.filter((entry) => entry.primary).length,
+      notices,
+    };
   }
 
   function parseImportKind(kind) {
@@ -1958,33 +2328,40 @@ function createService(db) {
     const missingHeaders = REQUIRED_HEADERS[kind].filter((header) => index[utils.canonicalHeader(header)] === undefined);
     const rows = dataRows.map((cells) => cellsToRow(headers, cells, kind));
     const validation = validateImportRows(kind, rows, month, year, missingHeaders);
-    const normalizedRows = validation.prepared.map((item, index) => Object.assign({}, item.row, item.input, {
-      monthRegister: month,
-      yearRegister: year,
-      documentTypeName: DOCTYPE_NAMES[Number(item.input.documentTypeId)] || item.input.documentTypeName,
-      __line: index + 2,
-      __errors: item.errors,
-      __errorFields: item.row.__errorFields,
-    }));
+    const normalizedRows = validation.rows.map((row, index) => {
+      const entry = validation.prepared[index];
+      return Object.assign({}, row, {
+        monthRegister: month,
+        yearRegister: year,
+        documentTypeName: DOCTYPE_NAMES[Number(row.documentTypeId)] || row.documentTypeName,
+        __line: index + 2,
+        __errors: entry.errors,
+        __errorFields: errorsByField(entry.errors),
+        __continuation: row.__continuation,
+        __groupId: row.__groupId,
+        __suggestedAccount: row.__suggestedAccount,
+        __taxCode: row.__taxCode,
+        __taxRate: row.__taxRate,
+        __taxAmount: row.__taxAmount,
+      });
+    });
     return {
       headers,
       rows: normalizedRows,
       issues: validation.issues,
       valid: validation.valid,
+      groupCount: validation.groupCount,
+      notices: validation.notices,
     };
   }
 
   function normalizeIncomingRows(incoming, kind) {
-    const rows = incoming.map(() => cellsToRow([], [], kind));
-    incoming.forEach((row, position) => {
-      Object.keys(row || {}).forEach((key) => {
-        if (key.startsWith('__')) return;
-        rows[position][key] = row[key];
-        const canonicalField = utils.canonicalHeader(key);
-        if (rows[position][canonicalField] === undefined) rows[position][canonicalField] = row[key];
-      });
+    return incoming.map((row) => {
+      const entries = Object.entries(row || {}).filter(([key]) => !key.startsWith('__'));
+      const headers = entries.map(([key]) => key);
+      const cells = entries.map(([, value]) => value);
+      return cellsToRow(headers, cells, kind);
     });
-    return rows;
   }
 
   function validateImport(payload) {
@@ -2003,6 +2380,8 @@ function createService(db) {
       rows: validation.rows,
       issues: validation.issues,
       valid: validation.valid,
+      groupCount: validation.groupCount,
+      notices: validation.notices,
     };
   }
 
@@ -2034,7 +2413,7 @@ function createService(db) {
       throw new Error(`No se importó ningún documento. ${issues.join(' ') || 'Revisa los datos antes de importar.'}`);
     }
     run(() => {
-      validation.prepared.forEach((item) => insertDocumentInternal(item.input, { normalized: true }));
+      validation.groups.forEach((item) => insertDocumentInternal(item.input, { normalized: true }));
     });
     return snapshot();
   }
@@ -2196,46 +2575,72 @@ function createService(db) {
   }
 
   function documentRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const month = param(params, ['month', 'mes'], null);
+    const year = param(params, ['year'], null);
+    const typeVc = param(params, ['typeVc', 'type_vc'], null);
+    const documents = owner
+      ? snap.documents
+        .filter((document) => document.ownerId === owner.id)
+        .filter((document) => month === null || document.monthRegister === Number(month))
+        .filter((document) => year === null || document.yearRegister === Number(year))
+        .filter((document) => typeVc === null || document.typeVc === String(typeVc).toUpperCase())
+      : [];
+    const documentIds = new Set(documents.map((document) => document.id));
+    const taxCodes = Array.from(new Set((snap.documentTaxes || [])
+      .filter((tax) => documentIds.has(tax.documentId))
+      .map((tax) => tax.code)))
+      .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
+    const taxByDocument = new Map();
+    (snap.documentTaxes || []).forEach((tax) => {
+      if (!documentIds.has(tax.documentId)) return;
+      if (!taxByDocument.has(tax.documentId)) taxByDocument.set(tax.documentId, new Map());
+      const docTaxes = taxByDocument.get(tax.documentId);
+      docTaxes.set(tax.code, (docTaxes.get(tax.code) || 0) + tax.amount);
+    });
     const rows = [[
       'Tipo Documento', 'Folio', 'Fecha', 'RUT', 'Razón Social',
       'Neto', 'Exento', 'IVA Recuperable', 'IVA No Recuperable',
       'Otros Impuestos (+)', 'Impuestos Retenidos (-)', 'Total',
+      ...taxCodes.map((code) => `Impuesto ${code}`),
     ]];
-    const owner = activeOwnerFrom(snap);
     if (!owner) return rows;
-    const month = param(params, ['month', 'mes'], null);
-    const year = param(params, ['year'], null);
-    const typeVc = param(params, ['typeVc', 'type_vc'], null);
     const amountKeys = ['net', 'exempt', 'vatRec', 'vatNoRec', 'plusOthTax', 'minusOthTax', 'total'];
     const groups = new Map();
-    snap.documents
-      .filter((document) => document.ownerId === owner.id)
-      .filter((document) => month === null || document.monthRegister === Number(month))
-      .filter((document) => year === null || document.yearRegister === Number(year))
-      .filter((document) => typeVc === null || document.typeVc === String(typeVc).toUpperCase())
-      .forEach((document) => {
-        const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
-        const group = groups.get(document.documentTypeId) || {
-          doctype: document.documentTypeId,
-          name: type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
-          documents: [],
-          totals: { net: 0, exempt: 0, vatRec: 0, vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 0 },
-        };
-        group.documents.push(document);
-        groups.set(document.documentTypeId, group);
-      });
+    documents.forEach((document) => {
+      const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
+      const group = groups.get(document.documentTypeId) || {
+        doctype: document.documentTypeId,
+        name: type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
+        documents: [],
+        totals: { net: 0, exempt: 0, vatRec: 0, vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 0 },
+        taxTotals: new Map(),
+      };
+      group.documents.push(document);
+      groups.set(document.documentTypeId, group);
+    });
 
     const totals = { net: 0, exempt: 0, vatRec: 0, vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 0 };
+    const totalTaxes = new Map();
     [...groups.values()]
       .sort((a, b) => a.doctype - b.doctype)
       .forEach((group) => {
         group.documents.sort((a, b) => a.date.localeCompare(b.date) || a.folio - b.folio);
-        rows.push([`${group.doctype} - ${group.name}`, '', '', '', '', '', '', '', '', '', '', '']);
+        const groupHeader = Array(rows[0].length).fill('');
+        groupHeader[0] = `${group.doctype} - ${group.name}`;
+        rows.push(groupHeader);
         group.documents.forEach((document) => {
           const entity = snap.entities.find((item) => item.id === document.entityId);
           amountKeys.forEach((key) => {
             group.totals[key] += document[key];
             totals[key] += document[key];
+          });
+          const docTaxes = taxByDocument.get(document.id) || new Map();
+          const taxCells = taxCodes.map((code) => {
+            const amount = docTaxes.get(code) || 0;
+            group.taxTotals.set(code, (group.taxTotals.get(code) || 0) + amount);
+            totalTaxes.set(code, (totalTaxes.get(code) || 0) + amount);
+            return amount;
           });
           rows.push([
             '',
@@ -2250,6 +2655,7 @@ function createService(db) {
             document.plusOthTax,
             document.minusOthTax,
             document.total,
+            ...taxCells,
           ]);
         });
         rows.push([
@@ -2261,6 +2667,7 @@ function createService(db) {
           utils.round2(group.totals.plusOthTax),
           utils.round2(group.totals.minusOthTax),
           utils.round2(group.totals.total),
+          ...taxCodes.map((code) => utils.round2(group.taxTotals.get(code) || 0)),
         ]);
       });
 
@@ -2274,6 +2681,7 @@ function createService(db) {
         utils.round2(totals.plusOthTax),
         utils.round2(totals.minusOthTax),
         utils.round2(totals.total),
+        ...taxCodes.map((code) => utils.round2(totalTaxes.get(code) || 0)),
       ]);
     }
     return rows;
@@ -3356,6 +3764,9 @@ function createService(db) {
           const problems = migrationModule.preflight(imported);
           utils.assert(problems.length === 0, `No se puede migrar la base importada. ${problems.join(' ')}`);
           migrationModule.migrateV2ToV3(imported);
+          migrationModule.migrateV3ToV4(imported);
+        } else if (version === 3) {
+          migrationModule.migrateV3ToV4(imported);
         } else {
           utils.assert(version === schemaModule.EXPECTED_VERSION,
             'La base de datos importada tiene una versión de esquema no reconocida.');
@@ -3376,7 +3787,9 @@ function createService(db) {
         accounts: ['id', 'owner_id', 'code', 'name', 'category'],
         account_templates: ['id', 'slug', 'name', 'description'],
         account_template_items: ['id', 'template_id', 'code', 'name', 'category'],
+        tax_patterns: ['id', 'owner_id', 'pattern', 'label', 'account_code', 'applies_to', 'is_active', 'created_at', 'updated_at'],
         vc_documents: ['id', 'owner_id', 'month_register', 'year_register', 'type_vc', 'entity_id', 'document_type_id', 'folio', 'date', 'rut_ref', 'folio_ref', 'td_ref', 'date_centralize', 'net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
+        vc_document_taxes: ['id', 'document_id', 'code', 'rate_bp', 'amount', 'created_at', 'updated_at'],
         journals: ['id', 'owner_id', 'vc_document_id', 'ref_doc_payed', 'year', 'entry_number', 'date', 'description', 'total_debit', 'total_credit', 'is_balanced', 'created_at', 'updated_at'],
         journal_entries: ['id', 'journal_id', 'account_code', 'component_name', 'debit', 'credit', 'tax_base_override', 'created_at', 'updated_at'],
         quick_journal_runs: ['id', 'owner_id', 'slug', 'year', 'month', 'journal_id', 'iva_debito', 'iva_credito', 'result_kind', 'result_amount', 'previous_run_id', 'previous_remanente', 'remanente_applied', 'reajuste', 'utm_previous_key', 'utm_previous', 'utm_current_key', 'utm_current', 'sources_json', 'created_at', 'updated_at'],
@@ -3385,12 +3798,13 @@ function createService(db) {
         settings: ['key', 'value'],
       };
       const deleteOrder = [
-        'quick_journal_runs', 'closing_adjustments', 'periods', 'journal_entries', 'journals', 'vc_documents',
+        'quick_journal_runs', 'closing_adjustments', 'periods', 'journal_entries', 'journals',
+        'vc_document_taxes', 'vc_documents', 'tax_patterns',
         'account_template_items', 'account_templates', 'accounts', 'document_types', 'entities', 'owners', 'settings',
       ];
       const insertOrder = [
-        'owners', 'periods', 'entities', 'document_types', 'accounts', 'account_templates',
-        'account_template_items', 'vc_documents', 'journals', 'journal_entries', 'quick_journal_runs',
+        'owners', 'periods', 'entities', 'document_types', 'accounts', 'tax_patterns', 'account_templates',
+        'account_template_items', 'vc_documents', 'vc_document_taxes', 'journals', 'journal_entries', 'quick_journal_runs',
         'closing_adjustments', 'settings',
       ];
       run(() => {
@@ -3435,6 +3849,10 @@ function createService(db) {
     createAccount,
     updateAccount,
     deleteAccount,
+    createTaxPattern,
+    updateTaxPattern,
+    deleteTaxPattern,
+    restoreTaxPatterns,
     createDocument,
     deleteDocument,
     postDocument,

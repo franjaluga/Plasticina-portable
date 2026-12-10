@@ -185,6 +185,41 @@
     "category": "activo"
   },
   {
+    "code": "1010810",
+    "name": "IMPUESTO 24 ALCOHOLES (CREDITO FISCAL)",
+    "category": "activo"
+  },
+  {
+    "code": "1010811",
+    "name": "IMPUESTO 25 ALCOHOLES (CREDITO FISCAL)",
+    "category": "activo"
+  },
+  {
+    "code": "1010812",
+    "name": "IMPUESTO 26 ALCOHOLES (CREDITO FISCAL)",
+    "category": "activo"
+  },
+  {
+    "code": "1010813",
+    "name": "IMPUESTO 27 ANALCOHOLICAS (CREDITO FISCAL)",
+    "category": "activo"
+  },
+  {
+    "code": "1010814",
+    "name": "IMPUESTO 271 AZUCARES (CREDITO FISCAL)",
+    "category": "activo"
+  },
+  {
+    "code": "1010815",
+    "name": "IMPUESTO 14 MARGEN COMERCIALIZACION (CREDITO FISCAL)",
+    "category": "activo"
+  },
+  {
+    "code": "1010816",
+    "name": "IMPUESTO 18 ANTICIPADO CARNE (CREDITO FISCAL)",
+    "category": "activo"
+  },
+  {
     "code": "1010825",
     "name": "RETENCION HONORARIO POR COBRAR",
     "category": "activo"
@@ -420,8 +455,43 @@
     "category": "pasivo"
   },
   {
+    "code": "2010926",
+    "name": "IMPUESTO 24 ALCOHOLES (DEBITO FISCAL)",
+    "category": "pasivo"
+  },
+  {
+    "code": "2010927",
+    "name": "IMPUESTO 25 ALCOHOLES (DEBITO FISCAL)",
+    "category": "pasivo"
+  },
+  {
+    "code": "2010928",
+    "name": "IMPUESTO 26 ALCOHOLES (DEBITO FISCAL)",
+    "category": "pasivo"
+  },
+  {
+    "code": "2010929",
+    "name": "IMPUESTO 27 ANALCOHOLICAS (DEBITO FISCAL)",
+    "category": "pasivo"
+  },
+  {
     "code": "2010930",
     "name": "RETENCION IMPUESTO HONORARIOS",
+    "category": "pasivo"
+  },
+  {
+    "code": "2010931",
+    "name": "IMPUESTO 271 AZUCARES (DEBITO FISCAL)",
+    "category": "pasivo"
+  },
+  {
+    "code": "2010932",
+    "name": "IMPUESTO 14 MARGEN COMERCIALIZACION (DEBITO FISCAL)",
+    "category": "pasivo"
+  },
+  {
+    "code": "2010933",
+    "name": "IMPUESTO 18 ANTICIPADO CARNE (DEBITO FISCAL)",
     "category": "pasivo"
   },
   {
