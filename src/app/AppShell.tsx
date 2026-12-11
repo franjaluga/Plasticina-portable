@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { FlashMessages, Icon, Modal } from '../components';
+import { ModuleDisabledPage } from '../features/home/ModuleDisabledPage';
+import { isModuleEnabled, moduleForPath } from '../lib/modules';
 import { THEMES } from '../lib/theme';
 import type { ThemeId } from '../lib/theme';
 import { useApp } from '../state/AppContext';
@@ -13,6 +15,12 @@ export function AppShell() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const isHome = location.pathname === '/';
+  const disabledModule = snapshot
+    ? (() => {
+      const moduleId = moduleForPath(location.pathname);
+      return moduleId && !isModuleEnabled(snapshot.settings, moduleId) ? moduleId : null;
+    })()
+    : null;
 
   const selectTheme = (next: ThemeId) => {
     setTheme(next);
@@ -37,6 +45,8 @@ export function AppShell() {
             Reintentar
           </button>
         </div>
+      ) : disabledModule ? (
+        <ModuleDisabledPage moduleId={disabledModule} />
       ) : (
         <Outlet />
       )}

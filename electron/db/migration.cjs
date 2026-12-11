@@ -105,6 +105,20 @@ const V4_TABLES = [
   'CREATE INDEX IF NOT EXISTS idx_document_taxes_document ON vc_document_taxes(document_id)',
 ];
 
+const V5_PATTERNS_TABLE = `CREATE TABLE tax_patterns_v5 (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+  pattern TEXT NOT NULL,
+  label TEXT NOT NULL,
+  account_code TEXT NOT NULL,
+  applies_to TEXT NOT NULL DEFAULT 'both' CHECK (applies_to IN ('C', 'V', 'both')),
+  rate_bp INTEGER NOT NULL DEFAULT -1 CHECK (rate_bp = CAST(rate_bp AS INTEGER) AND rate_bp BETWEEN -1 AND 100000),
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (owner_id, pattern, applies_to, rate_bp)
+)`;
+
 const DOCUMENT_TYPE_NAMES = {
   56: 'Nota de Débito Electrónica',
   61: 'Nota de Crédito Electrónica',
@@ -226,6 +240,25 @@ function migrateV3ToV4(db) {
   return db;
 }
 
+function migrateV4ToV5(db) {
+  db.transaction(() => {
+    db.exec('DROP TABLE IF EXISTS tax_patterns_v5');
+    db.exec(V5_PATTERNS_TABLE);
+    db.exec(`INSERT INTO tax_patterns_v5
+      (id, owner_id, pattern, label, account_code, applies_to, rate_bp, is_active, created_at, updated_at)
+      SELECT id, owner_id, pattern, label, account_code, applies_to, -1, is_active, created_at, updated_at
+      FROM tax_patterns`);
+    db.exec('DROP TABLE tax_patterns');
+    db.exec('ALTER TABLE tax_patterns_v5 RENAME TO tax_patterns');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_tax_patterns_owner ON tax_patterns(owner_id, applies_to)');
+    const updated = db.prepare('UPDATE schema_meta SET version = 5').run();
+    if (updated.changes !== 1) throw new Error('No se pudo actualizar la versión del esquema (schema_meta).');
+    const fkRows = db.prepare('PRAGMA foreign_key_check').all();
+    if (fkRows.length > 0) throw new Error('La migración dejó referencias inconsistentes; se revierte.');
+  })();
+  return db;
+}
+
 function migrateV2ToV3(db) {
   const before = tableState(db);
   db.pragma('foreign_keys = OFF');
@@ -277,5 +310,7 @@ module.exports = {
   preflight,
   migrateV2ToV3,
   migrateV3ToV4,
+  migrateV4ToV5,
   V4_TABLES,
+  V5_PATTERNS_TABLE,
 };

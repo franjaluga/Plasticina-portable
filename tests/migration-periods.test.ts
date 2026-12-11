@@ -12,6 +12,10 @@ const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as 
 const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
   createService: (db: any) => any;
 };
+const { migrateV2ToV3, migrateV3ToV4 } = requireDesdeAqui('../electron/db/migration.cjs') as {
+  migrateV2ToV3: (db: any) => any;
+  migrateV3ToV4: (db: any) => any;
+};
 
 function crearBaseV2(archivo: string, montoFraccionario = false) {
   const db = new Database(archivo);
@@ -109,7 +113,7 @@ function crearBaseV2(archivo: string, montoFraccionario = false) {
   db.close();
 }
 
-describe('migración v2 a v4 y cierre de períodos', () => {
+describe('migración v2 a v5 y cierre de períodos', () => {
   let temporal: string;
   let bases: any[] = [];
 
@@ -134,7 +138,7 @@ describe('migración v2 a v4 y cierre de períodos', () => {
     crearBaseV2(archivo);
     const db = abrir(archivo);
     const version = db.prepare('SELECT version FROM schema_meta').get();
-    expect(version.version).toBe(4);
+    expect(version.version).toBe(5);
     const documento = db.prepare('SELECT net, typeof(net) AS tipo FROM vc_documents').get();
     expect(documento.net).toBe(100000);
     expect(documento.tipo).toBe('integer');
@@ -144,6 +148,8 @@ describe('migración v2 a v4 y cierre de períodos', () => {
     expect(respaldos.length).toBeGreaterThanOrEqual(1);
     const respaldosV4 = fs.readdirSync(temporal).filter((name) => name.includes('.pre-v4-') && name.endsWith('.bak'));
     expect(respaldosV4.length).toBeGreaterThanOrEqual(1);
+    const respaldosV5 = fs.readdirSync(temporal).filter((name) => name.includes('.pre-v5-') && name.endsWith('.bak'));
+    expect(respaldosV5.length).toBeGreaterThanOrEqual(1);
     expect(fs.readdirSync(temporal).some((name) => name.startsWith('base.sqlite.quarantine-'))).toBe(false);
     const nombres = Object.fromEntries(db.prepare('SELECT doctype, name FROM document_types').all()
       .map((row: any) => [row.doctype, row.name]));
@@ -151,6 +157,38 @@ describe('migración v2 a v4 y cierre de períodos', () => {
     expect(nombres[61]).toBe('Nota de Crédito Electrónica');
     expect(nombres[111]).toBe('Nota de Débito de Exportación');
     expect(nombres[112]).toBe('Nota de Crédito de Exportación');
+  });
+
+  it('migra v4 a v5 agregando tasa y limpiando los patrones antiguos', () => {
+    const archivo = path.join(temporal, 'v4-patrones.sqlite');
+    crearBaseV2(archivo);
+    const v4 = new Database(archivo);
+    migrateV2ToV3(v4);
+    migrateV3ToV4(v4);
+    expect(v4.prepare('SELECT version FROM schema_meta').get().version).toBe(4);
+    const stamp = '2025-01-01T00:00:00';
+    const insert = v4.prepare(`INSERT INTO tax_patterns
+      (owner_id, pattern, label, account_code, applies_to, is_active, created_at, updated_at)
+      VALUES (1, ?, ?, ?, 'C', 1, ?, ?)`);
+    insert.run('24', 'Código 24 · ILA alcoholes (compra)', '1010810', stamp, stamp);
+    insert.run('25', 'Código 25 · ILA alcoholes (compra)', '1010811', stamp, stamp);
+    insert.run('99', 'Patrón propio', '1010804', stamp, stamp);
+    v4.close();
+
+    const db = abrir(archivo);
+    expect(db.prepare('SELECT version FROM schema_meta').get().version).toBe(5);
+    const columnas = db.prepare('PRAGMA table_info(tax_patterns)').all().map((row: any) => row.name);
+    expect(columnas).toContain('rate_bp');
+    const patrones = db.prepare('SELECT pattern, label, rate_bp FROM tax_patterns WHERE owner_id = 1').all();
+    expect(patrones.some((row: any) => row.label === 'Código 24 · ILA alcoholes (compra)')).toBe(false);
+    expect(patrones.some((row: any) => row.label === 'Código 25 · ILA alcoholes (compra)')).toBe(false);
+    expect(patrones).toEqual(expect.arrayContaining([
+      expect.objectContaining({ pattern: '99', label: 'Patrón propio', rate_bp: -1 }),
+      expect.objectContaining({ pattern: '24', rate_bp: 3150 }),
+      expect.objectContaining({ pattern: '24', rate_bp: 3200 }),
+    ]));
+    expect(fs.readdirSync(temporal).filter((name) => name.includes('.pre-v5-') && name.endsWith('.bak')).length)
+      .toBeGreaterThanOrEqual(1);
   });
 
   it('aborta la migración si existen montos fraccionarios y deja la v2 intacta', () => {

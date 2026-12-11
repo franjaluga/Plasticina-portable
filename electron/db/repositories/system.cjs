@@ -15,24 +15,54 @@ const periodsRepo = require('./periods.cjs');
 const quickJournalsRepo = require('./quick-journals.cjs');
 const taxPatternsRepo = require('./tax-patterns.cjs');
 const documentTaxesRepo = require('./document-taxes.cjs');
+const modulesModule = require('../modules.cjs');
 
 const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
 const STANDARD_ACCOUNT_PLAN = 'standard_pyme';
 const DEFAULT_TAX_PATTERNS = [
-  { pattern: '14', label: 'Código 14 · IVA margen comercialización (compra)', accountCode: '4011021', appliesTo: 'C' },
-  { pattern: '14', label: 'Código 14 · IVA margen comercialización (venta)', accountCode: '2010932', appliesTo: 'V' },
-  { pattern: '18', label: 'Código 18 · IVA anticipado carne (compra)', accountCode: '1010816', appliesTo: 'C' },
-  { pattern: '18', label: 'Código 18 · IVA anticipado carne (venta)', accountCode: '2010933', appliesTo: 'V' },
-  { pattern: '24', label: 'Código 24 · ILA alcoholes (compra)', accountCode: '1010810', appliesTo: 'C' },
-  { pattern: '24', label: 'Código 24 · ILA alcoholes (venta)', accountCode: '2010926', appliesTo: 'V' },
-  { pattern: '25', label: 'Código 25 · ILA alcoholes (compra)', accountCode: '1010811', appliesTo: 'C' },
-  { pattern: '25', label: 'Código 25 · ILA alcoholes (venta)', accountCode: '2010927', appliesTo: 'V' },
-  { pattern: '26', label: 'Código 26 · ILA alcoholes (compra)', accountCode: '1010812', appliesTo: 'C' },
-  { pattern: '26', label: 'Código 26 · ILA alcoholes (venta)', accountCode: '2010928', appliesTo: 'V' },
-  { pattern: '27', label: 'Código 27 · ILA analcohólicas (compra)', accountCode: '1010813', appliesTo: 'C' },
-  { pattern: '27', label: 'Código 27 · ILA analcohólicas (venta)', accountCode: '2010929', appliesTo: 'V' },
-  { pattern: '271', label: 'Código 271 · ILA azúcares (compra)', accountCode: '1010814', appliesTo: 'C' },
-  { pattern: '271', label: 'Código 271 · ILA azúcares (venta)', accountCode: '2010931', appliesTo: 'V' },
+  { pattern: '14', rateBp: 1900, label: 'Código 14 · IVA margen 19% (compra)', accountCode: '1010815', appliesTo: 'C' },
+  { pattern: '14', rateBp: 1900, label: 'Código 14 · IVA margen 19% (venta)', accountCode: '2010932', appliesTo: 'V' },
+  { pattern: '18', rateBp: 500, label: 'Código 18 · IVA anticipado carne 5% (compra)', accountCode: '1010816', appliesTo: 'C' },
+  { pattern: '18', rateBp: 500, label: 'Código 18 · IVA anticipado carne 5% (venta)', accountCode: '2010933', appliesTo: 'V' },
+  { pattern: '19', rateBp: 1200, label: 'Código 19 · IVA anticipado harina 12% (compra)', accountCode: '1010817', appliesTo: 'C' },
+  { pattern: '19', rateBp: 1200, label: 'Código 19 · IVA anticipado harina 12% (venta)', accountCode: '2010934', appliesTo: 'V' },
+  { pattern: '24', rateBp: 3150, label: 'Código 24 · ILA 31,5% (compra)', accountCode: '1010810', appliesTo: 'C' },
+  { pattern: '24', rateBp: 3150, label: 'Código 24 · ILA 31,5% (venta)', accountCode: '2010926', appliesTo: 'V' },
+  { pattern: '24', rateBp: 3200, label: 'Código 24 · ILA 32% (compra)', accountCode: '1010818', appliesTo: 'C' },
+  { pattern: '24', rateBp: 3200, label: 'Código 24 · ILA 32% (venta)', accountCode: '2010935', appliesTo: 'V' },
+  { pattern: '25', rateBp: 2050, label: 'Código 25 · ILA 20,5% (compra)', accountCode: '1010811', appliesTo: 'C' },
+  { pattern: '25', rateBp: 2050, label: 'Código 25 · ILA 20,5% (venta)', accountCode: '2010927', appliesTo: 'V' },
+  { pattern: '25', rateBp: 2100, label: 'Código 25 · ILA 21% (compra)', accountCode: '1010812', appliesTo: 'C' },
+  { pattern: '25', rateBp: 2100, label: 'Código 25 · ILA 21% (venta)', accountCode: '2010928', appliesTo: 'V' },
+  { pattern: '26', rateBp: 2050, label: 'Código 26 · ILA 20,5% (compra)', accountCode: '1010811', appliesTo: 'C' },
+  { pattern: '26', rateBp: 2050, label: 'Código 26 · ILA 20,5% (venta)', accountCode: '2010927', appliesTo: 'V' },
+  { pattern: '26', rateBp: 2100, label: 'Código 26 · ILA 21% (compra)', accountCode: '1010812', appliesTo: 'C' },
+  { pattern: '26', rateBp: 2100, label: 'Código 26 · ILA 21% (venta)', accountCode: '2010928', appliesTo: 'V' },
+  { pattern: '27', rateBp: 1000, label: 'Código 27 · IABA 10% (compra)', accountCode: '1010813', appliesTo: 'C' },
+  { pattern: '27', rateBp: 1000, label: 'Código 27 · IABA 10% (venta)', accountCode: '2010929', appliesTo: 'V' },
+  { pattern: '271', rateBp: 1800, label: 'Código 271 · IABA 18% (compra)', accountCode: '1010814', appliesTo: 'C' },
+  { pattern: '271', rateBp: 1800, label: 'Código 271 · IABA 18% (venta)', accountCode: '2010931', appliesTo: 'V' },
+];
+const V5_TAX_ACCOUNT_CODES = new Set([
+  '1010810', '1010811', '1010812', '1010813', '1010814', '1010815', '1010816',
+  '1010817', '1010818', '2010926', '2010927', '2010928', '2010929', '2010931',
+  '2010932', '2010933', '2010934', '2010935',
+]);
+const LEGACY_DEFAULT_TAX_LABELS = [
+  'Código 14 · IVA margen comercialización (compra)',
+  'Código 14 · IVA margen comercialización (venta)',
+  'Código 18 · IVA anticipado carne (compra)',
+  'Código 18 · IVA anticipado carne (venta)',
+  'Código 24 · ILA alcoholes (compra)',
+  'Código 24 · ILA alcoholes (venta)',
+  'Código 25 · ILA alcoholes (compra)',
+  'Código 25 · ILA alcoholes (venta)',
+  'Código 26 · ILA alcoholes (compra)',
+  'Código 26 · ILA alcoholes (venta)',
+  'Código 27 · ILA analcohólicas (compra)',
+  'Código 27 · ILA analcohólicas (venta)',
+  'Código 271 · ILA azúcares (compra)',
+  'Código 271 · ILA azúcares (venta)',
 ];
 const NIIF_ESF_CLASSIFICATION_IDS = new Set([
   'efectivo_equivalentes',
@@ -323,6 +353,7 @@ function getSnapshot(db) {
       niifErrFuncionMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'funcion'),
       niifErrNaturalezaMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'naturaleza'),
       utmValues: utmValuesFrom(settings),
+      enabledModules: modulesModule.normalizeModules(settings.enabled_modules),
       ownerSettings: Object.fromEntries(Object.keys(settings).filter((key) => key.startsWith('cash_accounts_') || key.startsWith('niif_')).map((key) => [key, settings[key]])),
     },
   };
@@ -357,13 +388,14 @@ function seedTaxPatternsForOwner(db, ownerId, accountPlanType) {
   let created = 0;
   DEFAULT_TAX_PATTERNS.forEach((pattern) => {
     if (!codes.has(pattern.accountCode)) return;
-    if (taxPatternsRepo.byKey(db, ownerId, pattern.pattern, pattern.appliesTo)) return;
+    if (taxPatternsRepo.byKey(db, ownerId, pattern.pattern, pattern.appliesTo, pattern.rateBp)) return;
     taxPatternsRepo.create(db, {
       ownerId,
       pattern: pattern.pattern,
       label: pattern.label,
       accountCode: pattern.accountCode,
       appliesTo: pattern.appliesTo,
+      rateBp: pattern.rateBp,
       isActive: true,
     });
     created += 1;
@@ -386,6 +418,60 @@ function fixDocumentTypeNames(db) {
     const fix = fixes[row.doctype];
     if (fix && fix.previous.includes(row.name)) update.run(fix.name, row.id);
   });
+}
+
+function seedV5Data(db) {
+  if (settingsRepo.get(db, 'v5_seed_done') === '1') return;
+  db.transaction(() => {
+    db.prepare(`DELETE FROM tax_patterns
+      WHERE rate_bp = -1 AND label IN (${LEGACY_DEFAULT_TAX_LABELS.map(() => '?').join(', ')})`)
+      .run(...LEGACY_DEFAULT_TAX_LABELS);
+    const template = seedTemplate(db);
+    const templateItems = templatesRepo.items.list(db, template.id);
+    const templateByCode = new Map(templateItems.map((item) => [item.code, item]));
+    const taxAccounts = seedAccountsData.filter((item) => V5_TAX_ACCOUNT_CODES.has(String(item.code)));
+    taxAccounts.forEach((item) => {
+      const existing = templateByCode.get(String(item.code));
+      if (existing) {
+        templatesRepo.items.update(db, existing.id, {
+          code: String(item.code),
+          name: String(item.name),
+          category: String(item.category),
+        });
+        return;
+      }
+      templatesRepo.items.create(db, {
+        templateId: template.id,
+        code: String(item.code),
+        name: String(item.name),
+        category: String(item.category),
+      });
+    });
+    ownersRepo.list(db).forEach((owner) => {
+      if (owner.accountPlanType !== STANDARD_ACCOUNT_PLAN) return;
+      const accounts = accountsRepo.list(db, owner.id);
+      const byCode = new Map(accounts.map((account) => [account.code, account]));
+      taxAccounts.forEach((item) => {
+        const existing = byCode.get(String(item.code));
+        if (existing) {
+          accountsRepo.update(db, existing.id, {
+            code: String(item.code),
+            name: String(item.name),
+            category: String(item.category),
+          });
+          return;
+        }
+        accountsRepo.create(db, {
+          ownerId: owner.id,
+          code: String(item.code),
+          name: String(item.name),
+          category: String(item.category),
+        });
+      });
+      seedTaxPatternsForOwner(db, owner.id, owner.accountPlanType);
+    });
+    settingsRepo.set(db, 'v5_seed_done', '1');
+  })();
 }
 
 function seedV4Data(db) {
@@ -459,6 +545,7 @@ function seedIfEmpty(db) {
       settingsRepo.set(db, 'active_owner_id', owner.id);
       seedDefaultUtm(db);
       seedV4Data(db);
+      seedV5Data(db);
       return getSnapshot(db);
     })();
   }
@@ -474,6 +561,7 @@ function seedIfEmpty(db) {
   normalizeStoredUtm(db);
   seedDefaultUtm(db);
   seedV4Data(db);
+  seedV5Data(db);
   return getSnapshot(db);
 }
 
@@ -605,6 +693,7 @@ function normalizeSnapshot(raw) {
     label: String(pick(row, ['label'], '')),
     accountCode: String(pick(row, ['accountCode', 'account_code'], '')),
     appliesTo: String(pick(row, ['appliesTo', 'applies_to'], 'both')),
+    rateBp: Number(pick(row, ['rateBp', 'rate_bp'], -1)),
     isActive: Boolean(pick(row, ['isActive', 'is_active'], true)),
   }));
   const documentTaxes = collection('documentTaxes', 'vc_document_taxes').map((row) => ({
@@ -667,6 +756,7 @@ function normalizeSnapshot(raw) {
       .map(([key, value]) => [key, value === null || value === undefined ? null : String(value)]))
     : {};
   const utmValues = normalizeUtmValues(pick(settings, ['utmValues', 'utm_values'], {}));
+  const enabledModules = modulesModule.normalizeModules(pick(settings, ['enabledModules', 'enabled_modules'], null));
   return {
     owners,
     accounts,
@@ -689,6 +779,7 @@ function normalizeSnapshot(raw) {
         : Number(activeOwnerIdRaw),
       cashAccountCodes,
       utmValues,
+      enabledModules,
       ownerSettings,
     },
   };
@@ -766,10 +857,13 @@ function validateNormalized(snapshot) {
     if (!ownerIds.has(pattern.ownerId)) fail('Existe un patrón de impuestos sin empresa asociada.');
     if (!['C', 'V', 'both'].includes(pattern.appliesTo)) fail('Existe un patrón con tipo de aplicación inválido.');
     if (!String(pattern.pattern || '').trim()) fail('Existe un patrón de impuestos vacío.');
+    if (!Number.isInteger(pattern.rateBp) || pattern.rateBp < -1 || pattern.rateBp > 100000) {
+      fail('Existe un patrón de impuestos con una tasa inválida.');
+    }
     const codes = accountCodesByOwner.get(pattern.ownerId) || new Set();
     if (!codes.has(pattern.accountCode)) fail(`La cuenta ${pattern.accountCode} del patrón no existe para la empresa.`);
-    const key = `${pattern.ownerId}:${pattern.pattern}:${pattern.appliesTo}`;
-    if (patternKeys.has(key)) fail('Existe más de un patrón de impuestos para el mismo código y tipo de documento.');
+    const key = `${pattern.ownerId}:${pattern.pattern}:${pattern.appliesTo}:${pattern.rateBp}`;
+    if (patternKeys.has(key)) fail('Existe más de un patrón de impuestos para el mismo código, tipo de documento y tasa.');
     patternKeys.add(key);
   });
 
@@ -866,6 +960,7 @@ function replace(db, rawSnapshot) {
     Object.entries(snapshot.settings.utmValues || {}).forEach(([key, value]) => {
       settingsRepo.set(db, key, value);
     });
+    settingsRepo.set(db, 'enabled_modules', JSON.stringify(snapshot.settings.enabledModules));
     seedDefaultUtm(db);
     seedV4Data(db);
     return getSnapshot(db);
@@ -900,6 +995,8 @@ module.exports = {
   seedAccountsData,
   DEFAULT_CASH_ACCOUNT_CODES,
   DEFAULT_TAX_PATTERNS,
+  LEGACY_DEFAULT_TAX_LABELS,
+  seedV5Data,
   STANDARD_ACCOUNT_PLAN,
   currentYear,
   getSnapshot,

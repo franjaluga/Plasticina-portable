@@ -4,14 +4,14 @@
 
 - App de escritorio React 19 + Electron + SQLite nativa (`better-sqlite3`). No Angular, PHP ni sql.js/asm.js.
 - El renderer nunca accede a SQLite: solo llama al main por IPC. Toda regla de negocio vive en `electron/db/`.
-- Esquema v4: `connection.cjs` migra v2→v3→v4 con respaldos `.pre-v3-*.bak` y `.pre-v4-*.bak` verificados (`electron/db/migration.cjs`); si el preflight falla (montos fraccionarios, huérfanos) aborta sin tocar el archivo. v4 agrega `tax_patterns` y `vc_document_taxes` (detalle de otros impuestos). Una base de versión desconocida/ilegible se pone en cuarentena (`.quarantine-<ts>`, nunca se borra) y se crea una limpia. Montos siempre enteros CLP (`INTEGER` + CHECK).
+- Esquema v5: `connection.cjs` migra v2→v3→v4→v5 con respaldos `.pre-v3-*.bak`, `.pre-v4-*.bak` y `.pre-v5-*.bak` verificados (`electron/db/migration.cjs`); si el preflight falla (montos fraccionarios, huérfanos) aborta sin tocar el archivo. v5 agrega `tax_patterns.rate_bp` (código + tasa + lado) y mantiene `vc_document_taxes` con el detalle. Una base de versión desconocida/ilegible se pone en cuarentena (`.quarantine-<ts>`, nunca se borra) y se crea una limpia. Montos siempre enteros CLP (`INTEGER` + CHECK).
 
 ## Estructura real
 
 - Paquete npm único en la raíz; no hay workspaces ni `angular-shell/`. `src/` es React, `electron/` es main/preload, `tests/` es Vitest.
 - `src/app/routes.tsx` declara las vistas con `HashRouter`; `src/state/AppContext.tsx` mantiene el snapshot y expone `run(method, payload)`.
 - `window.plasticina.call(method, payload)` (preload) llega a `electron/ipc/router.cjs`, que solo permite los métodos listados y delega en `electron/db/service.cjs`.
-- `electron/db/` es granular: `schema.cjs`, `connection.cjs`, `migration.cjs`, `repositories/*` (incl. `periods.cjs`), `utils.cjs`, `service.cjs`. Las escrituras van en transacciones; `Service` devuelve un `Snapshot` completo. El cierre de períodos (`closePeriod`/`reopenPeriod`, secuencial) bloquea toda mutación en service vía `assertPeriodOpen`; la reapertura es libre con confirmación.
+- `electron/db/` es granular: `schema.cjs`, `connection.cjs`, `migration.cjs`, `repositories/*` (incl. `periods.cjs`), `utils.cjs`, `service.cjs`. Las escrituras van en transacciones; `Service` devuelve un `Snapshot` completo. El cierre de períodos (`closePeriod`/`reopenPeriod`, secuencial) bloquea toda mutación en service vía `assertPeriodOpen`; la reapertura es libre con confirmación. Los patrones de otros impuestos resuelven por tasa exacta → cualquier tasa → especificidad de código/lado; `-1` significa cualquier tasa.
 - `electron/main.cjs` guarda `plasticina.sqlite` en `app.getPath('userData')`. El renderer se carga desde `dist/index.html` con `loadFile`.
 - Vite genera un bundle IIFE y `scripts/prepare-file-protocol.cjs` cambia `type="module"` por `defer`; sin eso `file://` rompe. No eliminar ese postbuild.
 - `better-sqlite3` es nativo: `npm run rebuild:node` para tests, `npm run rebuild:electron` para Electron. `npm test` y `npm start` ya lo hacen; al empaquetar, el generador recompila con `npmRebuild: false` para Linux y Windows antes de cada `electron-builder`.

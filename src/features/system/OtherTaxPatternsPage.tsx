@@ -16,6 +16,7 @@ import {
   inputClass,
 } from '../../components';
 import type { DataTableColumn, SelectOption } from '../../components';
+import { formatTaxPatternRate, taxRateBpFromText } from '../../lib/otherTaxes';
 import { accountsFor, activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import type { TaxPattern } from '../../types/api';
@@ -40,6 +41,7 @@ export function OtherTaxPatternsPage() {
   const [label, setLabel] = useState('');
   const [accountCode, setAccountCode] = useState('');
   const [appliesTo, setAppliesTo] = useState<'C' | 'V' | 'both'>('both');
+  const [rate, setRate] = useState('');
   const [isActive, setIsActive] = useState(true);
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
@@ -74,7 +76,9 @@ export function OtherTaxPatternsPage() {
   const patterns = (snapshot.taxPatterns ?? [])
     .filter((item) => item.ownerId === owner.id)
     .slice()
-    .sort((left, right) => left.pattern.localeCompare(right.pattern) || left.appliesTo.localeCompare(right.appliesTo));
+    .sort((left, right) => left.pattern.localeCompare(right.pattern, 'es', { numeric: true })
+      || left.appliesTo.localeCompare(right.appliesTo)
+      || left.rateBp - right.rateBp);
 
   const openCreate = () => {
     setEditing(null);
@@ -82,6 +86,7 @@ export function OtherTaxPatternsPage() {
     setLabel('');
     setAccountCode(String(accountOptions[0]?.value ?? ''));
     setAppliesTo('both');
+    setRate('');
     setIsActive(true);
     setModalOpen(true);
   };
@@ -92,12 +97,18 @@ export function OtherTaxPatternsPage() {
     setLabel(item.label);
     setAccountCode(item.accountCode);
     setAppliesTo(item.appliesTo);
+    setRate(item.rateBp < 0 ? '' : String(item.rateBp / 100).replace('.', ','));
     setIsActive(item.isActive);
     setModalOpen(true);
   };
 
   const save = () => {
-    const payload = { pattern, label, accountCode, appliesTo, isActive };
+    const rateBp = taxRateBpFromText(rate);
+    if (rateBp === null) {
+      flash('error', 'La tasa debe ser un porcentaje entre 0 y 100, o quedar vacía para cualquier tasa.');
+      return;
+    }
+    const payload = { pattern, label, accountCode, appliesTo, rateBp, isActive };
     if (editing) {
       void run('updateTaxPattern', { id: editing.id, ...payload })
         .then(() => {
@@ -145,6 +156,11 @@ export function OtherTaxPatternsPage() {
           {appliesLabels[row.appliesTo] ?? row.appliesTo}
         </span>
       ),
+    },
+    {
+      key: 'rateBp',
+      label: 'Tasa',
+      render: (row) => <span className="font-mono text-slate-700">{formatTaxPatternRate(row.rateBp)}</span>,
     },
     {
       key: 'accountCode',
@@ -234,8 +250,8 @@ export function OtherTaxPatternsPage() {
       />
 
       <div className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-800">
-        Los patrones relacionan el código del impuesto con la cuenta contable usada al contabilizar.
-        Puedes usar el comodín * y definir reglas distintas para compras y ventas.
+        Los patrones relacionan el código y la tasa del impuesto con la cuenta contable usada al contabilizar.
+        Puedes usar el comodín * y definir reglas distintas para compras y ventas; deja la tasa vacía para cualquier tasa.
       </div>
 
       <Card>
@@ -294,6 +310,18 @@ export function OtherTaxPatternsPage() {
               options={accountOptions}
               value={accountCode}
               onValueChange={setAccountCode}
+            />
+          </Field>
+          <Field label="Tasa (%)" htmlFor="tax-pattern-rate">
+            <input
+              id="tax-pattern-rate"
+              name="rate"
+              type="text"
+              inputMode="decimal"
+              value={rate}
+              placeholder="Ej: 19 o vacío para cualquier tasa"
+              className={inputClass}
+              onChange={(event) => setRate(event.currentTarget.value)}
             />
           </Field>
           <Field label="Aplica a" required>

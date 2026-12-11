@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Card, CardBody, Icon, PageHeader, StatCard } from '../../components';
 import type { IconName } from '../../components';
+import { isModuleEnabled, moduleForPath } from '../../lib/modules';
 import { activeOwner, paymentsPending, pendingDocuments } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
@@ -258,6 +259,17 @@ export function AnalyticsHubPage() {
 
   const owner = activeOwner(snapshot);
   const year = snapshot.settings.workingYear;
+  const documentsEnabled = isModuleEnabled(snapshot.settings, 'documents');
+  const paymentsEnabled = isModuleEnabled(snapshot.settings, 'payments');
+  const visibleSections = sections
+    .map((section) => ({
+      ...section,
+      links: section.links.filter((link) => {
+        const moduleId = moduleForPath(link.href);
+        return moduleId === null || isModuleEnabled(snapshot.settings, moduleId);
+      }),
+    }))
+    .filter((section) => section.links.length > 0);
   const sinContabilizar = pendingDocuments(snapshot).filter(
     (document) => (!owner || document.ownerId === owner.id) && document.yearRegister <= year,
   ).length;
@@ -302,20 +314,24 @@ export function AnalyticsHubPage() {
       />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard
-          label="Sin contabilizar"
-          value={sinContabilizar}
-          hint={`${sinContabilizar === 1 ? 'Pendiente' : 'Pendientes'} hasta contabilizar · Ejercicio ${year}`}
-          icon={<Icon name="clock" className="h-5 w-5" />}
-          tone={sinContabilizar > 0 ? 'amber' : 'emerald'}
-        />
-        <StatCard
-          label="Saldos pendientes"
-          value={saldosPendientes}
-          hint="Permanecen hasta cobrarse o pagarse"
-          icon={<Icon name="banknotes" className="h-5 w-5" />}
-          tone={saldosPendientes > 0 ? 'amber' : 'emerald'}
-        />
+        {documentsEnabled && (
+          <StatCard
+            label="Sin contabilizar"
+            value={sinContabilizar}
+            hint={`${sinContabilizar === 1 ? 'Pendiente' : 'Pendientes'} hasta contabilizar · Ejercicio ${year}`}
+            icon={<Icon name="clock" className="h-5 w-5" />}
+            tone={sinContabilizar > 0 ? 'amber' : 'emerald'}
+          />
+        )}
+        {paymentsEnabled && (
+          <StatCard
+            label="Saldos pendientes"
+            value={saldosPendientes}
+            hint="Permanecen hasta cobrarse o pagarse"
+            icon={<Icon name="banknotes" className="h-5 w-5" />}
+            tone={saldosPendientes > 0 ? 'amber' : 'emerald'}
+          />
+        )}
         <StatCard
           label="Asientos descuadrados"
           value={descuadrados}
@@ -325,57 +341,74 @@ export function AnalyticsHubPage() {
         />
       </div>
 
-      <nav
-        aria-label="Secciones de reportes"
-        className="sticky top-0 z-20 mb-6 flex gap-2 overflow-x-auto whitespace-nowrap rounded-xl border border-slate-200 bg-white p-2 shadow-sm"
-      >
-        {sections.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            onClick={() => irASeccion(section.id)}
-            className="inline-flex flex-none items-center rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-indigo-600 hover:text-white"
+      {visibleSections.length === 0 ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
+          <h2 className="text-base font-bold text-amber-900">No hay reportes habilitados</h2>
+          <p className="mt-2 text-xs text-amber-800">
+            Activa al menos un módulo de reportes en Configuración para verlo aquí.
+          </p>
+          <Link
+            to="/system/config"
+            className="mt-4 inline-block rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700"
           >
-            {section.navLabel}
-          </button>
-        ))}
-      </nav>
+            Abrir Configuración
+          </Link>
+        </div>
+      ) : (
+        <>
+          <nav
+            aria-label="Secciones de reportes"
+            className="sticky top-0 z-20 mb-6 flex gap-2 overflow-x-auto whitespace-nowrap rounded-xl border border-slate-200 bg-white p-2 shadow-sm"
+          >
+            {visibleSections.map((section) => (
+              <button
+                key={section.id}
+                type="button"
+                onClick={() => irASeccion(section.id)}
+                className="inline-flex flex-none items-center rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-indigo-600 hover:text-white"
+              >
+                {section.navLabel}
+              </button>
+            ))}
+          </nav>
 
-      {sections.map((section, index) => (
-        <section
-          key={section.id}
-          id={section.id}
-          aria-labelledby={`${section.id}-titulo`}
-          style={{ scrollMarginTop: 56 }}
-          className={index === 0 ? undefined : 'mt-8'}
-        >
-          <div className="mb-4 border-l-4 border-indigo-500 px-3">
-            <h2 id={`${section.id}-titulo`} className="text-lg font-bold text-slate-800">
-              {section.title}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">{section.description}</p>
-          </div>
+          {visibleSections.map((section, index) => (
+            <section
+              key={section.id}
+              id={section.id}
+              aria-labelledby={`${section.id}-titulo`}
+              style={{ scrollMarginTop: 56 }}
+              className={index === 0 ? undefined : 'mt-8'}
+            >
+              <div className="mb-4 border-l-4 border-indigo-500 px-3">
+                <h2 id={`${section.id}-titulo`} className="text-lg font-bold text-slate-800">
+                  {section.title}
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">{section.description}</p>
+              </div>
 
-          {section.featured ? (
-            <div className="grid gap-4">
-              {section.links.map((link) => (
-                <HubCard
-                  key={link.href}
-                  link={link}
-                  featured
-                  kpi={link.kpiKey !== undefined ? kpiByKey[link.kpiKey] : undefined}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {section.links.map((link) => (
-                <HubCard key={link.href} link={link} kpi={link.kpiKey !== undefined ? kpiByKey[link.kpiKey] : undefined} />
-              ))}
-            </div>
-          )}
-        </section>
-      ))}
+              {section.featured ? (
+                <div className="grid gap-4">
+                  {section.links.map((link) => (
+                    <HubCard
+                      key={link.href}
+                      link={link}
+                      featured
+                      kpi={link.kpiKey !== undefined ? kpiByKey[link.kpiKey] : undefined}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {section.links.map((link) => (
+                    <HubCard key={link.href} link={link} kpi={link.kpiKey !== undefined ? kpiByKey[link.kpiKey] : undefined} />
+                  ))}
+                </div>
+              )}
+            </section>
+          ))}
+        </>
+      )}
     </div>
   );
 }

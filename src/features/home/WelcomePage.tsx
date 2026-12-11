@@ -4,6 +4,7 @@ import { Icon, Select } from '../../components';
 import type { SelectOption } from '../../components';
 import { APP_VERSION } from '../../config/app';
 import { currentYear, yearOptions } from '../../lib/format';
+import { hubModules, isModuleEnabled } from '../../lib/modules';
 import { activeOwner, pendingDocuments } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
@@ -30,6 +31,17 @@ export function WelcomePage() {
 
   const owner = activeOwner(snapshot);
   const pendingCount = pendingDocuments(snapshot).length;
+  const documentsEnabled = isModuleEnabled(snapshot.settings, 'documents');
+  const manualJournalsEnabled = isModuleEnabled(snapshot.settings, 'manual-journals');
+  const quickJournalsEnabled = isModuleEnabled(snapshot.settings, 'quick-journals');
+  const showIngreso = documentsEnabled || manualJournalsEnabled || quickJournalsEnabled;
+  const showImportador = documentsEnabled;
+  const showReportes = hubModules().some((module) => isModuleEnabled(snapshot.settings, module.id));
+  const cardCount = Number(showIngreso) + Number(showImportador) + Number(showReportes);
+  const gridClass = cardCount >= 3 ? 'md:grid-cols-3' : cardCount === 2 ? 'md:grid-cols-2' : 'md:grid-cols-1';
+  const ingressNumber = showIngreso ? 1 : 0;
+  const importNumber = showImportador ? ingressNumber + 1 : 0;
+  const reportNumber = showReportes ? ingressNumber + Number(showImportador) + 1 : 0;
   const minYear = owner?.startYear ?? snapshot.settings.workingYear;
   const maxYear = Math.max(currentYear() + 1, snapshot.settings.workingYear, minYear);
   const years: SelectOption[] = yearOptions(minYear, maxYear)
@@ -120,7 +132,7 @@ export function WelcomePage() {
         </div>
       </div>
 
-      {pendingCount > 0 && (
+      {documentsEnabled && pendingCount > 0 && (
         <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between text-amber-900">
           <div className="text-left text-sm flex items-center space-x-3">
             <div className="p-2 bg-amber-500 text-white rounded-lg">
@@ -147,69 +159,106 @@ export function WelcomePage() {
         <p className="text-sm text-slate-500 mt-1">Selecciona una opción para gestionar tu contabilidad</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="group p-6 bg-white border border-slate-200 rounded-2xl hover:border-indigo-500 hover:shadow-lg transition text-left flex flex-col justify-between">
-          <div>
-            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4 group-hover:bg-indigo-600 group-hover:text-on-accent transition">
-              <Icon name="edit" className="w-6 h-6" />
-            </div>
-            <h2 className="font-bold text-slate-800 group-hover:text-indigo-600 transition text-base mb-1">1. Ingreso Manual</h2>
-            <p className="text-xs text-slate-500 leading-relaxed mb-4">Registro individual de documentos V/C y creación de asientos contables.</p>
-          </div>
-          <div className="space-y-2">
-            <Link
-              to="/ingress/manual"
-              className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
-            >
-              <span>Ingresar documentos manualmente</span> →
-            </Link>
-            <Link
-              to="/accounting/manual-journals/create"
-              className="w-full text-xs font-semibold bg-indigo-600 text-on-accent p-2.5 rounded-lg hover:bg-indigo-700 transition flex items-center justify-between"
-            >
-              <span>Nuevo asiento contable manual</span> →
-            </Link>
-            <Link
-              to="/accounting/quick-journals"
-              className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
-            >
-              <span>Nuevo Asiento contable automatizado</span> →
-            </Link>
-          </div>
+      {cardCount === 0 ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
+          <h2 className="text-base font-bold text-amber-900">No hay módulos habilitados</h2>
+          <p className="mt-2 text-xs text-amber-800">
+            Activa al menos un módulo en Configuración para comenzar a usar la aplicación.
+          </p>
+          <Link
+            to="/system/config"
+            className="mt-4 inline-block rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+          >
+            Abrir Configuración
+          </Link>
         </div>
-
-        <Link
-          to="/ingress/import"
-          className="group p-6 bg-white border border-slate-200 rounded-2xl hover:border-indigo-500 hover:shadow-lg transition text-left flex flex-col justify-between"
-        >
-          <div>
-            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4 group-hover:bg-indigo-600 group-hover:text-on-accent transition">
-              <Icon name="upload" className="w-6 h-6" />
+      ) : (
+        <div className={`grid grid-cols-1 ${gridClass} gap-6`}>
+          {showIngreso && (
+            <div className="group p-6 bg-white border border-slate-200 rounded-2xl hover:border-indigo-500 hover:shadow-lg transition text-left flex flex-col justify-between">
+              <div>
+                <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4 group-hover:bg-indigo-600 group-hover:text-on-accent transition">
+                  <Icon name="edit" className="w-6 h-6" />
+                </div>
+                <h2 className="font-bold text-slate-800 group-hover:text-indigo-600 transition text-base mb-1">
+                  {ingressNumber}. {documentsEnabled ? 'Ingreso Manual' : 'Asientos contables'}
+                </h2>
+                <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                  {documentsEnabled
+                    ? 'Registro individual de documentos V/C y creación de asientos contables.'
+                    : 'Creación de asientos manuales y centralizaciones automáticas.'}
+                </p>
+              </div>
+              <div className="space-y-2">
+                {documentsEnabled && (
+                  <Link
+                    to="/ingress/manual"
+                    className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
+                  >
+                    <span>Ingresar documentos manualmente</span> →
+                  </Link>
+                )}
+                {manualJournalsEnabled && (
+                  <Link
+                    to="/accounting/manual-journals/create"
+                    className="w-full text-xs font-semibold bg-indigo-600 text-on-accent p-2.5 rounded-lg hover:bg-indigo-700 transition flex items-center justify-between"
+                  >
+                    <span>Nuevo asiento contable manual</span> →
+                  </Link>
+                )}
+                {quickJournalsEnabled && (
+                  <Link
+                    to="/accounting/quick-journals"
+                    className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
+                  >
+                    <span>Nuevo Asiento contable automatizado</span> →
+                  </Link>
+                )}
+              </div>
             </div>
-            <h2 className="font-bold text-slate-800 group-hover:text-indigo-600 transition text-base mb-1">2. Importador</h2>
-            <p className="text-xs text-slate-500 leading-relaxed">Carga masiva de documentos mediante archivos CSV.</p>
-          </div>
-          <span className="text-xs font-semibold text-indigo-600 mt-6 flex items-center">
-            Cargar →
-          </span>
-        </Link>
+          )}
 
-        <Link
-          to="/reports/analytics"
-          className="group p-6 bg-white border border-slate-200 rounded-2xl hover:border-indigo-500 hover:shadow-lg transition text-left flex flex-col justify-between"
-        >
-          <div>
-            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4 group-hover:bg-indigo-600 group-hover:text-on-accent transition">
-              <Icon name="chart" className="w-6 h-6" />
-            </div>
-            <h2 className="font-bold text-slate-800 group-hover:text-indigo-600 transition text-base mb-1">3. Reportes y Análisis</h2>
-            <p className="text-xs text-slate-500 leading-relaxed">Balances, auditoría V/C, cobros y pagos y asientos del sistema.</p>
-          </div>
-          <span className="text-xs font-semibold text-indigo-600 mt-6 flex items-center">
-            Ver módulos →
-          </span>
-        </Link>
-      </div>
+          {showImportador && (
+            <Link
+              to="/ingress/import"
+              className="group p-6 bg-white border border-slate-200 rounded-2xl hover:border-indigo-500 hover:shadow-lg transition text-left flex flex-col justify-between"
+            >
+              <div>
+                <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4 group-hover:bg-indigo-600 group-hover:text-on-accent transition">
+                  <Icon name="upload" className="w-6 h-6" />
+                </div>
+                <h2 className="font-bold text-slate-800 group-hover:text-indigo-600 transition text-base mb-1">
+                  {importNumber}. Importador
+                </h2>
+                <p className="text-xs text-slate-500 leading-relaxed">Carga masiva de documentos mediante archivos CSV.</p>
+              </div>
+              <span className="text-xs font-semibold text-indigo-600 mt-6 flex items-center">
+                Cargar →
+              </span>
+            </Link>
+          )}
+
+          {showReportes && (
+            <Link
+              to="/reports/analytics"
+              className="group p-6 bg-white border border-slate-200 rounded-2xl hover:border-indigo-500 hover:shadow-lg transition text-left flex flex-col justify-between"
+            >
+              <div>
+                <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4 group-hover:bg-indigo-600 group-hover:text-on-accent transition">
+                  <Icon name="chart" className="w-6 h-6" />
+                </div>
+                <h2 className="font-bold text-slate-800 group-hover:text-indigo-600 transition text-base mb-1">
+                  {reportNumber}. Reportes y Análisis
+                </h2>
+                <p className="text-xs text-slate-500 leading-relaxed">Balances, auditoría V/C, cobros y pagos y asientos del sistema.</p>
+              </div>
+              <span className="text-xs font-semibold text-indigo-600 mt-6 flex items-center">
+                Ver módulos →
+              </span>
+            </Link>
+          )}
+        </div>
+      )}
 
       <div className="mt-8 pt-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-400">
         <p>Sistema Contable v{APP_VERSION}</p>

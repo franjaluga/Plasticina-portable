@@ -45,6 +45,7 @@ export interface TaxPattern {
   label: string;
   accountCode: string;
   appliesTo: 'C' | 'V' | 'both';
+  rateBp: number;
   isActive: boolean;
 }
 
@@ -250,6 +251,7 @@ export interface Settings {
   niifErrFuncionMapping: NiifErrMapping;
   niifErrNaturalezaMapping: NiifErrMapping;
   utmValues?: Record<string, string>;
+  enabledModules?: string[];
   ownerSettings?: Record<string, string | null>;
 }
 
@@ -356,6 +358,7 @@ export type CsvKind =
 export interface PlasticinaApi {
   getSnapshot(): Promise<Snapshot>;
   setWorkingYear(payload: { year: number }): Promise<Snapshot>;
+  setEnabledModules(payload: { modules: string[] }): Promise<Snapshot>;
   setUtmYear(payload: { year: number; values: Record<string, string | number> }): Promise<Snapshot>;
   previewQuickJournal(payload: { slug: string; year: number; month: number }): Promise<QuickJournalPreview>;
   quickJournalOverview(payload: { slug: string; year: number }): Promise<QuickJournalOverview>;
@@ -392,6 +395,7 @@ export interface PlasticinaApi {
     label: string;
     accountCode: string;
     appliesTo: 'C' | 'V' | 'both';
+    rateBp: number;
     isActive: boolean;
   }): Promise<Snapshot>;
   updateTaxPattern(payload: {
@@ -400,6 +404,7 @@ export interface PlasticinaApi {
     label: string;
     accountCode: string;
     appliesTo: 'C' | 'V' | 'both';
+    rateBp: number;
     isActive: boolean;
   }): Promise<Snapshot>;
   deleteTaxPattern(payload: { id: number }): Promise<Snapshot>;

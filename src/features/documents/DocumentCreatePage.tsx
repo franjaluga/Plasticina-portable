@@ -13,7 +13,12 @@ import {
   inputClass,
 } from '../../components';
 import { currentYear, today, yearOptions } from '../../lib/format';
-import { COMMON_TAX_CODES, COMMON_TAX_RATES, resolveTaxPatternAccount } from '../../lib/otherTaxes';
+import {
+  COMMON_TAX_CODES,
+  COMMON_TAX_RATES,
+  resolveTaxPatternAccount,
+  taxRateBpFromText,
+} from '../../lib/otherTaxes';
 import { activeOwner, documentTypeByDoctype } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import type { DocumentInput } from '../../types/api';
@@ -473,7 +478,8 @@ export function DocumentCreatePage() {
             ) : (
               <div className="space-y-3">
                 {form.otherTaxes.map((row, index) => {
-                  const suggested = resolveTaxPatternAccount(taxPatterns, row.code.trim(), form.typeVc);
+                  const rateBp = taxRateBpFromText(row.rate) ?? -1;
+                  const suggested = resolveTaxPatternAccount(taxPatterns, row.code.trim(), form.typeVc, rateBp);
                   return (
                     <div key={index} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

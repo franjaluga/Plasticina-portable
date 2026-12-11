@@ -202,6 +202,39 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(screen.getByRole('link', { name: /Nuevo Asiento contable automatizado/ })).toBeTruthy();
   });
 
+  it('permite deshabilitar un módulo desde configuración y bloquea su ruta', async () => {
+    const { unmount } = renderizar('/system/config');
+
+    await waitFor(() => expect(screen.getByText('Módulos habilitados')).toBeTruthy());
+    fireEvent.click(screen.getByRole('checkbox', { name: /Libro de Caja 14D/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar módulos' }));
+
+    await waitFor(() => {
+      const actual = servicio.getSnapshot() as Snapshot;
+      expect(actual.settings.enabledModules).not.toContain('cash-book');
+    });
+
+    unmount();
+    renderizar('/reports/cash-book/context');
+    await waitFor(() => expect(screen.getByText('Módulo deshabilitado')).toBeTruthy());
+  });
+
+  it('oculta accesos de módulos deshabilitados en el inicio y en reportes', async () => {
+    servicio.setEnabledModules({ modules: ['manual-journals'] });
+    const inicio = renderizar('/');
+
+    await waitFor(() => expect(inicio.container.textContent).toContain('1. Asientos contables'));
+    expect(inicio.container.textContent).toContain('Nuevo asiento contable manual');
+    expect(inicio.container.textContent).not.toContain('Nuevo Asiento contable automatizado');
+    expect(inicio.container.textContent).not.toContain('Importador');
+    expect(inicio.container.textContent).not.toContain('Reportes y Análisis');
+
+    inicio.unmount();
+    const hub = renderizar('/reports/analytics');
+    await waitFor(() => expect(hub.container.textContent).toContain('No hay reportes habilitados'));
+    expect(hub.container.textContent).not.toContain('Ratios financieros');
+  });
+
   it('muestra el número y enlace del asiento de IVA generado', async () => {
     const inicial = servicio.getSnapshot() as Snapshot;
     const anio = inicial.settings.workingYear;

@@ -186,37 +186,47 @@
   },
   {
     "code": "1010810",
-    "name": "IMPUESTO 24 ALCOHOLES (CREDITO FISCAL)",
+    "name": "ILA CR 31,5%",
     "category": "activo"
   },
   {
     "code": "1010811",
-    "name": "IMPUESTO 25 ALCOHOLES (CREDITO FISCAL)",
+    "name": "ILA CR 20,5%",
     "category": "activo"
   },
   {
     "code": "1010812",
-    "name": "IMPUESTO 26 ALCOHOLES (CREDITO FISCAL)",
+    "name": "ILA CR 21%",
     "category": "activo"
   },
   {
     "code": "1010813",
-    "name": "IMPUESTO 27 ANALCOHOLICAS (CREDITO FISCAL)",
+    "name": "IABA CR 10%",
     "category": "activo"
   },
   {
     "code": "1010814",
-    "name": "IMPUESTO 271 AZUCARES (CREDITO FISCAL)",
+    "name": "IABA CR 18%",
     "category": "activo"
   },
   {
     "code": "1010815",
-    "name": "IMPUESTO 14 MARGEN COMERCIALIZACION (CREDITO FISCAL)",
+    "name": "IVA MARGEN CR 19%",
     "category": "activo"
   },
   {
     "code": "1010816",
-    "name": "IMPUESTO 18 ANTICIPADO CARNE (CREDITO FISCAL)",
+    "name": "IVA ANTICIPO CARNE CR 5%",
+    "category": "activo"
+  },
+  {
+    "code": "1010817",
+    "name": "IVA ANTICIPO HARINA CR 12%",
+    "category": "activo"
+  },
+  {
+    "code": "1010818",
+    "name": "ILA CR 32%",
     "category": "activo"
   },
   {
@@ -456,22 +466,22 @@
   },
   {
     "code": "2010926",
-    "name": "IMPUESTO 24 ALCOHOLES (DEBITO FISCAL)",
+    "name": "ILA DF 31,5%",
     "category": "pasivo"
   },
   {
     "code": "2010927",
-    "name": "IMPUESTO 25 ALCOHOLES (DEBITO FISCAL)",
+    "name": "ILA DF 20,5%",
     "category": "pasivo"
   },
   {
     "code": "2010928",
-    "name": "IMPUESTO 26 ALCOHOLES (DEBITO FISCAL)",
+    "name": "ILA DF 21%",
     "category": "pasivo"
   },
   {
     "code": "2010929",
-    "name": "IMPUESTO 27 ANALCOHOLICAS (DEBITO FISCAL)",
+    "name": "IABA DF 10%",
     "category": "pasivo"
   },
   {
@@ -481,17 +491,27 @@
   },
   {
     "code": "2010931",
-    "name": "IMPUESTO 271 AZUCARES (DEBITO FISCAL)",
+    "name": "IABA DF 18%",
     "category": "pasivo"
   },
   {
     "code": "2010932",
-    "name": "IMPUESTO 14 MARGEN COMERCIALIZACION (DEBITO FISCAL)",
+    "name": "IVA MARGEN DF 19%",
     "category": "pasivo"
   },
   {
     "code": "2010933",
-    "name": "IMPUESTO 18 ANTICIPADO CARNE (DEBITO FISCAL)",
+    "name": "IVA ANTICIPO CARNE DF 5%",
+    "category": "pasivo"
+  },
+  {
+    "code": "2010934",
+    "name": "IVA ANTICIPO HARINA DF 12%",
+    "category": "pasivo"
+  },
+  {
+    "code": "2010935",
+    "name": "ILA DF 32%",
     "category": "pasivo"
   },
   {

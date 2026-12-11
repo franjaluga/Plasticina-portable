@@ -126,10 +126,11 @@ const STATEMENTS = [
     label TEXT NOT NULL,
     account_code TEXT NOT NULL,
     applies_to TEXT NOT NULL DEFAULT 'both' CHECK (applies_to IN ('C', 'V', 'both')),
+    rate_bp INTEGER NOT NULL DEFAULT -1 CHECK (rate_bp = CAST(rate_bp AS INTEGER) AND rate_bp BETWEEN -1 AND 100000),
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    UNIQUE (owner_id, pattern, applies_to)
+    UNIQUE (owner_id, pattern, applies_to, rate_bp)
   )`,
   `CREATE TABLE IF NOT EXISTS vc_document_taxes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -182,7 +183,7 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_document_taxes_document ON vc_document_taxes(document_id)',
 ];
 
-const EXPECTED_VERSION = 4;
+const EXPECTED_VERSION = 5;
 
 const MONEY_COLUMNS = {
   vc_documents: ['net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
@@ -223,7 +224,7 @@ const REQUIRED_COLUMNS = {
   periods: ['id', 'owner_id', 'year', 'month', 'closed_at', 'reopened_at'],
   tax_patterns: [
     'id', 'owner_id', 'pattern', 'label', 'account_code', 'applies_to',
-    'is_active', 'created_at', 'updated_at',
+    'rate_bp', 'is_active', 'created_at', 'updated_at',
   ],
   vc_document_taxes: ['id', 'document_id', 'code', 'rate_bp', 'amount', 'created_at', 'updated_at'],
 };
@@ -271,7 +272,7 @@ function validateSchema(db) {
     }
 
     const patternSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tax_patterns'").get();
-    if (!patternSql || !String(patternSql.sql || '').replace(/\s+/g, '').includes('UNIQUE(owner_id,pattern,applies_to)')) {
+    if (!patternSql || !String(patternSql.sql || '').replace(/\s+/g, '').includes('UNIQUE(owner_id,pattern,applies_to,rate_bp)')) {
       return false;
     }
 

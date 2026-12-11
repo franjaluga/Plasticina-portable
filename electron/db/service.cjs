@@ -21,6 +21,7 @@ const periodsRepo = require('./repositories/periods.cjs');
 const quickJournalsRepo = require('./repositories/quick-journals.cjs');
 const taxPatternsRepo = require('./repositories/tax-patterns.cjs');
 const documentTaxesRepo = require('./repositories/document-taxes.cjs');
+const modulesModule = require('./modules.cjs');
 
 const CATEGORIES = new Set(accountsRepo.CATEGORIES);
 const MAX_IMPORT_ROWS = 2000;
@@ -491,17 +492,26 @@ function createService(db) {
     return new RegExp(`^${escaped}$`, 'i').test(String(code));
   }
 
-  function resolveTaxPattern(ownerId, code, typeVc) {
+  function resolveTaxPattern(ownerId, code, typeVc, rateBp) {
+    const taxRate = Number.isInteger(Number(rateBp)) ? Number(rateBp) : -1;
     const patterns = taxPatternsRepo.list(db, ownerId)
       .filter((pattern) => pattern.isActive && (pattern.appliesTo === typeVc || pattern.appliesTo === 'both'))
       .filter((pattern) => taxPatternMatches(pattern.pattern, code))
-      .map((pattern) => ({
-        pattern,
-        exact: pattern.pattern.includes('*') ? 0 : 1,
-        sameSide: pattern.appliesTo === typeVc ? 1 : 0,
-        length: pattern.pattern.replace(/\*/g, '').length,
-      }));
-    patterns.sort((left, right) => right.exact - left.exact
+      .map((pattern) => {
+        const sameRate = taxRate >= 0 && pattern.rateBp === taxRate;
+        const anyRate = pattern.rateBp === -1;
+        if (!sameRate && !anyRate) return null;
+        return {
+          pattern,
+          rate: sameRate ? 2 : 1,
+          exact: pattern.pattern.includes('*') ? 0 : 1,
+          sameSide: pattern.appliesTo === typeVc ? 1 : 0,
+          length: pattern.pattern.replace(/\*/g, '').length,
+        };
+      })
+      .filter(Boolean);
+    patterns.sort((left, right) => right.rate - left.rate
+      || right.exact - left.exact
       || right.sameSide - left.sameSide
       || right.length - left.length
       || left.pattern.id - right.pattern.id);
@@ -572,11 +582,16 @@ function createService(db) {
     let detailedTotal = 0;
     taxes.forEach((tax) => {
       detailedTotal += tax.amount;
-      const pattern = resolveTaxPattern(document.ownerId, tax.code, document.typeVc);
+      const pattern = resolveTaxPattern(document.ownerId, tax.code, document.typeVc, tax.rateBp);
       let accountCode = pattern ? pattern.accountCode : fallbackAccount;
       if (!pattern) {
         warnings.push(`El impuesto ${tax.code} no tiene un patrón configurado; se usó la cuenta ${fallbackAccount}.`);
-      } else if (!accountsRepo.byCode(db, document.ownerId, accountCode)) {
+      } else {
+        if (pattern.rateBp === -1 && tax.rateBp >= 0) {
+          warnings.push(`El impuesto ${tax.code} (${(tax.rateBp / 100).toLocaleString('es-CL')}%) usó el patrón sin tasa; configúralo para esa tasa.`);
+        }
+      }
+      if (pattern && !accountsRepo.byCode(db, document.ownerId, accountCode)) {
         warnings.push(`La cuenta ${accountCode} del patrón ${pattern.pattern} no existe; se usó la cuenta ${fallbackAccount}.`);
         accountCode = fallbackAccount;
       }
@@ -651,6 +666,22 @@ function createService(db) {
     const owner = requireActiveOwner();
     if (year < owner.startYear) throw new Error(`El año de trabajo no puede ser anterior al inicio de actividades (${owner.startYear}).`);
     run(() => settingsRepo.set(db, 'working_year', year));
+    return snapshot();
+  }
+
+  function setEnabledModules(payload) {
+    const source = payload || {};
+    utils.assert(Array.isArray(source.modules), 'La lista de módulos no es válida.');
+    const known = new Set(modulesModule.MODULE_IDS);
+    const selected = [];
+    source.modules.forEach((value) => {
+      const id = String(value === null || value === undefined ? '' : value).trim();
+      utils.assert(known.has(id), `El módulo ${id || '(vacío)'} no es válido.`);
+      if (!selected.includes(id)) selected.push(id);
+    });
+    utils.assert(selected.length > 0, 'Debes habilitar al menos un módulo.');
+    const modules = modulesModule.expandModules(selected);
+    run(() => settingsRepo.set(db, 'enabled_modules', JSON.stringify(modules)));
     return snapshot();
   }
 
@@ -1033,11 +1064,18 @@ function createService(db) {
     const appliesTo = String(source.appliesTo === undefined || source.appliesTo === null ? 'both' : source.appliesTo).trim();
     if (!['C', 'V', 'both'].includes(appliesTo)) errors.push('El tipo de aplicación debe ser C, V o ambos.');
     if (pattern !== '' && !/^[0-9*]+$/.test(pattern)) errors.push('El código del patrón solo puede contener números y el comodín *.');
+    let rateBp = -1;
+    if (source.rateBp !== undefined && source.rateBp !== null && String(source.rateBp).trim() !== '') {
+      rateBp = Number(source.rateBp);
+      if (!Number.isInteger(rateBp) || rateBp < -1 || rateBp > 100000) {
+        errors.push('La tasa del patrón debe ser un porcentaje entre 0 y 100, o quedar vacía para cualquier tasa.');
+      }
+    }
     if (errors.length) throw new Error(errors[0]);
     utils.assert(accountsRepo.byCode(db, owner.id, accountCode), `La cuenta contable ${accountCode} no existe para la empresa activa.`);
-    const duplicate = taxPatternsRepo.byKey(db, owner.id, pattern, appliesTo);
+    const duplicate = taxPatternsRepo.byKey(db, owner.id, pattern, appliesTo, rateBp);
     if (duplicate && (!current || duplicate.id !== current.id)) {
-      throw new Error('Ya existe un patrón para ese código y tipo de documento.');
+      throw new Error('Ya existe un patrón para ese código, tipo de documento y tasa.');
     }
     return {
       ownerId: owner.id,
@@ -1045,6 +1083,7 @@ function createService(db) {
       label,
       accountCode,
       appliesTo,
+      rateBp,
       isActive: source.isActive === undefined ? true : Boolean(source.isActive),
     };
   }
@@ -2282,8 +2321,12 @@ function createService(db) {
       const accounts = [];
       entry.taxInputs.forEach((tax) => {
         if (!owner) return;
-        const pattern = resolveTaxPattern(owner.id, tax.code, row.typeVc);
+        const pattern = resolveTaxPattern(owner.id, tax.code, row.typeVc, tax.rateBp);
         if (pattern && !accounts.includes(pattern.accountCode)) accounts.push(pattern.accountCode);
+        if (pattern && pattern.rateBp === -1 && tax.rateBp >= 0) {
+          const message = `Fila ${entry.index + 2}: el impuesto ${tax.code} usa un patrón sin tasa; configúralo para ${(tax.rateBp / 100).toLocaleString('es-CL')}%.`;
+          if (!notices.includes(message)) notices.push(message);
+        }
       });
       row.__suggestedAccount = accounts.join(', ');
       const firstTax = entry.taxInputs[0];
@@ -3765,8 +3808,12 @@ function createService(db) {
           utils.assert(problems.length === 0, `No se puede migrar la base importada. ${problems.join(' ')}`);
           migrationModule.migrateV2ToV3(imported);
           migrationModule.migrateV3ToV4(imported);
+          migrationModule.migrateV4ToV5(imported);
         } else if (version === 3) {
           migrationModule.migrateV3ToV4(imported);
+          migrationModule.migrateV4ToV5(imported);
+        } else if (version === 4) {
+          migrationModule.migrateV4ToV5(imported);
         } else {
           utils.assert(version === schemaModule.EXPECTED_VERSION,
             'La base de datos importada tiene una versión de esquema no reconocida.');
@@ -3787,7 +3834,7 @@ function createService(db) {
         accounts: ['id', 'owner_id', 'code', 'name', 'category'],
         account_templates: ['id', 'slug', 'name', 'description'],
         account_template_items: ['id', 'template_id', 'code', 'name', 'category'],
-        tax_patterns: ['id', 'owner_id', 'pattern', 'label', 'account_code', 'applies_to', 'is_active', 'created_at', 'updated_at'],
+        tax_patterns: ['id', 'owner_id', 'pattern', 'label', 'account_code', 'applies_to', 'rate_bp', 'is_active', 'created_at', 'updated_at'],
         vc_documents: ['id', 'owner_id', 'month_register', 'year_register', 'type_vc', 'entity_id', 'document_type_id', 'folio', 'date', 'rut_ref', 'folio_ref', 'td_ref', 'date_centralize', 'net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
         vc_document_taxes: ['id', 'document_id', 'code', 'rate_bp', 'amount', 'created_at', 'updated_at'],
         journals: ['id', 'owner_id', 'vc_document_id', 'ref_doc_payed', 'year', 'entry_number', 'date', 'description', 'total_debit', 'total_credit', 'is_balanced', 'created_at', 'updated_at'],
@@ -3833,6 +3880,7 @@ function createService(db) {
   return {
     getSnapshot,
     setWorkingYear,
+    setEnabledModules,
     setCashAccounts,
     setCashBookTaxBase,
     setCashBookTaxBaseExpanded,
