@@ -16,7 +16,6 @@ export function IngressManualPage() {
   }
 
   const documentsEnabled = isModuleEnabled(snapshot.settings, 'documents');
-  const manualJournalsEnabled = isModuleEnabled(snapshot.settings, 'manual-journals');
 
   return (
     <div className="max-w-4xl w-full mx-auto p-8">
@@ -27,11 +26,11 @@ export function IngressManualPage() {
         backLabel="Volver al inicio"
       />
 
-      {!documentsEnabled && !manualJournalsEnabled ? (
+      {!documentsEnabled ? (
         <Card>
           <CardBody>
             <p className="text-sm text-slate-600">
-              Los módulos de ingreso y asientos manuales están deshabilitados en Configuración.
+              El módulo de documentos tributarios está deshabilitado en Configuración.
             </p>
             <Link to="/system/config?tab=modulos" className="mt-4 inline-block text-xs font-semibold text-indigo-600 hover:underline">
               Abrir Configuración
@@ -39,7 +38,7 @@ export function IngressManualPage() {
           </CardBody>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 gap-6">
           {documentsEnabled && (
             <Link
               to="/vc-documents/create"
@@ -60,32 +59,6 @@ export function IngressManualPage() {
                   </div>
                   <span className="mt-6 inline-block text-xs font-semibold text-indigo-600">
                     Ingresar documento →
-                  </span>
-                </CardBody>
-              </Card>
-            </Link>
-          )}
-
-          {manualJournalsEnabled && (
-            <Link
-              to="/accounting/manual-journals/create"
-              className="group block rounded-2xl hover:border-amber-500 hover:shadow-lg transition"
-            >
-              <Card className="h-full group-hover:border-amber-500">
-                <CardBody className="flex h-full flex-col justify-between">
-                  <div>
-                    <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-amber-600 text-xl font-bold group-hover:bg-amber-600 group-hover:text-white transition">
-                      +
-                    </span>
-                    <h2 className="mt-4 text-base font-bold text-slate-800 group-hover:text-amber-600">
-                      Asiento Manual
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                      Crea asientos de partida doble independientes de documentos comerciales.
-                    </p>
-                  </div>
-                  <span className="mt-6 inline-block text-xs font-semibold text-amber-600">
-                    Crear asiento →
                   </span>
                 </CardBody>
               </Card>

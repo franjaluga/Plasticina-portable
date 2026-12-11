@@ -193,13 +193,21 @@ describe('recorrido de vistas de la aplicación', () => {
     await waitFor(() => expect(container.textContent).toContain('1. Ingreso Manual'));
     expect(screen.getByRole('heading', { name: 'Sistema Contable' })).toBeTruthy();
     expect(container.textContent).toContain('2. Importador');
-    expect(container.textContent).toContain('3. Reportes y Análisis');
+    expect(container.textContent).toContain('3. Gestión, Reportes y Análisis');
     expect(container.textContent).toContain(`Sistema Contable v${APP_VERSION}`);
     expect(container.textContent).toContain(`Versión ${APP_VERSION}`);
     expect(container.textContent).toContain('sistemas@tributacion-nacional.cl');
-    expect(screen.getByRole('link', { name: /Ingresar documentos manualmente/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Nuevo asiento contable manual/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Asientos Rápidos/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Ingresar nuevo documento manualmente/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Ingresar nuevo asiento contable manual/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Ingresar nuevo asiento Rápidos/ })).toBeTruthy();
+  });
+
+  it('muestra solo el registro V/C en la vista de ingreso manual', async () => {
+    const { container } = renderizar('/ingress/manual');
+
+    await waitFor(() => expect(container.textContent).toContain('Registro V/C'));
+    expect(container.textContent).toContain('Ingresar documento');
+    expect(container.textContent).not.toContain('Asiento Manual');
   });
 
   it('permite deshabilitar un módulo desde configuración y bloquea su ruta', async () => {
@@ -226,7 +234,7 @@ describe('recorrido de vistas de la aplicación', () => {
 
     const inicio = renderizar('/');
     await waitFor(() => expect(inicio.container.textContent).toContain('1. Ingreso Manual'));
-    expect(inicio.container.textContent).toContain('Asientos Rápidos');
+    expect(inicio.container.textContent).toContain('Ingresar nuevo asiento Rápidos');
     inicio.unmount();
 
     const indice = renderizar('/accounting/quick-journals');
@@ -337,10 +345,10 @@ describe('recorrido de vistas de la aplicación', () => {
     const inicio = renderizar('/');
 
     await waitFor(() => expect(inicio.container.textContent).toContain('1. Asientos contables'));
-    expect(inicio.container.textContent).toContain('Nuevo asiento contable manual');
-    expect(inicio.container.textContent).toContain('Asientos Rápidos');
+    expect(inicio.container.textContent).toContain('Ingresar nuevo asiento contable manual');
+    expect(inicio.container.textContent).toContain('Ingresar nuevo asiento Rápidos');
     expect(inicio.container.textContent).not.toContain('Importador');
-    expect(inicio.container.textContent).not.toContain('Reportes y Análisis');
+    expect(inicio.container.textContent).not.toContain('Gestión, Reportes y Análisis');
 
     inicio.unmount();
     const hub = renderizar('/reports/analytics');
