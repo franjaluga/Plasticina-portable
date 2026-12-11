@@ -918,7 +918,8 @@ function createService(db) {
     const startYear = readInteger(source.startYear, 'Año de inicio', 2000, maxWorkingYear(), errors);
     if (errors.length) throw new Error(errors[0]);
     if (ownersRepo.byRut(db, rut)) throw new Error('Ya existe una empresa con ese RUT.');
-    const accountPlanType = String(source.accountPlanType || 'standard_pyme').trim() || 'standard_pyme';
+    const accountPlanType = String(source.accountPlanType || systemRepo.DEFAULT_ACCOUNT_PLAN).trim()
+      || systemRepo.DEFAULT_ACCOUNT_PLAN;
     const plan = planItemsFor(accountPlanType);
     run(() => {
       const owner = ownersRepo.create(db, {
@@ -930,7 +931,7 @@ function createService(db) {
         startYear,
       });
       plan.forEach((item) => accountsRepo.create(db, Object.assign({ ownerId: owner.id }, item)));
-      systemRepo.seedTaxPatternsForOwner(db, owner.id, accountPlanType);
+      systemRepo.seedTaxPatternsForOwner(db, owner.id);
     });
     return snapshot();
   }
@@ -1114,7 +1115,7 @@ function createService(db) {
 
   function restoreTaxPatterns() {
     const owner = requireActiveOwner();
-    run(() => systemRepo.seedTaxPatternsForOwner(db, owner.id, owner.accountPlanType));
+    run(() => systemRepo.seedTaxPatternsForOwner(db, owner.id));
     return snapshot();
   }
 

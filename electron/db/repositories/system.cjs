@@ -1,6 +1,7 @@
 'use strict';
 
 const seedAccountsData = require('../seed-accounts.json');
+const seedExampleAccountsData = require('../seed-accounts-otro-ejemplo.json');
 const utmDefaultsData = require('../utm-defaults.json');
 const { today, parseDate, nullable, pesosEnteros, normalizeUtmInteger } = require('../utils.cjs');
 const ownersRepo = require('./owners.cjs');
@@ -17,7 +18,9 @@ const taxPatternsRepo = require('./tax-patterns.cjs');
 const documentTaxesRepo = require('./document-taxes.cjs');
 const modulesModule = require('../modules.cjs');
 
-const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
+const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102'];
+const DEFAULT_ACCOUNT_PLAN = 'pdc-base';
+const EXAMPLE_ACCOUNT_PLAN = 'pdc-otro-ejemplo';
 const STANDARD_ACCOUNT_PLAN = 'standard_pyme';
 const DEFAULT_TAX_PATTERNS = [
   { pattern: '14', rateBp: 1900, label: 'Código 14 · IVA margen 19% (compra)', accountCode: '1010815', appliesTo: 'C' },
@@ -359,17 +362,11 @@ function getSnapshot(db) {
   };
 }
 
-function seedTemplate(db) {
-  let template = templatesRepo.templates.bySlug(db, 'standard_pyme');
-  if (!template) {
-    template = templatesRepo.templates.create(db, {
-      slug: 'standard_pyme',
-      name: 'Plan estándar PYME',
-      description: 'Plan de cuentas estándar para PYME',
-    });
-  }
+function seedAccountTemplate(db, templateData, accountsData) {
+  let template = templatesRepo.templates.bySlug(db, templateData.slug);
+  if (!template) template = templatesRepo.templates.create(db, templateData);
   const existing = new Set(templatesRepo.items.list(db, template.id).map((item) => item.code));
-  seedAccountsData.forEach((item) => {
+  accountsData.forEach((item) => {
     if (existing.has(String(item.code))) return;
     templatesRepo.items.create(db, {
       templateId: template.id,
@@ -381,8 +378,54 @@ function seedTemplate(db) {
   return template;
 }
 
-function seedTaxPatternsForOwner(db, ownerId, accountPlanType) {
-  if (String(accountPlanType || STANDARD_ACCOUNT_PLAN) !== STANDARD_ACCOUNT_PLAN) return 0;
+function seedTemplate(db) {
+  return seedAccountTemplate(db, {
+    slug: STANDARD_ACCOUNT_PLAN,
+    name: 'Plan estándar PYME',
+    description: 'Plan de cuentas estándar para PYME',
+  }, seedExampleAccountsData);
+}
+
+function seedPlanPresets(db) {
+  if (settingsRepo.get(db, 'pdc_plans_seeded') === '1') return;
+  db.transaction(() => {
+    seedAccountTemplate(db, {
+      slug: DEFAULT_ACCOUNT_PLAN,
+      name: 'PDC Base',
+      description: 'Definición base del plan de cuentas PDC',
+    }, seedAccountsData);
+    const exampleData = {
+      slug: EXAMPLE_ACCOUNT_PLAN,
+      name: 'PDC Otro Ejemplo',
+      description: 'Plan de cuentas de ejemplo anterior',
+    };
+    if (!templatesRepo.templates.bySlug(db, EXAMPLE_ACCOUNT_PLAN)) {
+      const legacy = templatesRepo.templates.bySlug(db, STANDARD_ACCOUNT_PLAN);
+      if (legacy) templatesRepo.templates.updateIdentity(db, legacy.id, exampleData);
+      else seedAccountTemplate(db, exampleData, seedExampleAccountsData);
+    }
+    ownersRepo.list(db).forEach((owner) => {
+      if (owner.accountPlanType !== STANDARD_ACCOUNT_PLAN) return;
+      ownersRepo.update(db, owner.id, {
+        rut: owner.rut,
+        name: owner.name,
+        accountPlanType: EXAMPLE_ACCOUNT_PLAN,
+        startMonth: owner.startMonth,
+        startYear: owner.startYear,
+      });
+    });
+    settingsRepo.set(db, 'pdc_plans_seeded', '1');
+  })();
+}
+
+function fixAccountNames(db) {
+  db.prepare('UPDATE accounts SET name = ? WHERE code = ? AND name = ?')
+    .run('OTROS IMPUESTOS', '1010804', 'IMPUESTO ADICIONAL');
+  db.prepare('UPDATE account_template_items SET name = ? WHERE code = ? AND name = ?')
+    .run('OTROS IMPUESTOS', '1010804', 'IMPUESTO ADICIONAL');
+}
+
+function seedTaxPatternsForOwner(db, ownerId) {
   const accounts = accountsRepo.list(db, ownerId);
   const codes = new Set(accounts.map((account) => account.code));
   let created = 0;
@@ -426,50 +469,52 @@ function seedV5Data(db) {
     db.prepare(`DELETE FROM tax_patterns
       WHERE rate_bp = -1 AND label IN (${LEGACY_DEFAULT_TAX_LABELS.map(() => '?').join(', ')})`)
       .run(...LEGACY_DEFAULT_TAX_LABELS);
-    const template = seedTemplate(db);
-    const templateItems = templatesRepo.items.list(db, template.id);
-    const templateByCode = new Map(templateItems.map((item) => [item.code, item]));
-    const taxAccounts = seedAccountsData.filter((item) => V5_TAX_ACCOUNT_CODES.has(String(item.code)));
-    taxAccounts.forEach((item) => {
-      const existing = templateByCode.get(String(item.code));
-      if (existing) {
-        templatesRepo.items.update(db, existing.id, {
-          code: String(item.code),
-          name: String(item.name),
-          category: String(item.category),
-        });
-        return;
-      }
-      templatesRepo.items.create(db, {
-        templateId: template.id,
-        code: String(item.code),
-        name: String(item.name),
-        category: String(item.category),
-      });
-    });
-    ownersRepo.list(db).forEach((owner) => {
-      if (owner.accountPlanType !== STANDARD_ACCOUNT_PLAN) return;
-      const accounts = accountsRepo.list(db, owner.id);
-      const byCode = new Map(accounts.map((account) => [account.code, account]));
+    const standardOwners = ownersRepo.list(db).filter((owner) => owner.accountPlanType === STANDARD_ACCOUNT_PLAN);
+    if (standardOwners.length) {
+      const template = seedTemplate(db);
+      const templateItems = templatesRepo.items.list(db, template.id);
+      const templateByCode = new Map(templateItems.map((item) => [item.code, item]));
+      const taxAccounts = seedExampleAccountsData.filter((item) => V5_TAX_ACCOUNT_CODES.has(String(item.code)));
       taxAccounts.forEach((item) => {
-        const existing = byCode.get(String(item.code));
+        const existing = templateByCode.get(String(item.code));
         if (existing) {
-          accountsRepo.update(db, existing.id, {
+          templatesRepo.items.update(db, existing.id, {
             code: String(item.code),
             name: String(item.name),
             category: String(item.category),
           });
           return;
         }
-        accountsRepo.create(db, {
-          ownerId: owner.id,
+        templatesRepo.items.create(db, {
+          templateId: template.id,
           code: String(item.code),
           name: String(item.name),
           category: String(item.category),
         });
       });
-      seedTaxPatternsForOwner(db, owner.id, owner.accountPlanType);
-    });
+      standardOwners.forEach((owner) => {
+        const accounts = accountsRepo.list(db, owner.id);
+        const byCode = new Map(accounts.map((account) => [account.code, account]));
+        taxAccounts.forEach((item) => {
+          const existing = byCode.get(String(item.code));
+          if (existing) {
+            accountsRepo.update(db, existing.id, {
+              code: String(item.code),
+              name: String(item.name),
+              category: String(item.category),
+            });
+            return;
+          }
+          accountsRepo.create(db, {
+            ownerId: owner.id,
+            code: String(item.code),
+            name: String(item.name),
+            category: String(item.category),
+          });
+        });
+        seedTaxPatternsForOwner(db, owner.id);
+      });
+    }
     settingsRepo.set(db, 'v5_seed_done', '1');
   })();
 }
@@ -477,22 +522,23 @@ function seedV5Data(db) {
 function seedV4Data(db) {
   fixDocumentTypeNames(db);
   if (settingsRepo.get(db, 'v4_seed_done') === '1') return;
-  seedTemplate(db);
-  const owners = ownersRepo.list(db);
-  owners.forEach((owner) => {
-    if (owner.accountPlanType !== STANDARD_ACCOUNT_PLAN) return;
-    const existing = new Set(accountsRepo.list(db, owner.id).map((account) => account.code));
-    seedAccountsData.forEach((item) => {
-      if (existing.has(String(item.code))) return;
-      accountsRepo.create(db, {
-        ownerId: owner.id,
-        code: String(item.code),
-        name: String(item.name),
-        category: String(item.category),
+  const standardOwners = ownersRepo.list(db).filter((owner) => owner.accountPlanType === STANDARD_ACCOUNT_PLAN);
+  if (standardOwners.length) {
+    seedTemplate(db);
+    standardOwners.forEach((owner) => {
+      const existing = new Set(accountsRepo.list(db, owner.id).map((account) => account.code));
+      seedExampleAccountsData.forEach((item) => {
+        if (existing.has(String(item.code))) return;
+        accountsRepo.create(db, {
+          ownerId: owner.id,
+          code: String(item.code),
+          name: String(item.name),
+          category: String(item.category),
+        });
       });
+      seedTaxPatternsForOwner(db, owner.id);
     });
-    seedTaxPatternsForOwner(db, owner.id, owner.accountPlanType);
-  });
+  }
   settingsRepo.set(db, 'v4_seed_done', '1');
 }
 
@@ -530,7 +576,7 @@ function seedIfEmpty(db) {
         rut: '55555555-5',
         name: 'Test',
         isActive: true,
-        accountPlanType: 'standard_pyme',
+        accountPlanType: DEFAULT_ACCOUNT_PLAN,
         startMonth: 1,
         startYear: Number(date.slice(0, 4)),
       });
@@ -546,6 +592,8 @@ function seedIfEmpty(db) {
       seedDefaultUtm(db);
       seedV4Data(db);
       seedV5Data(db);
+      seedPlanPresets(db);
+      fixAccountNames(db);
       return getSnapshot(db);
     })();
   }
@@ -562,6 +610,8 @@ function seedIfEmpty(db) {
   seedDefaultUtm(db);
   seedV4Data(db);
   seedV5Data(db);
+  seedPlanPresets(db);
+  fixAccountNames(db);
   return getSnapshot(db);
 }
 
@@ -963,6 +1013,8 @@ function replace(db, rawSnapshot) {
     settingsRepo.set(db, 'enabled_modules', JSON.stringify(snapshot.settings.enabledModules));
     seedDefaultUtm(db);
     seedV4Data(db);
+    seedPlanPresets(db);
+    fixAccountNames(db);
     return getSnapshot(db);
   })();
 }
@@ -993,14 +1045,18 @@ function documentTypeName(doctype) {
 
 module.exports = {
   seedAccountsData,
+  seedExampleAccountsData,
   DEFAULT_CASH_ACCOUNT_CODES,
+  DEFAULT_ACCOUNT_PLAN,
+  EXAMPLE_ACCOUNT_PLAN,
+  STANDARD_ACCOUNT_PLAN,
   DEFAULT_TAX_PATTERNS,
   LEGACY_DEFAULT_TAX_LABELS,
   seedV5Data,
-  STANDARD_ACCOUNT_PLAN,
   currentYear,
   getSnapshot,
   seedTemplate,
+  seedPlanPresets,
   seedTaxPatternsForOwner,
   seedV4Data,
   seedIfEmpty,

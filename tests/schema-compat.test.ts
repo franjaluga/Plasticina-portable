@@ -46,8 +46,8 @@ describe('compatibilidad del esquema SQLite', () => {
 
     const db = createDatabase(archivo);
     const instantanea = createService(db).getSnapshot();
-    expect(instantanea.accounts).toHaveLength(179);
-    expect(instantanea.templateItems).toHaveLength(179);
+    expect(instantanea.accounts).toHaveLength(130);
+    expect(instantanea.templateItems).toHaveLength(309);
     db.close();
     const cuarentena = fs.readdirSync(temporal).find((name) => name.startsWith('antigua.sqlite.quarantine-'));
     expect(cuarentena).toBeTruthy();

@@ -29,7 +29,16 @@ describe('otros impuestos v5', () => {
 
   beforeEach(() => {
     servicio = createService(createDatabase(':memory:'));
-    inicial = servicio.getSnapshot() as Snapshot;
+    const base = servicio.getSnapshot() as Snapshot;
+    const conEjemplo = servicio.createOwner({
+      rut: '12345678-9',
+      name: 'Empresa Otro Ejemplo',
+      accountPlanType: 'pdc-otro-ejemplo',
+      startMonth: 1,
+      startYear: base.settings.workingYear,
+    }) as Snapshot;
+    const ejemplo = conEjemplo.owners.find((owner) => owner.rut === '12345678-9')!;
+    inicial = servicio.activateOwner({ id: ejemplo.id }) as Snapshot;
   });
 
   function csv(rows: string[]): string {

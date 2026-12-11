@@ -94,7 +94,7 @@ export function TemplatesIndexPage() {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <PageHeader
         title="Planes de Cuentas Maestros"
-        subtitle="Crea nuevos planes personalizados clonando la base estándar del sistema."
+        subtitle="Crea nuevos planes personalizados a partir de la base PDC del sistema."
         actions={
           <Link
             to="/"

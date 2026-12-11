@@ -26,7 +26,7 @@ export function OwnersIndexPage() {
   const navigate = useNavigate();
   const [rut, setRut] = useState('');
   const [name, setName] = useState('');
-  const [accountPlanType, setAccountPlanType] = useState('standard_pyme');
+  const [accountPlanType, setAccountPlanType] = useState('pdc-base');
   const [startMonth, setStartMonth] = useState<number>(new Date().getMonth() + 1);
   const [startYear, setStartYear] = useState<number>(currentYear());
   const [editingOwner, setEditingOwner] = useState<Owner | null>(null);
@@ -37,14 +37,20 @@ export function OwnersIndexPage() {
 
   const owner = activeOwner(snapshot);
   const maxStartYear = currentYear() + 1;
-  const planOptions: SelectOption[] = [
-    { value: 'standard_pyme', label: 'Plan Estándar PyME (Base)' },
-    ...snapshot.templates.map((template) => ({ value: template.slug, label: template.name })),
-  ];
+  const templateOptions: SelectOption[] = snapshot.templates
+    .filter((template) => template.slug !== 'standard_pyme')
+    .map((template) => ({ value: template.slug, label: template.name }));
+  const planOptions: SelectOption[] = templateOptions.some((option) => option.value === 'pdc-base')
+    ? templateOptions
+    : [{ value: 'pdc-base', label: 'PDC Base' }, ...templateOptions];
 
   function planLabel(value: string): string {
+    const templateLabel = snapshot?.templates.find((template) => template.slug === value)?.name;
+    if (templateLabel) return templateLabel;
     if (value === 'standard_pyme') return 'Plan Estándar PyME';
-    return snapshot?.templates.find((template) => template.slug === value)?.name ?? value;
+    if (value === 'pdc-otro-ejemplo') return 'PDC Otro Ejemplo';
+    if (value === 'pdc-base') return 'PDC Base';
+    return value;
   }
 
   function startLabel(row: Owner): string {

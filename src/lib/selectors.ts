@@ -705,7 +705,7 @@ export function templateItemsFor(snapshot: Snapshot, templateId: number) {
     .sort((left, right) => left.code.localeCompare(right.code));
 }
 
-export const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102', '1010103'];
+export const DEFAULT_CASH_ACCOUNT_CODES = ['1010101', '1010102'];
 
 export interface CashBookMovement {
   correlative: number;

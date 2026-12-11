@@ -13,6 +13,10 @@ const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as 
 const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
   createService: (db: unknown) => Servicio;
 };
+const { seedIfEmpty, seedPlanPresets } = requireDesdeAqui('../electron/db/repositories/system.cjs') as {
+  seedIfEmpty: (db: any) => void;
+  seedPlanPresets: (db: any) => void;
+};
 
 describe('servicio de base de datos', () => {
   let servicio: Servicio;
@@ -45,9 +49,9 @@ describe('servicio de base de datos', () => {
     };
   }
 
-  it('siembra 179 cuentas, una empresa activa y las UTM 2026', () => {
-    expect(inicial.accounts).toHaveLength(179);
-    expect(inicial.templateItems).toHaveLength(179);
+  it('siembra 130 cuentas base, una empresa activa y las UTM 2026', () => {
+    expect(inicial.accounts).toHaveLength(130);
+    expect(inicial.templateItems).toHaveLength(309);
     expect(inicial.owners).toHaveLength(1);
     expect(inicial.owners[0]).toMatchObject({ rut: '55555555-5', name: 'Test', isActive: true });
     expect(inicial.settings.activeOwnerId).toBe(inicial.owners[0].id);
@@ -69,6 +73,71 @@ describe('servicio de base de datos', () => {
     });
   });
 
+  it('siembra los planes PDC base y otro ejemplo', () => {
+    expect(inicial.owners[0].accountPlanType).toBe('pdc-base');
+    const base = inicial.templates.find((template) => template.slug === 'pdc-base')!;
+    const ejemplo = inicial.templates.find((template) => template.slug === 'pdc-otro-ejemplo')!;
+    expect(inicial.templates.some((template) => template.slug === 'standard_pyme')).toBe(false);
+    expect(inicial.templateItems.filter((item) => item.templateId === base.id)).toHaveLength(130);
+    expect(inicial.templateItems.filter((item) => item.templateId === ejemplo.id)).toHaveLength(179);
+    expect(inicial.accounts.find((account) => account.code === '1010804')?.name).toBe('OTROS IMPUESTOS');
+    expect(inicial.templateItems.find((item) => item.templateId === base.id && item.code === '1010804')?.name)
+      .toBe('OTROS IMPUESTOS');
+    expect(inicial.templateItems.find((item) => item.templateId === ejemplo.id && item.code === '1010804')?.name)
+      .toBe('OTROS IMPUESTOS');
+    expect(inicial.taxPatterns ?? []).toHaveLength(0);
+  });
+
+  it('corrige el nombre legado de la cuenta 1010804 en cuentas y plantillas', () => {
+    const db = createDatabase(':memory:') as any;
+    db.prepare("UPDATE accounts SET name = 'IMPUESTO ADICIONAL' WHERE code = '1010804'").run();
+    db.prepare("UPDATE account_template_items SET name = 'IMPUESTO ADICIONAL' WHERE code = '1010804'").run();
+
+    seedIfEmpty(db);
+    const corregido = createService(db).getSnapshot() as Snapshot;
+    expect(corregido.accounts.find((account) => account.code === '1010804')?.name).toBe('OTROS IMPUESTOS');
+    expect(corregido.templateItems.filter((item) => item.code === '1010804').every((item) => item.name === 'OTROS IMPUESTOS'))
+      .toBe(true);
+  });
+
+  it('crea una empresa con el plan pdc-otro-ejemplo y sus patrones', () => {
+    const anio = inicial.settings.workingYear;
+    const conEjemplo = servicio.createOwner({
+      rut: '12345678-9',
+      name: 'Empresa Ejemplo',
+      accountPlanType: 'pdc-otro-ejemplo',
+      startMonth: 1,
+      startYear: anio,
+    }) as Snapshot;
+    const ejemplo = conEjemplo.owners.find((owner) => owner.rut === '12345678-9')!;
+    expect(conEjemplo.accounts.filter((account) => account.ownerId === ejemplo.id)).toHaveLength(179);
+    expect((conEjemplo.taxPatterns ?? []).filter((pattern) => pattern.ownerId === ejemplo.id)).toHaveLength(22);
+  });
+
+  it('migra la plantilla y empresas estándar a pdc-otro-ejemplo', () => {
+    const db = createDatabase(':memory:') as any;
+    db.exec(`
+      DELETE FROM account_template_items;
+      DELETE FROM account_templates;
+      DELETE FROM owners;
+      DELETE FROM settings;
+    `);
+    const template = db.prepare(`INSERT INTO account_templates (slug, name, description)
+      VALUES ('standard_pyme', 'Plan estándar PYME', NULL)`).run();
+    db.prepare(`INSERT INTO account_template_items (template_id, code, name, category)
+      VALUES (?, '1010101', 'CAJA', 'activo')`).run(template.lastInsertRowid);
+    db.prepare(`INSERT INTO owners (rut, name, is_active, account_plan_type, start_month, start_year)
+      VALUES ('11111111-1', 'Empresa Legada', 1, 'standard_pyme', 1, 2026)`).run();
+
+    seedPlanPresets(db);
+    const migrado = createService(db).getSnapshot() as Snapshot;
+    const ejemplo = migrado.templates.find((item) => item.slug === 'pdc-otro-ejemplo')!;
+    expect(ejemplo.id).toBe(Number(template.lastInsertRowid));
+    expect(migrado.templateItems.filter((item) => item.templateId === ejemplo.id)).toHaveLength(1);
+    expect(migrado.owners[0].accountPlanType).toBe('pdc-otro-ejemplo');
+    expect(migrado.templates.some((item) => item.slug === 'standard_pyme')).toBe(false);
+  });
+
   it('crea una empresa con su plan de cuentas y valida los datos', () => {
     const anio = inicial.settings.workingYear;
     const conEmpresa = servicio.createOwner({
@@ -79,7 +148,7 @@ describe('servicio de base de datos', () => {
     }) as Snapshot;
     const nueva = conEmpresa.owners.find((owner) => owner.rut === '12345678-9')!;
     expect(nueva).toMatchObject({ name: 'Nueva Empresa', isActive: false, startMonth: 1 });
-    expect(conEmpresa.accounts.filter((account) => account.ownerId === nueva.id)).toHaveLength(179);
+    expect(conEmpresa.accounts.filter((account) => account.ownerId === nueva.id)).toHaveLength(130);
 
     expect(() => servicio.createOwner({
       rut: '12345678-9', name: 'Otra', startMonth: 1, startYear: anio,
@@ -290,7 +359,7 @@ describe('servicio de base de datos', () => {
 
   it('configura las cuentas de efectivo y exporta el libro de caja', () => {
     const anio = inicial.settings.workingYear;
-    expect(inicial.settings.cashAccountCodes).toEqual(['1010101', '1010102', '1010103']);
+    expect(inicial.settings.cashAccountCodes).toEqual(['1010101', '1010102']);
 
     const conCuentas = servicio.setCashAccounts({ codes: ['1010102', '1010102', ''] }) as Snapshot;
     expect(conCuentas.settings.cashAccountCodes).toEqual(['1010102']);
@@ -760,7 +829,7 @@ describe('servicio de base de datos', () => {
     const reiniciado = servicio.reset() as Snapshot;
     expect(reiniciado.owners).toHaveLength(1);
     expect(reiniciado.owners[0]).toMatchObject({ rut: '55555555-5', isActive: true });
-    expect(reiniciado.accounts).toHaveLength(179);
+    expect(reiniciado.accounts).toHaveLength(130);
     expect(reiniciado.documents).toHaveLength(0);
     expect(reiniciado.journals).toHaveLength(0);
     expect(reiniciado.journalEntries).toHaveLength(0);

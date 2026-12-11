@@ -415,7 +415,7 @@ describe('recorrido de vistas de la aplicación', () => {
       .find((entry) => entry.accountCode === '1010101')?.taxBaseOverride;
 
     await waitFor(() => expect(container.textContent).toContain('sin determinar su efecto en la base imponible'));
-    const resumenCuentas = screen.getByText(/Se están usando 3 cuentas de efectivo/);
+    const resumenCuentas = screen.getByText(/Se están usando 2 cuentas de efectivo/);
     expect(resumenCuentas.closest('details')?.hasAttribute('open')).toBe(false);
     expect(container.textContent).toContain('Acciones');
     expect(screen.queryByRole('link', { name: 'Exportar CSV' })).toBeNull();

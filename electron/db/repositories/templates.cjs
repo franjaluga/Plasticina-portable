@@ -56,6 +56,15 @@ const templates = {
     );
     return templates.find(db, Number(id));
   },
+  updateIdentity(db, id, data) {
+    db.prepare('UPDATE account_templates SET slug = ?, name = ?, description = ? WHERE id = ?').run(
+      String(data.slug),
+      String(data.name),
+      data.description === undefined || data.description === null ? null : String(data.description),
+      Number(id),
+    );
+    return templates.find(db, Number(id));
+  },
   remove(db, id) {
     return db.prepare('DELETE FROM account_templates WHERE id = ?').run(Number(id)).changes > 0;
   },
