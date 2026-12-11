@@ -230,7 +230,7 @@ export function WelcomePage() {
                   <Icon name="chart" className="w-6 h-6" />
                 </div>
                 <h2 className="font-bold text-slate-800 group-hover:text-indigo-600 transition text-base mb-1">
-                  {reportNumber}. Reportes y Análisis
+                  {reportNumber}. Gestión, Reportes y Análisis
                 </h2>
                 <p className="text-xs text-slate-500 leading-relaxed">Balances, auditoría V/C, cobros y pagos y asientos del sistema.</p>
               </div>
