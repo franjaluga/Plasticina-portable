@@ -69,6 +69,27 @@ const FIELD_ALIASES = {
   minusOthTax: ['ivaretenidototal', 'minusothtax', 'minus_oth_tax'],
   total: ['montototal', 'total'],
 };
+const MAX_JOURNAL_IMPORT_ROWS = 5000;
+const MAX_JOURNAL_LINES = 1000;
+const JOURNAL_IMPORT_HEADERS = ['N° Asiento', 'Fecha', 'Glosa / Descripción', 'Código Cuenta', 'Nombre Cuenta', 'Debe', 'Haber'];
+const JOURNAL_FIELD_ALIASES = {
+  entryGroup: ['nasiento', 'numeroasiento', 'nroasiento', 'noasiento', 'asiento', 'asienton', 'numerocomprobante', 'nrocomprobante', 'comprobante', 'referencia', 'ref', 'entrynumber', 'entry', 'journalnumber', 'n'],
+  date: ['fecha', 'fechacontable', 'fechaasiento', 'fechadocto', 'fechacontabilizacion', 'fechamovimiento', 'date'],
+  description: ['glosa', 'glosadescripcion', 'glosadetalle', 'glosageneral', 'descripcion', 'descripcionasiento', 'detalle', 'concepto', 'description'],
+  accountCode: ['codigocuenta', 'codigocontable', 'codcuenta', 'codcta', 'cuentacontable', 'cuenta', 'codigo', 'cod', 'cta', 'code', 'accountcode', 'account'],
+  accountName: ['nombrecuenta', 'nombrecuentacontable', 'cuentacontablenombre', 'descripcioncuenta', 'nombre', 'accountname'],
+  debit: ['debe', 'debitos', 'debito', 'cargo', 'cargos', 'debit', 'db'],
+  credit: ['haber', 'creditos', 'credito', 'abono', 'abonos', 'credit', 'cr'],
+};
+const JOURNAL_FIELD_HEADERS = {
+  entryGroup: 'N° Asiento',
+  date: 'Fecha',
+  description: 'Glosa / Descripción',
+  accountCode: 'Código Cuenta',
+  accountName: 'Nombre Cuenta',
+  debit: 'Debe',
+  credit: 'Haber',
+};
 
 const MAX_DOCUMENT_TAXES = 20;
 const FALLBACK_TAX_ACCOUNTS = { C: '1010804', V: '2010925' };
@@ -2408,6 +2429,592 @@ function createService(db) {
     });
   }
 
+  function journalFieldForHeader(header) {
+    const key = utils.canonicalHeader(header);
+    if (!key) return null;
+    const fields = Object.keys(JOURNAL_FIELD_ALIASES);
+    for (const field of fields) {
+      const candidates = [utils.canonicalHeader(field)].concat(JOURNAL_FIELD_ALIASES[field]);
+      if (candidates.includes(key)) return field;
+    }
+    return null;
+  }
+
+  function journalHeaderInfo(headers) {
+    const index = {};
+    const fields = {};
+    headers.forEach((header, position) => {
+      const field = journalFieldForHeader(header);
+      if (!field || index[field] !== undefined) return;
+      index[field] = position;
+      fields[field] = utils.canonicalHeader(header);
+    });
+    return { index, fields };
+  }
+
+  function journalHeaderScore(index) {
+    let score = 0;
+    if (index.date !== undefined) score += 2;
+    if (index.debit !== undefined) score += 2;
+    if (index.credit !== undefined) score += 2;
+    if (index.accountCode !== undefined || index.accountName !== undefined) score += 2;
+    if (index.description !== undefined) score += 1;
+    if (index.entryGroup !== undefined) score += 1;
+    return score;
+  }
+
+  function journalHeaderCandidate(cells) {
+    const headers = cells.map((cell) => String(cell === undefined || cell === null ? '' : cell).trim());
+    const info = journalHeaderInfo(headers);
+    return { headers, info, score: journalHeaderScore(info.index) };
+  }
+
+  function journalMissingHeaders(index) {
+    const missing = [];
+    if (index.date === undefined) missing.push('Fecha');
+    if (index.debit === undefined) missing.push('Debe');
+    if (index.credit === undefined) missing.push('Haber');
+    if (index.accountCode === undefined && index.accountName === undefined) {
+      missing.push('Código Cuenta o Nombre Cuenta');
+    }
+    if (index.entryGroup === undefined && index.description === undefined) {
+      missing.push('N° Asiento o Glosa / Descripción');
+    }
+    return missing;
+  }
+
+  function findJournalHeader(parsed) {
+    const limit = Math.min(parsed.length, 20);
+    for (let index = 0; index < limit; index += 1) {
+      const candidate = journalHeaderCandidate(parsed[index]);
+      if (candidate.score >= 6) return Object.assign({ headerIndex: index }, candidate);
+    }
+    return null;
+  }
+
+  function parseJournalCsv(text) {
+    const attempts = [undefined, ';', ',', '\t', '|'];
+    for (const delimiter of attempts) {
+      let parsed;
+      try {
+        parsed = utils.csvParse(text, delimiter);
+      } catch (error) {
+        if (delimiter === undefined) throw error;
+        continue;
+      }
+      if (!parsed.length) continue;
+      const found = findJournalHeader(parsed);
+      if (!found) continue;
+      let skippedHeaders = 0;
+      const dataRows = parsed.slice(found.headerIndex + 1).filter((cells) => {
+        const candidate = journalHeaderCandidate(cells);
+        if (candidate.score >= 6) {
+          skippedHeaders += 1;
+          return false;
+        }
+        return true;
+      });
+      return {
+        headers: found.headers,
+        headerIndex: found.headerIndex,
+        info: found.info,
+        dataRows,
+        skippedHeaders,
+      };
+    }
+    return null;
+  }
+
+  function journalCellsToRow(headers, cells) {
+    const source = {};
+    headers.forEach((header, position) => {
+      const key = utils.canonicalHeader(header);
+      if (!key) return;
+      source[key] = cells[position] === undefined || cells[position] === null
+        ? ''
+        : String(cells[position]).trim();
+    });
+    const info = journalHeaderInfo(headers);
+    const values = {};
+    Object.keys(info.index).forEach((field) => {
+      values[field] = source[info.fields[field]] === undefined ? '' : source[info.fields[field]];
+    });
+    return { source, values, index: info.index, fields: info.fields };
+  }
+
+  function normalizeJournalIncomingRows(incoming) {
+    return incoming.map((row, index) => {
+      const entries = Object.entries(row || {}).filter(([key]) => !key.startsWith('__'));
+      const headers = entries.map(([key]) => key);
+      const cells = entries.map(([, value]) => value);
+      const normalized = journalCellsToRow(headers, cells);
+      return Object.assign(normalized, { line: index + 2 });
+    });
+  }
+
+  function journalDate(value) {
+    const raw = String(value === undefined || value === null ? '' : value).trim();
+    if (!raw) return null;
+    const normalized = raw
+      .replace(/^(\d{4})[/.](\d{1,2})[/.](\d{1,2})(.*)$/, '$1-$2-$3$4')
+      .replace(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})(.*)$/, '$1/$2/$3$4');
+    return utils.parseDate(normalized);
+  }
+
+  function journalAmount(value) {
+    const text = String(value === undefined || value === null ? '' : value).trim().replace(/[$\s\u00a0]/g, '');
+    if (!text) return 0;
+    const normalized = /^-?\d{1,3}(,\d{3})+$/.test(text) ? text.replace(/,/g, '') : text;
+    return utils.pesosEnteros(normalized);
+  }
+
+  function journalAccountLookup(ownerId) {
+    const byCode = new Map();
+    const byCanonical = new Map();
+    const byName = new Map();
+    const add = (map, key, account) => {
+      if (!key) return;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(account);
+    };
+    accountsRepo.list(db, ownerId).forEach((account) => {
+      add(byCode, account.code.trim(), account);
+      add(byCanonical, utils.canonicalHeader(account.code), account);
+      add(byName, utils.normalizeText(account.name), account);
+    });
+    return { byCode, byCanonical, byName };
+  }
+
+  function resolveJournalAccount(lookup, codeValue, nameValue) {
+    const codeText = String(codeValue === undefined || codeValue === null ? '' : codeValue).trim();
+    const nameText = String(nameValue === undefined || nameValue === null ? '' : nameValue).trim();
+    const notices = [];
+    if (codeText) {
+      const exact = lookup.byCode.get(codeText) || [];
+      if (exact.length === 1) return { account: exact[0], notices };
+      if (exact.length > 1) {
+        return { error: `El código de cuenta ${codeText} coincide con más de una cuenta. Usa el código exacto.` };
+      }
+      const canonical = lookup.byCanonical.get(utils.canonicalHeader(codeText)) || [];
+      if (canonical.length === 1) {
+        if (canonical[0].code !== codeText) {
+          notices.push(`Se normalizó el código de cuenta ${codeText} a ${canonical[0].code}.`);
+        }
+        return { account: canonical[0], notices };
+      }
+      if (canonical.length > 1) {
+        return { error: `El código de cuenta ${codeText} coincide con más de una cuenta. Usa el código exacto.` };
+      }
+      const byCodeName = lookup.byName.get(utils.normalizeText(codeText)) || [];
+      if (byCodeName.length === 1) {
+        notices.push(`Se resolvió la cuenta ${codeText} como ${byCodeName[0].code} ${byCodeName[0].name}.`);
+        return { account: byCodeName[0], notices };
+      }
+      if (byCodeName.length > 1) {
+        return { error: `Hay más de una cuenta con el nombre ${codeText}. Usa el código contable.` };
+      }
+    }
+    if (nameText) {
+      const byName = lookup.byName.get(utils.normalizeText(nameText)) || [];
+      if (byName.length === 1) {
+        notices.push(`Se resolvió la cuenta ${codeText || nameText} como ${byName[0].code} ${byName[0].name}.`);
+        return { account: byName[0], notices };
+      }
+      if (byName.length > 1) {
+        return { error: `Hay más de una cuenta con el nombre ${nameText}. Usa el código contable.` };
+      }
+    }
+    return {
+      error: codeText
+        ? `La cuenta contable ${codeText} no existe para la empresa activa.`
+        : 'La línea no tiene una cuenta contable válida.',
+    };
+  }
+
+  function journalFieldHeader(field, fieldHeaders) {
+    if (fieldHeaders && fieldHeaders[field]) return fieldHeaders[field];
+    return utils.canonicalHeader(JOURNAL_FIELD_HEADERS[field] || field);
+  }
+
+  function journalEntryError(entry, field, message, fieldHeaders) {
+    entry.errors.push(message);
+    const key = journalFieldHeader(field, fieldHeaders);
+    if (!entry.errorFields[key]) entry.errorFields[key] = [];
+    if (!entry.errorFields[key].includes(message)) entry.errorFields[key].push(message);
+  }
+
+  function addJournalIssue(issues, message) {
+    if (!issues.general) issues.general = [];
+    if (!issues.general.includes(message)) issues.general.push(message);
+  }
+
+  function validateJournalImportRows(rows, missingHeaders, fieldHeaders) {
+    const issues = {};
+    const notices = [];
+    const owner = ownersRepo.active(db);
+    const year = workingYear();
+    let globalInvalid = false;
+    (missingHeaders || []).forEach((header) => {
+      addJournalIssue(issues, `Falta la columna obligatoria: ${header}.`);
+      globalInvalid = true;
+    });
+    if (!owner) {
+      addJournalIssue(issues, 'No hay una empresa activa para validar los asientos.');
+      globalInvalid = true;
+    }
+    const startKey = owner ? owner.startYear * 12 + owner.startMonth : null;
+    const startLabel = owner ? periodLabel(owner.startMonth, owner.startYear) : '';
+    const lookup = owner ? journalAccountLookup(owner.id) : null;
+
+    const entries = rows.map((item, index) => {
+      const values = Object.assign({}, item.values);
+      const source = Object.assign({}, item.source);
+      const dateRaw = String(values.date === undefined || values.date === null ? '' : values.date).trim();
+      return {
+        index,
+        line: item.line || index + 2,
+        source,
+        values,
+        dateRaw,
+        date: journalDate(dateRaw),
+        groupValue: String(values.entryGroup === undefined || values.entryGroup === null ? '' : values.entryGroup).trim(),
+        groupKey: '',
+        groupLabel: '',
+        account: null,
+        debit: 0,
+        credit: 0,
+        amountValid: true,
+        errors: [],
+        errorFields: {},
+      };
+    });
+
+    let fallbackId = 0;
+    let previousSignature = '';
+    entries.forEach((entry) => {
+      if (entry.groupValue) {
+        entry.groupKey = `g:${entry.groupValue}`;
+        previousSignature = '';
+        return;
+      }
+      const signature = `${utils.normalizeText(entry.values.date)}|${utils.normalizeText(entry.values.description)}`;
+      if (signature !== previousSignature) {
+        fallbackId += 1;
+        previousSignature = signature;
+      }
+      entry.groupKey = `f:${fallbackId}`;
+    });
+
+    const groups = new Map();
+    entries.forEach((entry) => {
+      if (!groups.has(entry.groupKey)) groups.set(entry.groupKey, []);
+      groups.get(entry.groupKey).push(entry);
+    });
+    if (entries.length === 0) addJournalIssue(issues, 'El archivo no contiene líneas de asientos para importar.');
+
+    let groupNumber = 0;
+    let totalDebit = 0;
+    let totalCredit = 0;
+    const groupSignatures = new Map();
+    const preparedGroups = [];
+    groups.forEach((members, key) => {
+      groupNumber += 1;
+      const explicit = key.startsWith('g:');
+      const rawLabel = explicit ? key.slice(2) : '';
+      const label = explicit ? `N° ${rawLabel}` : String(groupNumber);
+      const displayLabel = explicit ? `Asiento N° ${rawLabel}` : `Asiento ${groupNumber}`;
+      const group = {
+        key,
+        label,
+        displayLabel,
+        explicit,
+        members,
+        date: null,
+        year: null,
+        month: null,
+        description: '',
+        errors: [],
+        totalDebit: 0,
+        totalCredit: 0,
+      };
+
+      const validDates = members.map((member) => member.date).filter(Boolean);
+      const uniqueDates = Array.from(new Set(validDates));
+      if (uniqueDates.length > 0) group.date = uniqueDates[0];
+      if (uniqueDates.length > 1) {
+        group.errors.push(`Las fechas del asiento ${label} no coinciden.`);
+      }
+      members.forEach((member) => {
+        if (!member.dateRaw && explicit && group.date) {
+          member.date = group.date;
+          member.values.date = group.date;
+          if (fieldHeaders.date) member.source[fieldHeaders.date] = utils.formatDate(group.date);
+          const notice = `Se completó la fecha vacía del asiento ${label}.`;
+          if (!notices.includes(notice)) notices.push(notice);
+        }
+      });
+
+      const descriptions = members
+        .map((member) => String(member.values.description === undefined || member.values.description === null ? '' : member.values.description).trim())
+        .filter(Boolean);
+      group.description = descriptions[0] || `Asiento importado ${label}`;
+      if (!explicit && descriptions.length === 0) {
+        group.errors.push(`El asiento ${label} no tiene N° Asiento ni Glosa para identificarlo.`);
+      }
+
+      members.forEach((member) => {
+        member.groupLabel = displayLabel;
+        if (!String(member.values.description || '').trim()) {
+          member.values.description = group.description;
+          if (fieldHeaders.description) member.source[fieldHeaders.description] = group.description;
+        }
+        if (!member.date) {
+          const message = member.dateRaw
+            ? `La fecha ${member.dateRaw} no es válida.`
+            : `La fecha de la línea ${member.line} está vacía.`;
+          journalEntryError(member, 'date', message, fieldHeaders);
+        } else {
+          const dateYear = Number(member.date.slice(0, 4));
+          const dateMonth = Number(member.date.slice(5, 7));
+          if (dateYear !== year) {
+            journalEntryError(member, 'date', `La fecha ${utils.formatDate(member.date)} no pertenece al año de trabajo ${year}.`, fieldHeaders);
+          } else if (startKey !== null && dateYear * 12 + dateMonth < startKey) {
+            journalEntryError(member, 'date', `La fecha ${utils.formatDate(member.date)} es anterior al inicio de actividades (${startLabel}).`, fieldHeaders);
+          } else if (owner && periodsRepo.isClosed(db, owner.id, dateYear, dateMonth)) {
+            journalEntryError(member, 'date', `El periodo ${periodLabel(dateMonth, dateYear)} está cerrado. Reabre el periodo antes de importar.`, fieldHeaders);
+          }
+          group.year = dateYear;
+          group.month = dateMonth;
+        }
+
+        if (lookup) {
+          const resolved = resolveJournalAccount(lookup, member.values.accountCode, member.values.accountName);
+          if (resolved.error) {
+            const field = String(member.values.accountCode || '').trim() ? 'accountCode' : 'accountName';
+            journalEntryError(member, field, resolved.error, fieldHeaders);
+          } else {
+            member.account = resolved.account;
+            member.values.accountCode = resolved.account.code;
+            member.values.accountName = resolved.account.name;
+            if (fieldHeaders.accountCode) member.source[fieldHeaders.accountCode] = resolved.account.code;
+            if (fieldHeaders.accountName) member.source[fieldHeaders.accountName] = resolved.account.name;
+            (resolved.notices || []).forEach((notice) => {
+              if (!notices.includes(notice)) notices.push(notice);
+            });
+          }
+        }
+
+        const debit = journalAmount(member.values.debit);
+        const credit = journalAmount(member.values.credit);
+        if (debit === null) {
+          member.amountValid = false;
+          journalEntryError(member, 'debit', `El Debe de la línea ${member.line} no es un monto entero válido.`, fieldHeaders);
+        } else if (debit < 0) {
+          member.amountValid = false;
+          journalEntryError(member, 'debit', `El Debe de la línea ${member.line} no puede ser negativo.`, fieldHeaders);
+        } else {
+          member.debit = debit;
+        }
+        if (credit === null) {
+          member.amountValid = false;
+          journalEntryError(member, 'credit', `El Haber de la línea ${member.line} no es un monto entero válido.`, fieldHeaders);
+        } else if (credit < 0) {
+          member.amountValid = false;
+          journalEntryError(member, 'credit', `El Haber de la línea ${member.line} no puede ser negativo.`, fieldHeaders);
+        } else {
+          member.credit = credit;
+        }
+        if (member.amountValid && fieldHeaders.debit !== undefined && fieldHeaders.credit !== undefined) {
+          if (member.debit > 0 && member.credit > 0) {
+            const message = `La línea ${member.line} debe registrar solo Debe o solo Haber.`;
+            journalEntryError(member, 'debit', message, fieldHeaders);
+            journalEntryError(member, 'credit', message, fieldHeaders);
+          } else if (member.debit <= 0 && member.credit <= 0) {
+            const message = `La línea ${member.line} debe tener un monto en Debe o Haber.`;
+            journalEntryError(member, 'debit', message, fieldHeaders);
+            journalEntryError(member, 'credit', message, fieldHeaders);
+          }
+        }
+      });
+
+      group.totalDebit = members.reduce((sum, member) => sum + (Number.isInteger(member.debit) ? member.debit : 0), 0);
+      group.totalCredit = members.reduce((sum, member) => sum + (Number.isInteger(member.credit) ? member.credit : 0), 0);
+      totalDebit += group.totalDebit;
+      totalCredit += group.totalCredit;
+      if (members.length > MAX_JOURNAL_LINES) {
+        group.errors.push(`El asiento ${label} supera el límite de ${MAX_JOURNAL_LINES} líneas.`);
+      }
+      if (members.length < 2) {
+        group.errors.push(`El asiento ${label} debe tener al menos dos líneas.`);
+      }
+      if (group.totalDebit <= 0 && group.totalCredit <= 0) {
+        group.errors.push(`El asiento ${label} no tiene montos.`);
+      } else if (group.totalDebit !== group.totalCredit) {
+        group.errors.push(`El asiento ${label} no está cuadrado. Debe: ${group.totalDebit}, Haber: ${group.totalCredit}.`);
+      }
+      group.errors.forEach((message) => {
+        members.forEach((member) => {
+          if (!member.errors.includes(message)) member.errors.push(message);
+        });
+      });
+
+      if (group.errors.length > 0 || members.some((member) => member.errors.length > 0) || !group.date) return;
+      const signature = [
+        group.date,
+        utils.normalizeText(group.description),
+        ...members.map((member) => `${member.account.code}|${member.debit}|${member.credit}`).sort(),
+      ].join('~');
+      if (groupSignatures.has(signature)) {
+        const message = `El asiento ${label} está duplicado en el archivo (coincide con ${groupSignatures.get(signature)}).`;
+        members.forEach((member) => {
+          if (!member.errors.includes(message)) member.errors.push(message);
+        });
+        return;
+      }
+      groupSignatures.set(signature, label);
+      preparedGroups.push({
+        label,
+        date: group.date,
+        year: group.year,
+        month: group.month,
+        description: group.description,
+        entries: members.map((member) => ({
+          accountCode: member.account.code,
+          componentName: 'manual',
+          debit: member.debit,
+          credit: member.credit,
+        })),
+        totalDebit: group.totalDebit,
+        totalCredit: group.totalCredit,
+      });
+    });
+
+    entries.forEach((entry) => {
+      const unique = Array.from(new Set(entry.errors));
+      entry.errors = unique;
+      entry.source.__line = entry.line;
+      entry.source.__errors = unique;
+      entry.source.__errorFields = entry.errorFields;
+      entry.source.__groupLabel = entry.groupLabel;
+      unique.forEach((message) => addJournalIssue(issues, message));
+    });
+
+    const valid = !globalInvalid
+      && entries.length > 0
+      && groups.size > 0
+      && entries.every((entry) => entry.errors.length === 0)
+      && preparedGroups.length === groups.size;
+    return {
+      rows: entries.map((entry) => entry.source),
+      groups: preparedGroups,
+      issues,
+      valid,
+      groupCount: groups.size,
+      notices,
+      totalDebit,
+      totalCredit,
+    };
+  }
+
+  function previewJournalImport(payload) {
+    const source = payload || {};
+    utils.assert(String(source.text || '').length <= 10000000, 'El archivo CSV es demasiado grande para importar.');
+    const parsedFile = parseJournalCsv(source.text);
+    utils.assert(parsedFile, 'El archivo no parece un Libro Diario. Debe incluir columnas como Fecha, Debe, Haber y Cuenta.');
+    utils.assert(parsedFile.dataRows.length <= MAX_JOURNAL_IMPORT_ROWS, `El CSV supera el límite de ${MAX_JOURNAL_IMPORT_ROWS} filas por importación.`);
+    const missingHeaders = journalMissingHeaders(parsedFile.info.index);
+    const rows = parsedFile.dataRows.map((cells, index) => {
+      const normalized = journalCellsToRow(parsedFile.headers, cells);
+      return Object.assign(normalized, { line: parsedFile.headerIndex + index + 2 });
+    });
+    const validation = validateJournalImportRows(rows, missingHeaders, parsedFile.info.fields);
+    if (parsedFile.skippedHeaders > 0) {
+      validation.notices.unshift(`Se omitieron ${parsedFile.skippedHeaders} fila(s) de cabecera repetida.`);
+    }
+    return {
+      headers: parsedFile.headers,
+      rows: validation.rows,
+      issues: validation.issues,
+      valid: validation.valid,
+      groupCount: validation.groupCount,
+      notices: validation.notices,
+      totalDebit: validation.totalDebit,
+      totalCredit: validation.totalCredit,
+    };
+  }
+
+  function validateJournalImport(payload) {
+    const source = payload || {};
+    const incoming = Array.isArray(source.rows) ? source.rows : [];
+    utils.assert(incoming.length <= MAX_JOURNAL_IMPORT_ROWS, `La importación supera el límite de ${MAX_JOURNAL_IMPORT_ROWS} filas.`);
+    utils.assert(incoming.length > 0, 'No hay asientos para validar.');
+    const rows = normalizeJournalIncomingRows(incoming);
+    const first = rows[0];
+    const validation = validateJournalImportRows(
+      rows,
+      journalMissingHeaders(first ? first.index : {}),
+      first ? first.fields : {},
+    );
+    return {
+      rows: validation.rows,
+      issues: validation.issues,
+      valid: validation.valid,
+      groupCount: validation.groupCount,
+      notices: validation.notices,
+      totalDebit: validation.totalDebit,
+      totalCredit: validation.totalCredit,
+    };
+  }
+
+  function confirmJournalImport(payload) {
+    const source = payload || {};
+    const incoming = Array.isArray(source.rows) ? source.rows : [];
+    utils.assert(incoming.length <= MAX_JOURNAL_IMPORT_ROWS, `La importación supera el límite de ${MAX_JOURNAL_IMPORT_ROWS} filas.`);
+    utils.assert(incoming.length > 0, 'No hay asientos para importar.');
+    const rows = normalizeJournalIncomingRows(incoming);
+    const first = rows[0];
+    const validation = validateJournalImportRows(
+      rows,
+      journalMissingHeaders(first ? first.index : {}),
+      first ? first.fields : {},
+    );
+    if (!validation.valid) {
+      const failing = validation.rows
+        .map((row, index) => ({ index, errors: Array.isArray(row.__errors) ? row.__errors : [] }))
+        .filter((item) => item.errors.length > 0);
+      if (failing.length > 0) {
+        const detail = failing
+          .slice(0, 5)
+          .map((item) => `fila ${item.index + 1}: ${item.errors.join('; ')}`)
+          .join(' | ');
+        const rest = failing.length > 5 ? ` | ... y ${failing.length - 5} fila(s) más` : '';
+        throw new Error(`No se importó ningún asiento. ${detail}${rest}.`);
+      }
+      const issues = Object.values(validation.issues).flat();
+      throw new Error(`No se importó ningún asiento. ${issues.join(' ') || 'Revisa los datos antes de importar.'}`);
+    }
+    const owner = requireActiveOwner();
+    run(() => {
+      validation.groups.forEach((group) => {
+        const normalized = normalizeEntries(group.entries, 'manual', owner.id);
+        assertPeriodOpen(owner.id, group.year, group.month);
+        insertJournalInternal({
+          ownerId: owner.id,
+          vcDocumentId: null,
+          refDocPayed: null,
+          year: group.year,
+          entryNumber: journalsRepo.nextEntryNumber(db, owner.id, group.year),
+          date: group.date,
+          description: group.description,
+          totalDebit: normalized.totalDebit,
+          totalCredit: normalized.totalCredit,
+          isBalanced: true,
+        }, normalized.entries);
+      });
+    });
+    return snapshot();
+  }
+
   function validateImport(payload) {
     const source = payload || {};
     const kind = parseImportKind(source.kind);
@@ -3714,6 +4321,37 @@ function createService(db) {
     return rows;
   }
 
+  function journalImportTemplateRows(snap) {
+    const rows = [JOURNAL_IMPORT_HEADERS.slice()];
+    const owner = activeOwnerFrom(snap);
+    if (!owner) return rows;
+    const accounts = snap.accounts.filter((account) => account.ownerId === owner.id);
+    if (accounts.length < 2) return rows;
+    const year = Number(snap.settings.workingYear) || workingYear();
+    let month = owner.startYear === year ? owner.startMonth : 1;
+    let openMonth = null;
+    for (let cursor = month; cursor <= 12; cursor += 1) {
+      if (!periodsRepo.isClosed(db, owner.id, year, cursor)) {
+        openMonth = cursor;
+        break;
+      }
+    }
+    month = openMonth || month;
+    const cash = accounts.find((account) => account.category === 'activo' && /CAJA|BANCO/i.test(account.name)) || accounts[0];
+    const other = accounts.find((account) => account.code !== cash.code);
+    if (!other) return rows;
+    const income = accounts.find((account) => account.code !== cash.code && account.category === 'ganancia') || other;
+    const expense = accounts.find((account) => account.code !== cash.code && account.category === 'perdida') || other;
+    const dateOne = utils.makeIso(year, month, 15);
+    const dateTwo = utils.makeIso(year, month, 20);
+    if (!dateOne || !dateTwo) return rows;
+    rows.push(['1', utils.formatDate(dateOne), 'Asiento de ejemplo 1', cash.code, cash.name, 100000, 0]);
+    rows.push(['1', utils.formatDate(dateOne), 'Asiento de ejemplo 1', income.code, income.name, 0, 100000]);
+    rows.push(['2', utils.formatDate(dateTwo), 'Asiento de ejemplo 2', expense.code, expense.name, 25000, 0]);
+    rows.push(['2', utils.formatDate(dateTwo), 'Asiento de ejemplo 2', cash.code, cash.name, 0, 25000]);
+    return rows;
+  }
+
   function exportCsv(payload) {
     const source = payload || {};
     const snap = snapshot();
@@ -3727,6 +4365,9 @@ function createService(db) {
         break;
       case 'journal-book':
         rows = journalBookRows(snap, source.params);
+        break;
+      case 'journal-import-template':
+        rows = journalImportTemplateRows(snap);
         break;
       case 'cash-book':
         rows = cashBookRows(snap, source.params);
@@ -3923,6 +4564,9 @@ function createService(db) {
     previewImport,
     validateImport,
     confirmImport,
+    previewJournalImport,
+    validateJournalImport,
+    confirmJournalImport,
     importGenericCsv,
     exportCsv,
     exportJson,

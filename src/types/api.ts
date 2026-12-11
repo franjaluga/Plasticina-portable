@@ -337,6 +337,37 @@ export interface ImportValidation {
   notices?: string[];
 }
 
+export interface JournalImportRow {
+  [key: string]: ImportCell | undefined;
+}
+
+export interface JournalImportPreview {
+  headers: string[];
+  rows: JournalImportRow[];
+  issues: Record<string, string[]>;
+  valid: boolean;
+  groupCount: number;
+  notices: string[];
+  totalDebit: number;
+  totalCredit: number;
+}
+
+export interface JournalImportValidation {
+  rows: JournalImportRow[];
+  issues: Record<string, string[]>;
+  valid: boolean;
+  groupCount: number;
+  notices: string[];
+  totalDebit: number;
+  totalCredit: number;
+}
+
+export interface JournalImportResult {
+  groups: Array<{ nasiento: string; date: string; description: string; totalDebit: number; totalCredit: number; lineCount: number }>;
+  totalDebit: number;
+  totalCredit: number;
+}
+
 export interface BatchResult {
   processed: number[];
   errors: Array<{ id: number; error: string }>;
@@ -350,6 +381,7 @@ export type CsvKind =
   | 'documents'
   | 'journals'
   | 'journal-book'
+  | 'journal-import-template'
   | 'cash-book'
   | 'niif-financial-position'
   | 'niif-income-statement'
@@ -471,6 +503,9 @@ export interface PlasticinaApi {
     month: number;
     year: number;
   }): Promise<Snapshot>;
+  previewJournalImport(payload: { text: string }): Promise<JournalImportPreview>;
+  validateJournalImport(payload: { rows: Array<Record<string, string | number | null>> }): Promise<JournalImportValidation>;
+  confirmJournalImport(payload: { rows: Array<Record<string, string | number | null>> }): Promise<Snapshot>;
   importGenericCsv(payload: { text: string }): Promise<Snapshot>;
   setCashAccounts(payload: { codes: string[] }): Promise<Snapshot>;
   setCashBookTaxBase(payload: { entryId: number; taxBase: number | null }): Promise<Snapshot>;

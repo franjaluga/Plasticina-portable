@@ -11,6 +11,9 @@ import { ImportPurchasesImportedPage } from '../features/ingress/ImportPurchases
 import { ImportSalesPage } from '../features/ingress/ImportSalesPage';
 import { ImportSalesPreviewPage } from '../features/ingress/ImportSalesPreviewPage';
 import { ImportSalesImportedPage } from '../features/ingress/ImportSalesImportedPage';
+import { ImportJournalsPage } from '../features/ingress/ImportJournalsPage';
+import { ImportJournalsPreviewPage } from '../features/ingress/ImportJournalsPreviewPage';
+import { ImportJournalsImportedPage } from '../features/ingress/ImportJournalsImportedPage';
 import { AnalyticsHubPage } from '../features/reports/AnalyticsHubPage';
 import { BalanceContextPage } from '../features/reports/BalanceContextPage';
 import { CashBookContextPage } from '../features/reports/CashBookContextPage';
@@ -68,6 +71,9 @@ export function AppRoutes() {
         <Route path="/ingress/import/ventas" element={<ImportSalesPage />} />
         <Route path="/ingress/import/ventas/preview" element={<ImportSalesPreviewPage />} />
         <Route path="/ingress/import/ventas/importado" element={<ImportSalesImportedPage />} />
+        <Route path="/ingress/import/asientos" element={<ImportJournalsPage />} />
+        <Route path="/ingress/import/asientos/preview" element={<ImportJournalsPreviewPage />} />
+        <Route path="/ingress/import/asientos/importado" element={<ImportJournalsImportedPage />} />
         <Route path="/reports/analytics" element={<AnalyticsHubPage />} />
         <Route path="/reports/balance-context" element={<BalanceContextPage />} />
         <Route path="/reports/ledger-context" element={<LedgerContextPage />} />

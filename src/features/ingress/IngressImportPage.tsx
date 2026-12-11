@@ -6,6 +6,7 @@ import type { SelectOption } from '../../components';
 import { currentYear, monthName, monthOptions } from '../../lib/format';
 import { APP_VERSION } from '../../config/app';
 import { useApp } from '../../state/AppContext';
+import { downloadBlob } from './journalImportSupport';
 
 const MONTH_OPTIONS: SelectOption[] = monthOptions().map((option) => ({
   value: option.value,
@@ -18,7 +19,7 @@ const SALE_FORMAT_OPTIONS: SelectOption[] = [
 ];
 
 export function IngressImportPage() {
-  const { snapshot } = useApp();
+  const { snapshot, run, flash } = useApp();
   const navigate = useNavigate();
   const [purchaseMonth, setPurchaseMonth] = useState(new Date().getMonth() + 1);
   const [salesMonth, setSalesMonth] = useState(new Date().getMonth() + 1);
@@ -61,11 +62,20 @@ export function IngressImportPage() {
     goSales();
   };
 
+  const downloadJournalTemplate = () => {
+    void run('exportCsv', { kind: 'journal-import-template' })
+      .then((csv: string) => {
+        downloadBlob('plantilla-asientos.csv', csv, 'text/csv;charset=utf-8;');
+        flash('success', 'Plantilla descargada.');
+      })
+      .catch(() => {});
+  };
+
   return (
     <div className="max-w-5xl w-full mx-auto p-8">
       <PageHeader
-        title="Importador de documentos"
-        subtitle="Selecciona el tipo de documentos que deseas importar desde CSV."
+        title="Importadores"
+        subtitle="Selecciona el tipo de datos que deseas importar desde CSV."
         backHref="#/"
         backLabel="Volver al inicio"
       />
@@ -162,6 +172,37 @@ export function IngressImportPage() {
                 saveLabel="Importar ventas"
               />
             </form>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardBody>
+            <span className="inline-flex items-center justify-center rounded-lg bg-blue-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-blue-700">
+              Asientos contables
+            </span>
+            <h2 className="mt-4 text-base font-bold text-slate-800">Importar asientos</h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              Carga asientos desde CSV con validación, revisión previa y confirmación antes de guardar.
+            </p>
+            <p className="mt-4 text-[11px] text-slate-400">
+              La plantilla incluye las columnas requeridas y ejemplos con cuentas del plan actual.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/ingress/import/asientos')}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Importar asientos
+              </button>
+              <button
+                type="button"
+                onClick={downloadJournalTemplate}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Descargar plantilla
+              </button>
+            </div>
           </CardBody>
         </Card>
       </div>
