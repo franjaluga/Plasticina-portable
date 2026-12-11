@@ -24,9 +24,6 @@ case "${1:-todos}" in
   windows)
     windows
     ;;
-  windows81)
-    node scripts/generate-builds.cjs --platform windows81
-    ;;
   all|todos)
     todos
     ;;
