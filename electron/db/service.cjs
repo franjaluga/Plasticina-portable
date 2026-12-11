@@ -39,6 +39,14 @@ const DOCTYPE_NAMES = {
   111: 'Nota de Débito de Exportación',
   112: 'Nota de Crédito de Exportación',
 };
+
+function isCreditNoteDocument(document) {
+  return document.documentTypeId === 61 || document.documentTypeId === 112;
+}
+
+function signedDocumentAmount(document, amount) {
+  return isCreditNoteDocument(document) ? -amount : amount;
+}
 const REQUIRED_HEADERS = {
   purchases: ['Tipo Doc', 'RUT Proveedor', 'Razon Social', 'Folio', 'Fecha Docto', 'Monto Total'],
   'sales-invoice': ['Tipo Doc', 'Rut cliente', 'Razon Social', 'Folio', 'Fecha Docto', 'Monto Exento', 'Monto Neto', 'Monto IVA', 'Monto total'],
@@ -561,7 +569,7 @@ function createService(db) {
     utils.assert(closingYear * 12 + closingMonth >= owner.startYear * 12 + owner.startMonth,
       `El cierre de mes ${closingDate} es anterior al inicio de actividades de la empresa.`);
     assertPeriodOpen(owner.id, closingYear, closingMonth);
-    const isCreditNote = document.documentTypeId === 61 || document.documentTypeId === 112;
+    const isCreditNote = isCreditNoteDocument(document);
     const sale = document.typeVc === 'V';
     const opposite = isCreditNote ? (sale ? 'debit' : 'credit') : (sale ? 'credit' : 'debit');
     const totalSide = isCreditNote ? (sale ? 'credit' : 'debit') : (sale ? 'debit' : 'credit');
@@ -3249,14 +3257,31 @@ function createService(db) {
       const docTaxes = taxByDocument.get(tax.documentId);
       docTaxes.set(tax.code, (docTaxes.get(tax.code) || 0) + tax.amount);
     });
+    const showTaxDetail = modulesModule.normalizeModules(snap.settings && snap.settings.enabledModules)
+      .includes('document-book-detail');
+    const detailedTotalFor = (document) => {
+      let total = 0;
+      (taxByDocument.get(document.id) || new Map()).forEach((amount) => {
+        total += amount;
+      });
+      return total;
+    };
+    const residualFor = (document) => document.plusOthTax - detailedTotalFor(document);
+    const hasResidual = documents.some((document) => residualFor(document) !== 0);
+    const taxHeaders = showTaxDetail
+      ? [
+        ...taxCodes.map((code) => `Impuesto ${code}`),
+        ...(hasResidual ? ['Otros Impuestos (sin detalle)'] : []),
+      ]
+      : ['Otros Impuestos (+)'];
+    const amountKeys = ['net', 'exempt', 'vatRec', 'vatNoRec', 'plusOthTax', 'minusOthTax', 'total'];
     const rows = [[
       'Tipo Documento', 'Folio', 'Fecha', 'RUT', 'Razón Social',
       'Neto', 'Exento', 'IVA Recuperable', 'IVA No Recuperable',
-      'Otros Impuestos (+)', 'Impuestos Retenidos (-)', 'Total',
-      ...taxCodes.map((code) => `Impuesto ${code}`),
+      ...taxHeaders,
+      'Impuestos Retenidos (-)', 'Total',
     ]];
     if (!owner) return rows;
-    const amountKeys = ['net', 'exempt', 'vatRec', 'vatNoRec', 'plusOthTax', 'minusOthTax', 'total'];
     const groups = new Map();
     documents.forEach((document) => {
       const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
@@ -3266,6 +3291,7 @@ function createService(db) {
         documents: [],
         totals: { net: 0, exempt: 0, vatRec: 0, vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 0 },
         taxTotals: new Map(),
+        residual: 0,
       };
       group.documents.push(document);
       groups.set(document.documentTypeId, group);
@@ -3273,6 +3299,7 @@ function createService(db) {
 
     const totals = { net: 0, exempt: 0, vatRec: 0, vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 0 };
     const totalTaxes = new Map();
+    let totalResidual = 0;
     [...groups.values()]
       .sort((a, b) => a.doctype - b.doctype)
       .forEach((group) => {
@@ -3282,31 +3309,43 @@ function createService(db) {
         rows.push(groupHeader);
         group.documents.forEach((document) => {
           const entity = snap.entities.find((item) => item.id === document.entityId);
-          amountKeys.forEach((key) => {
-            group.totals[key] += document[key];
-            totals[key] += document[key];
+          const signedAmounts = amountKeys.map((key) => signedDocumentAmount(document, document[key]));
+          amountKeys.forEach((key, index) => {
+            group.totals[key] += signedAmounts[index];
+            totals[key] += signedAmounts[index];
           });
           const docTaxes = taxByDocument.get(document.id) || new Map();
-          const taxCells = taxCodes.map((code) => {
-            const amount = docTaxes.get(code) || 0;
-            group.taxTotals.set(code, (group.taxTotals.get(code) || 0) + amount);
-            totalTaxes.set(code, (totalTaxes.get(code) || 0) + amount);
-            return amount;
-          });
+          const taxCells = [];
+          if (showTaxDetail) {
+            taxCodes.forEach((code) => {
+              const amount = signedDocumentAmount(document, docTaxes.get(code) || 0);
+              group.taxTotals.set(code, (group.taxTotals.get(code) || 0) + amount);
+              totalTaxes.set(code, (totalTaxes.get(code) || 0) + amount);
+              taxCells.push(amount);
+            });
+            if (hasResidual) {
+              const residual = signedDocumentAmount(document, residualFor(document));
+              group.residual += residual;
+              totalResidual += residual;
+              taxCells.push(residual);
+            }
+          } else {
+            taxCells.push(signedDocumentAmount(document, document.plusOthTax));
+          }
           rows.push([
             '',
             document.folio,
             utils.formatDate(document.date),
             entity ? entity.rut : '',
             entity ? entity.name : '',
-            document.net,
-            document.exempt,
-            document.vatRec,
-            document.vatNoRec,
-            document.plusOthTax,
-            document.minusOthTax,
-            document.total,
+            signedAmounts[0],
+            signedAmounts[1],
+            signedAmounts[2],
+            signedAmounts[3],
+            signedAmounts[4],
             ...taxCells,
+            signedAmounts[5],
+            signedAmounts[6],
           ]);
         });
         rows.push([
@@ -3315,10 +3354,14 @@ function createService(db) {
           utils.round2(group.totals.exempt),
           utils.round2(group.totals.vatRec),
           utils.round2(group.totals.vatNoRec),
-          utils.round2(group.totals.plusOthTax),
+          ...(showTaxDetail
+            ? [
+              ...taxCodes.map((code) => utils.round2(group.taxTotals.get(code) || 0)),
+              ...(hasResidual ? [utils.round2(group.residual)] : []),
+            ]
+            : [utils.round2(group.totals.plusOthTax)]),
           utils.round2(group.totals.minusOthTax),
           utils.round2(group.totals.total),
-          ...taxCodes.map((code) => utils.round2(group.taxTotals.get(code) || 0)),
         ]);
       });
 
@@ -3329,10 +3372,14 @@ function createService(db) {
         utils.round2(totals.exempt),
         utils.round2(totals.vatRec),
         utils.round2(totals.vatNoRec),
-        utils.round2(totals.plusOthTax),
+        ...(showTaxDetail
+          ? [
+            ...taxCodes.map((code) => utils.round2(totalTaxes.get(code) || 0)),
+            ...(hasResidual ? [utils.round2(totalResidual)] : []),
+          ]
+          : [utils.round2(totals.plusOthTax)]),
         utils.round2(totals.minusOthTax),
         utils.round2(totals.total),
-        ...taxCodes.map((code) => utils.round2(totalTaxes.get(code) || 0)),
       ]);
     }
     return rows;

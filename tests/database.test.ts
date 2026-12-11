@@ -663,6 +663,46 @@ describe('servicio de base de datos', () => {
     expect(() => servicio.exportCsv({ kind: 'desconocido' })).toThrow(/Tipo de exportación no soportado/);
   });
 
+  it('exporta notas de crédito con signo negativo y detalle de impuestos opcional', () => {
+    const anio = inicial.settings.workingYear;
+    servicio.setEnabledModules({ modules: ['documents', 'document-book-detail'] });
+    servicio.createDocument(documento());
+    servicio.createDocument(documento({
+      documentTypeId: 61, folio: 2, net: 100000, vatRec: 19000, total: 119000,
+    }));
+    servicio.createDocument(documento({
+      folio: 3, net: 100000, vatRec: 19000, plusOthTax: 5000, total: 124000,
+      otherTaxes: [{ code: '24', rate: 31.5, amount: 5000 }],
+    }));
+    servicio.createDocument(documento({
+      folio: 4, net: 100000, vatRec: 19000, plusOthTax: 3000, total: 122000,
+    }));
+
+    const conDetalle = servicio.exportCsv({
+      kind: 'documents', params: { month: 12, year: anio },
+    }) as string;
+    const lineas = conDetalle.split('\r\n');
+    expect(lineas[0]).toContain('Impuesto 24');
+    expect(lineas[0]).toContain('Otros Impuestos (sin detalle)');
+    expect(lineas[0]).not.toContain('Otros Impuestos (+)');
+
+    const nota = lineas.find((linea) => linea.startsWith(';2;'))!;
+    expect(nota).toContain('-100000');
+    expect(nota).toContain('-19000');
+    expect(nota).toContain('-119000');
+    expect(lineas.find((linea) => linea.startsWith(';3;'))).toContain('5000');
+    expect(lineas.find((linea) => linea.startsWith(';4;'))).toContain('3000');
+
+    servicio.setEnabledModules({ modules: ['documents'] });
+    const sinDetalle = servicio.exportCsv({
+      kind: 'documents', params: { month: 12, year: anio },
+    }) as string;
+    const encabezado = sinDetalle.split('\r\n')[0];
+    expect(encabezado).toContain('Otros Impuestos (+)');
+    expect(encabezado).not.toContain('Impuesto 24');
+    expect(encabezado).not.toContain('Otros Impuestos (sin detalle)');
+  });
+
   it('bloquea importaciones y documentos anteriores al inicio de actividades', () => {
     const anio = inicial.settings.workingYear;
     const conEmpresa = servicio.createOwner({

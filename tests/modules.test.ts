@@ -55,6 +55,8 @@ describe('registro de módulos', () => {
     expect(moduleForPath('/system/config/other-taxes')).toBe('documents');
     expect(moduleForPath('/accounting/journals/12/edit')).toBe('system-journals');
     expect(moduleForPath('/accounting/journals/12/detail')).toBeNull();
+    expect(moduleForPath('/accounting/quick-journals')).toBeNull();
+    expect(moduleForPath('/accounting/quick-journals/iva')).toBe('quick-journals');
     expect(moduleForPath('/system/config')).toBeNull();
     expect(moduleForPath('/reports/analytics')).toBeNull();
   });
@@ -62,6 +64,8 @@ describe('registro de módulos', () => {
   it('arma presets por área e incluye las dependencias necesarias', () => {
     expect(presetModules('tributario')).toEqual(expect.arrayContaining([
       'documents',
+      'document-book-detail',
+      'utm',
       'tax-balance',
       'quick-journals',
       'cash-book',
@@ -75,6 +79,7 @@ describe('registro de módulos', () => {
       'niif-income-statement',
     ]));
     expect(expandModules(['payments'])).toEqual(['payments']);
+    expect(expandModules(['quick-journals'])).toEqual(['utm', 'quick-journals']);
   });
 });
 
@@ -97,6 +102,12 @@ describe('persistencia de módulos', () => {
       'niif-income-statement',
       'financial-ratios',
     ]);
+  });
+
+  it('expande la dependencia de la centralización IVA hacia la UTM', () => {
+    const servicio = createService(createDatabase(':memory:'));
+    const actualizado = servicio.setEnabledModules({ modules: ['quick-journals'] });
+    expect(actualizado.settings.enabledModules).toEqual(['utm', 'quick-journals']);
   });
 
   it('rechaza módulos desconocidos y listas vacías', () => {

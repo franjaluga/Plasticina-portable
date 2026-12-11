@@ -253,6 +253,26 @@ describe('selectores de documentos y contabilidad', () => {
     });
   });
 
+  it('resta las notas de crédito en los subtotales y totales del libro', () => {
+    const captura = instantanea({
+      documents: [
+        documento(1, { documentTypeId: 33, net: 1000, vatRec: 190, total: 1190 }),
+        documento(2, {
+          documentTypeId: 61, folio: 2, net: 500, vatRec: 95, total: 595,
+        }),
+      ],
+    });
+
+    const libro = documentBookGroups(documentRows(captura));
+    expect(libro.groups.map((grupo) => grupo.documentTypeId)).toEqual([33, 61]);
+    expect(libro.groups[1].totals).toMatchObject({
+      net: -500, vatRec: -95, total: -595,
+    });
+    expect(libro.totals).toMatchObject({
+      net: 500, vatRec: 95, total: 595,
+    });
+  });
+
   it('compone las fechas efectivas y los datos de los asientos del sistema', () => {
     const captura = instantanea({
       documents: [

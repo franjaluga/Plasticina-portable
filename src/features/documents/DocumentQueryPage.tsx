@@ -2,16 +2,19 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Field, PageHeader, Select } from '../../components';
 import { currentYear, date, money, monthName, monthOptions, yearOptions } from '../../lib/format';
-import { documentBookGroups, documentRows } from '../../lib/selectors';
+import { isModuleEnabled } from '../../lib/modules';
+import { documentBookGroups, documentRows, signedBookAmount } from '../../lib/selectors';
 import type { DocumentBookGroup, DocumentBookTotals, DocumentRow } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
-const AMOUNT_COLUMNS: Array<{ key: keyof DocumentBookTotals; label: string }> = [
+const BOOK_COLUMNS_BEFORE_TAX: Array<{ key: keyof DocumentBookTotals; label: string }> = [
   { key: 'net', label: 'Neto' },
   { key: 'exempt', label: 'Exento' },
   { key: 'vatRec', label: 'IVA recuperable' },
   { key: 'vatNoRec', label: 'IVA no recuperable' },
-  { key: 'plusOthTax', label: 'Otros impuestos (+)' },
+];
+
+const BOOK_COLUMNS_AFTER_TAX: Array<{ key: keyof DocumentBookTotals; label: string }> = [
   { key: 'minusOthTax', label: 'Impuestos retenidos (-)' },
   { key: 'total', label: 'Total' },
 ];
@@ -36,12 +39,20 @@ function PeriodoLabel({ month, year }: { month: string; year: string }) {
   return <>{label}</>;
 }
 
-function SubtotalCells({ totals }: { totals: DocumentBookTotals }) {
+function BookAmountCells({
+  columns,
+  valueFor,
+  className = 'px-4 py-2 text-right',
+}: {
+  columns: Array<{ key: keyof DocumentBookTotals; label: string }>;
+  valueFor: (key: keyof DocumentBookTotals) => number;
+  className?: string;
+}) {
   return (
     <>
-      {AMOUNT_COLUMNS.map((column) => (
-        <td key={column.key} className="px-4 py-2 text-right">
-          {money(totals[column.key])}
+      {columns.map((column) => (
+        <td key={column.key} className={className}>
+          {money(valueFor(column.key))}
         </td>
       ))}
     </>
@@ -53,17 +64,42 @@ function taxCodesFor(rows: DocumentRow[]): string[] {
     .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
 }
 
-function taxAmountFor(row: DocumentRow, code: string): number {
-  return (row.otherTaxes ?? [])
-    .filter((tax) => tax.code === code)
-    .reduce((sum, tax) => sum + tax.amount, 0);
+function otherTaxDetailTotal(row: DocumentRow): number {
+  return (row.otherTaxes ?? []).reduce((sum, tax) => sum + tax.amount, 0);
 }
 
-function TaxCells({ rows, taxCodes }: { rows: DocumentRow[]; taxCodes: string[] }) {
+function taxAmountFor(row: DocumentRow, code: string): number {
+  const amount = (row.otherTaxes ?? [])
+    .filter((tax) => tax.code === code)
+    .reduce((sum, tax) => sum + tax.amount, 0);
+  return signedBookAmount(row, amount);
+}
+
+function residualTaxFor(row: DocumentRow): number {
+  return signedBookAmount(row, row.plusOthTax - otherTaxDetailTotal(row));
+}
+
+function hasResidualTaxes(rows: DocumentRow[]): boolean {
+  return rows.some((row) => row.plusOthTax !== otherTaxDetailTotal(row));
+}
+
+function residualTaxesFor(rows: DocumentRow[]): number {
+  return rows.reduce((sum, row) => sum + residualTaxFor(row), 0);
+}
+
+function TaxCells({
+  rows,
+  taxCodes,
+  className = 'px-4 py-2 text-right',
+}: {
+  rows: DocumentRow[];
+  taxCodes: string[];
+  className?: string;
+}) {
   return (
     <>
       {taxCodes.map((code) => (
-        <td key={code} className="px-4 py-2 text-right">
+        <td key={code} className={className}>
           {money(rows.reduce((sum, row) => sum + taxAmountFor(row, code), 0))}
         </td>
       ))}
@@ -71,7 +107,32 @@ function TaxCells({ rows, taxCodes }: { rows: DocumentRow[]; taxCodes: string[] 
   );
 }
 
-function BookGroup({ group, taxCodes, columnCount }: { group: DocumentBookGroup; taxCodes: string[]; columnCount: number }) {
+function TaxHeaders({ taxCodes, hasResidual }: { taxCodes: string[]; hasResidual: boolean }) {
+  return (
+    <>
+      {taxCodes.map((code) => (
+        <th key={code} className="px-4 py-3 text-right">
+          Imp. {code}
+        </th>
+      ))}
+      {hasResidual && <th className="px-4 py-3 text-right">Otros impuestos (sin detalle)</th>}
+    </>
+  );
+}
+
+function BookGroup({
+  group,
+  taxCodes,
+  showTaxDetail,
+  hasResidual,
+  columnCount,
+}: {
+  group: DocumentBookGroup;
+  taxCodes: string[];
+  showTaxDetail: boolean;
+  hasResidual: boolean;
+  columnCount: number;
+}) {
   return (
     <tbody className="divide-y divide-slate-200 bg-white">
       <tr className="bg-slate-100">
@@ -96,24 +157,44 @@ function BookGroup({ group, taxCodes, columnCount }: { group: DocumentBookGroup;
               {row.entityName}
             </span>
           </td>
-          {AMOUNT_COLUMNS.map((column) => (
-            <td key={column.key} className="px-4 py-3 text-right">
-              {money(row[column.key])}
-            </td>
-          ))}
-          {taxCodes.map((code) => (
-            <td key={code} className="px-4 py-3 text-right">
-              {money(taxAmountFor(row, code))}
-            </td>
-          ))}
+          <BookAmountCells
+            columns={BOOK_COLUMNS_BEFORE_TAX}
+            valueFor={(key) => signedBookAmount(row, row[key])}
+            className="px-4 py-3 text-right"
+          />
+          {showTaxDetail ? (
+            <>
+              <TaxCells rows={[row]} taxCodes={taxCodes} className="px-4 py-3 text-right" />
+              {hasResidual && (
+                <td className="px-4 py-3 text-right">{money(residualTaxFor(row))}</td>
+              )}
+            </>
+          ) : (
+            <td className="px-4 py-3 text-right">{money(signedBookAmount(row, row.plusOthTax))}</td>
+          )}
+          <BookAmountCells
+            columns={BOOK_COLUMNS_AFTER_TAX}
+            valueFor={(key) => signedBookAmount(row, row[key])}
+            className="px-4 py-3 text-right"
+          />
         </tr>
       ))}
       <tr className="border-t border-slate-300 bg-slate-50 font-semibold text-slate-800">
         <td colSpan={3} className="px-4 py-2 text-right uppercase">
           Subtotal {group.documentTypeId}
         </td>
-        <SubtotalCells totals={group.totals} />
-        <TaxCells rows={group.rows} taxCodes={taxCodes} />
+        <BookAmountCells columns={BOOK_COLUMNS_BEFORE_TAX} valueFor={(key) => group.totals[key]} />
+        {showTaxDetail ? (
+          <>
+            <TaxCells rows={group.rows} taxCodes={taxCodes} />
+            {hasResidual && (
+              <td className="px-4 py-2 text-right">{money(residualTaxesFor(group.rows))}</td>
+            )}
+          </>
+        ) : (
+          <td className="px-4 py-2 text-right">{money(group.totals.plusOthTax)}</td>
+        )}
+        <BookAmountCells columns={BOOK_COLUMNS_AFTER_TAX} valueFor={(key) => group.totals[key]} />
       </tr>
     </tbody>
   );
@@ -143,8 +224,11 @@ export function DocumentQueryPage() {
     return true;
   });
   const book = documentBookGroups(rows);
-  const taxCodes = taxCodesFor(rows);
-  const columnCount = 3 + AMOUNT_COLUMNS.length + taxCodes.length;
+  const showTaxDetail = isModuleEnabled(snapshot.settings, 'document-book-detail');
+  const taxCodes = showTaxDetail ? taxCodesFor(rows) : [];
+  const hasResidual = showTaxDetail && hasResidualTaxes(rows);
+  const taxColumnCount = showTaxDetail ? taxCodes.length + (hasResidual ? 1 : 0) : 1;
+  const columnCount = 3 + BOOK_COLUMNS_BEFORE_TAX.length + taxColumnCount + BOOK_COLUMNS_AFTER_TAX.length;
   const typeLabel = typeVc === 'C' ? 'Compras' : typeVc === 'V' ? 'Ventas' : 'Compras y Ventas';
 
   const handleDownload = () => {
@@ -254,14 +338,19 @@ export function DocumentQueryPage() {
                   <th className="px-4 py-3 text-left">Folio</th>
                   <th className="px-4 py-3 text-left">Fecha</th>
                   <th className="px-4 py-3 text-left">RUT / Entidad</th>
-                  {AMOUNT_COLUMNS.map((column) => (
+                  {BOOK_COLUMNS_BEFORE_TAX.map((column) => (
                     <th key={column.key} className="px-4 py-3 text-right">
                       {column.label}
                     </th>
                   ))}
-                  {taxCodes.map((code) => (
-                    <th key={code} className="px-4 py-3 text-right">
-                      Imp. {code}
+                  {showTaxDetail ? (
+                    <TaxHeaders taxCodes={taxCodes} hasResidual={hasResidual} />
+                  ) : (
+                    <th className="px-4 py-3 text-right">Otros impuestos (+)</th>
+                  )}
+                  {BOOK_COLUMNS_AFTER_TAX.map((column) => (
+                    <th key={column.key} className="px-4 py-3 text-right">
+                      {column.label}
                     </th>
                   ))}
                 </tr>
@@ -273,6 +362,8 @@ export function DocumentQueryPage() {
                       key={group.documentTypeId}
                       group={group}
                       taxCodes={taxCodes}
+                      showTaxDetail={showTaxDetail}
+                      hasResidual={hasResidual}
                       columnCount={columnCount}
                     />
                   ))}
@@ -281,8 +372,26 @@ export function DocumentQueryPage() {
                       <td colSpan={3} className="px-4 py-3 text-right uppercase">
                         Total general
                       </td>
-                      <SubtotalCells totals={book.totals} />
-                      <TaxCells rows={rows} taxCodes={taxCodes} />
+                      <BookAmountCells
+                        columns={BOOK_COLUMNS_BEFORE_TAX}
+                        valueFor={(key) => book.totals[key]}
+                        className="px-4 py-3 text-right"
+                      />
+                      {showTaxDetail ? (
+                        <>
+                          <TaxCells rows={rows} taxCodes={taxCodes} className="px-4 py-3 text-right" />
+                          {hasResidual && (
+                            <td className="px-4 py-3 text-right">{money(residualTaxesFor(rows))}</td>
+                          )}
+                        </>
+                      ) : (
+                        <td className="px-4 py-3 text-right">{money(book.totals.plusOthTax)}</td>
+                      )}
+                      <BookAmountCells
+                        columns={BOOK_COLUMNS_AFTER_TAX}
+                        valueFor={(key) => book.totals[key]}
+                        className="px-4 py-3 text-right"
+                      />
                     </tr>
                   </tfoot>
                 </>

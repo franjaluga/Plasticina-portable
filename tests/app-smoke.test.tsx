@@ -127,7 +127,7 @@ describe('recorrido de vistas de la aplicación', () => {
     const inicial = servicio.getSnapshot() as Snapshot;
     const anio = inicial.settings.workingYear;
     servicio.setUtmYear({ year: anio, values: { 1: '70000', 2: '71000' } });
-    const { container } = renderizar('/system/config');
+    const { container } = renderizar('/system/config?tab=tributario&sub=utm');
 
     await waitFor(() => expect(container.textContent).toContain('70000'));
     expect(screen.getByRole('button', { name: 'Editar UTM' })).toBeTruthy();
@@ -199,13 +199,15 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('sistemas@tributacion-nacional.cl');
     expect(screen.getByRole('link', { name: /Ingresar documentos manualmente/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Nuevo asiento contable manual/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Nuevo Asiento contable automatizado/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Asientos Rápidos/ })).toBeTruthy();
   });
 
   it('permite deshabilitar un módulo desde configuración y bloquea su ruta', async () => {
-    const { unmount } = renderizar('/system/config');
+    const { unmount, container } = renderizar('/system/config?tab=modulos');
 
     await waitFor(() => expect(screen.getByText('Módulos habilitados')).toBeTruthy());
+    expect(container.textContent).toContain('Empresa activa');
+    expect(container.textContent).toContain('Año de trabajo');
     fireEvent.click(screen.getByRole('checkbox', { name: /Libro de Caja 14D/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar módulos' }));
 
@@ -219,13 +221,124 @@ describe('recorrido de vistas de la aplicación', () => {
     await waitFor(() => expect(screen.getByText('Módulo deshabilitado')).toBeTruthy());
   });
 
+  it('mantiene Asientos Rápidos disponible y filtra sus opciones por módulo', async () => {
+    servicio.setEnabledModules({ modules: ['documents'] });
+
+    const inicio = renderizar('/');
+    await waitFor(() => expect(inicio.container.textContent).toContain('1. Ingreso Manual'));
+    expect(inicio.container.textContent).toContain('Asientos Rápidos');
+    inicio.unmount();
+
+    const indice = renderizar('/accounting/quick-journals');
+    await waitFor(() => expect(indice.container.textContent).toContain('Sin asientos rápidos configurados'));
+    expect(indice.container.textContent).not.toContain('Configurar UTM');
+    expect(indice.container.textContent).not.toContain('Abrir centralización IVA');
+    indice.unmount();
+
+    renderizar('/accounting/quick-journals/iva');
+    await waitFor(() => expect(screen.getByText('Módulo deshabilitado')).toBeTruthy());
+  });
+
+  it('muestra el detalle de impuestos y resta notas de crédito en el libro', async () => {
+    const anio = servicio.getSnapshot().settings.workingYear;
+    servicio.setEnabledModules({ modules: ['documents', 'document-book-detail'] });
+    servicio.createDocument({
+      monthRegister: 12,
+      yearRegister: anio,
+      typeVc: 'V',
+      rut: '11111111-1',
+      entityName: 'Cliente Prueba',
+      documentTypeId: 33,
+      folio: 1,
+      date: `${anio}-12-01`,
+      net: 100000,
+      exempt: 0,
+      vatRec: 19000,
+      vatNoRec: 0,
+      plusOthTax: 5000,
+      minusOthTax: 0,
+      total: 124000,
+      otherTaxes: [{ code: '24', rate: 31.5, amount: 5000 }],
+    });
+    servicio.createDocument({
+      monthRegister: 12,
+      yearRegister: anio,
+      typeVc: 'V',
+      rut: '11111111-1',
+      entityName: 'Cliente Prueba',
+      documentTypeId: 61,
+      folio: 2,
+      date: `${anio}-12-02`,
+      net: 100000,
+      exempt: 0,
+      vatRec: 19000,
+      vatNoRec: 0,
+      plusOthTax: 0,
+      minusOthTax: 0,
+      total: 119000,
+    });
+
+    const conDetalle = renderizar(`/accounting/documents/query?month=12&year=${anio}`);
+    await waitFor(() => expect(conDetalle.container.textContent).toContain('Imp. 24'));
+    expect(conDetalle.container.textContent).not.toContain('Otros impuestos (+)');
+
+    const nota = screen.getByRole('link', { name: '2' }).closest('tr');
+    expect(nota?.textContent).toContain('-$100.000');
+    expect(nota?.textContent).toContain('-$19.000');
+    expect(nota?.textContent).toContain('-$119.000');
+    conDetalle.unmount();
+
+    servicio.setEnabledModules({ modules: ['documents'] });
+    const sinDetalle = renderizar(`/accounting/documents/query?month=12&year=${anio}`);
+    await waitFor(() => expect(sinDetalle.container.textContent).toContain('Otros impuestos (+)'));
+    expect(sinDetalle.container.textContent).not.toContain('Imp. 24');
+  });
+
+  it('deja la UTM solo en configuración aunque el módulo esté habilitado', async () => {
+    servicio.setEnabledModules({ modules: ['utm'] });
+
+    const indice = renderizar('/accounting/quick-journals');
+    await waitFor(() => expect(indice.container.textContent).toContain('Sin asientos rápidos configurados'));
+    expect(indice.container.textContent).not.toContain('Configurar UTM');
+    expect(indice.container.textContent).not.toContain('Abrir centralización IVA');
+    indice.unmount();
+
+    renderizar('/system/config?tab=tributario&sub=utm');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editar UTM' })).toBeTruthy());
+  });
+
+  it('no muestra la tarjeta UTM en Asientos Rápidos aunque IVA habilite el módulo UTM', async () => {
+    servicio.setEnabledModules({ modules: ['quick-journals'] });
+
+    const indice = renderizar('/accounting/quick-journals');
+    await waitFor(() => expect(indice.container.textContent).toContain('Abrir centralización IVA'));
+    expect(screen.queryByRole('link', { name: 'Configurar UTM' })).toBeNull();
+  });
+
+  it('oculta la UTM cuando otros módulos tributarios están activos sin el módulo UTM', async () => {
+    servicio.setEnabledModules({ modules: ['documents'] });
+
+    const { container } = renderizar('/system/config?tab=tributario&sub=utm');
+    await waitFor(() => expect(container.textContent).toContain('Patrones configurados'));
+    expect(screen.queryByRole('button', { name: 'Editar UTM' })).toBeNull();
+  });
+
+  it('abre Asientos Rápidos sin opciones cuando no hay módulos tributarios', async () => {
+    servicio.setEnabledModules({ modules: ['manual-journals'] });
+
+    const indice = renderizar('/accounting/quick-journals');
+    await waitFor(() => expect(indice.container.textContent).toContain('Sin asientos rápidos configurados'));
+    expect(indice.container.textContent).not.toContain('Configurar UTM');
+    expect(indice.container.textContent).not.toContain('Abrir centralización IVA');
+  });
+
   it('oculta accesos de módulos deshabilitados en el inicio y en reportes', async () => {
     servicio.setEnabledModules({ modules: ['manual-journals'] });
     const inicio = renderizar('/');
 
     await waitFor(() => expect(inicio.container.textContent).toContain('1. Asientos contables'));
     expect(inicio.container.textContent).toContain('Nuevo asiento contable manual');
-    expect(inicio.container.textContent).not.toContain('Nuevo Asiento contable automatizado');
+    expect(inicio.container.textContent).toContain('Asientos Rápidos');
     expect(inicio.container.textContent).not.toContain('Importador');
     expect(inicio.container.textContent).not.toContain('Reportes y Análisis');
 

@@ -33,15 +33,13 @@ export function WelcomePage() {
   const pendingCount = pendingDocuments(snapshot).length;
   const documentsEnabled = isModuleEnabled(snapshot.settings, 'documents');
   const manualJournalsEnabled = isModuleEnabled(snapshot.settings, 'manual-journals');
-  const quickJournalsEnabled = isModuleEnabled(snapshot.settings, 'quick-journals');
-  const showIngreso = documentsEnabled || manualJournalsEnabled || quickJournalsEnabled;
   const showImportador = documentsEnabled;
   const showReportes = hubModules().some((module) => isModuleEnabled(snapshot.settings, module.id));
-  const cardCount = Number(showIngreso) + Number(showImportador) + Number(showReportes);
+  const cardCount = 1 + Number(showImportador) + Number(showReportes);
   const gridClass = cardCount >= 3 ? 'md:grid-cols-3' : cardCount === 2 ? 'md:grid-cols-2' : 'md:grid-cols-1';
-  const ingressNumber = showIngreso ? 1 : 0;
-  const importNumber = showImportador ? ingressNumber + 1 : 0;
-  const reportNumber = showReportes ? ingressNumber + Number(showImportador) + 1 : 0;
+  const ingressNumber = 1;
+  const importNumber = showImportador ? 2 : 0;
+  const reportNumber = showReportes ? 1 + Number(showImportador) + 1 : 0;
   const minYear = owner?.startYear ?? snapshot.settings.workingYear;
   const maxYear = Math.max(currentYear() + 1, snapshot.settings.workingYear, minYear);
   const years: SelectOption[] = yearOptions(minYear, maxYear)
@@ -159,23 +157,8 @@ export function WelcomePage() {
         <p className="text-sm text-slate-500 mt-1">Selecciona una opción para gestionar tu contabilidad</p>
       </div>
 
-      {cardCount === 0 ? (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
-          <h2 className="text-base font-bold text-amber-900">No hay módulos habilitados</h2>
-          <p className="mt-2 text-xs text-amber-800">
-            Activa al menos un módulo en Configuración para comenzar a usar la aplicación.
-          </p>
-          <Link
-            to="/system/config"
-            className="mt-4 inline-block rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700"
-          >
-            Abrir Configuración
-          </Link>
-        </div>
-      ) : (
-        <div className={`grid grid-cols-1 ${gridClass} gap-6`}>
-          {showIngreso && (
-            <div className="group p-6 bg-white border border-slate-200 rounded-2xl hover:border-indigo-500 hover:shadow-lg transition text-left flex flex-col justify-between">
+      <div className={`grid grid-cols-1 ${gridClass} gap-6`}>
+        <div className="group p-6 bg-white border border-slate-200 rounded-2xl hover:border-indigo-500 hover:shadow-lg transition text-left flex flex-col justify-between">
               <div>
                 <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4 group-hover:bg-indigo-600 group-hover:text-on-accent transition">
                   <Icon name="edit" className="w-6 h-6" />
@@ -186,7 +169,9 @@ export function WelcomePage() {
                 <p className="text-xs text-slate-500 leading-relaxed mb-4">
                   {documentsEnabled
                     ? 'Registro individual de documentos V/C y creación de asientos contables.'
-                    : 'Creación de asientos manuales y centralizaciones automáticas.'}
+                    : manualJournalsEnabled
+                      ? 'Creación de asientos contables manuales.'
+                      : 'Acceso a centralizaciones automáticas y asientos rápidos.'}
                 </p>
               </div>
               <div className="space-y-2">
@@ -206,17 +191,14 @@ export function WelcomePage() {
                     <span>Nuevo asiento contable manual</span> →
                   </Link>
                 )}
-                {quickJournalsEnabled && (
-                  <Link
-                    to="/accounting/quick-journals"
-                    className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
-                  >
-                    <span>Nuevo Asiento contable automatizado</span> →
-                  </Link>
-                )}
+                <Link
+                  to="/accounting/quick-journals"
+                  className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
+                >
+                  <span>Asientos Rápidos</span> →
+                </Link>
               </div>
             </div>
-          )}
 
           {showImportador && (
             <Link
@@ -257,15 +239,14 @@ export function WelcomePage() {
               </span>
             </Link>
           )}
-        </div>
-      )}
+      </div>
 
       <div className="mt-8 pt-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-400">
         <p>Sistema Contable v{APP_VERSION}</p>
         <div className="flex items-center space-x-4">
           <span>Desarrollado para gestión contable eficiente</span>
           <Link
-            to="/system/config"
+            to="/system/config?tab=modulos"
             className="font-semibold text-indigo-600 hover:text-indigo-800 transition inline-flex items-center space-x-1"
             title="Configuración del sistema"
           >

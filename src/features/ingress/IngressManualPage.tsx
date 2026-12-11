@@ -33,7 +33,7 @@ export function IngressManualPage() {
             <p className="text-sm text-slate-600">
               Los módulos de ingreso y asientos manuales están deshabilitados en Configuración.
             </p>
-            <Link to="/system/config" className="mt-4 inline-block text-xs font-semibold text-indigo-600 hover:underline">
+            <Link to="/system/config?tab=modulos" className="mt-4 inline-block text-xs font-semibold text-indigo-600 hover:underline">
               Abrir Configuración
             </Link>
           </CardBody>

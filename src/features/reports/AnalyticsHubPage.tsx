@@ -348,7 +348,7 @@ export function AnalyticsHubPage() {
             Activa al menos un módulo de reportes en Configuración para verlo aquí.
           </p>
           <Link
-            to="/system/config"
+            to="/system/config?tab=modulos"
             className="mt-4 inline-block rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700"
           >
             Abrir Configuración

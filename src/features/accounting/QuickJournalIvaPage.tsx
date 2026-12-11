@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, CardBody, CardHeader, Modal, PageHeader } from '../../components';
+import { Card, CardBody, CardHeader, EmptyState, Modal, PageHeader } from '../../components';
 import { money, monthName, yearOptions } from '../../lib/format';
+import { isModuleEnabled } from '../../lib/modules';
 import { activeOwner, accountsFor } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import type { QuickJournalMonth, QuickJournalOverview, QuickJournalPreview } from '../../types/api';
@@ -44,10 +45,11 @@ export function QuickJournalIvaPage() {
   const [action, setAction] = useState<PendingAction | null>(null);
 
   const owner = snapshot ? activeOwner(snapshot) : null;
+  const moduleEnabled = snapshot ? isModuleEnabled(snapshot.settings, 'quick-journals') : true;
   const selectedYear = year ?? snapshot?.settings.workingYear ?? new Date().getFullYear();
 
   useEffect(() => {
-    if (!owner) {
+    if (!owner || !moduleEnabled) {
       setOverview(null);
       return;
     }
@@ -60,7 +62,7 @@ export function QuickJournalIvaPage() {
     return () => {
       cancelled = true;
     };
-  }, [owner?.id, selectedYear]);
+  }, [owner?.id, selectedYear, moduleEnabled]);
 
   useEffect(() => {
     if (!owner || !overview || selectedMonth === null) {
@@ -80,6 +82,25 @@ export function QuickJournalIvaPage() {
   }, [owner?.id, overview, selectedMonth, selectedYear]);
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
+
+  if (!moduleEnabled) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        <EmptyState
+          title="Centralización IVA no configurada"
+          description="Habilita el módulo Centralización IVA en Configuración para usar este asiento rápido."
+          action={
+            <Link
+              to="/system/config?tab=modulos"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              Abrir Configuración
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
 
   const minYear = owner?.startYear ?? selectedYear;
   const maxYear = Math.max(selectedYear, snapshot.settings.workingYear, new Date().getFullYear(), minYear);
@@ -148,7 +169,7 @@ export function QuickJournalIvaPage() {
           </select>
         </label>
         <Link
-          to="/system/config"
+          to="/system/config?tab=tributario&sub=utm"
           className="px-3 py-2 text-xs font-semibold text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50"
         >
           Configurar UTM
@@ -412,7 +433,7 @@ interface MonthActionsProps {
 function MonthActions({ month, busy, onCreate, onRegenerate, onDelete }: MonthActionsProps) {
   if (month.status === 'falta_utm') {
     return (
-      <Link to="/system/config" className="font-semibold text-indigo-600 hover:underline">
+      <Link to="/system/config?tab=tributario&sub=utm" className="font-semibold text-indigo-600 hover:underline">
         Configurar UTM
       </Link>
     );

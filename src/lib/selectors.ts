@@ -125,6 +125,18 @@ export function documentRows(snapshot: Snapshot): DocumentRow[] {
 }
 
 const BOOK_AMOUNT_KEYS = ['net', 'exempt', 'vatRec', 'vatNoRec', 'plusOthTax', 'minusOthTax', 'total'] as const;
+const CREDIT_NOTE_DOCTYPES = new Set([61, 112]);
+
+export function isCreditNoteDocument(document: Pick<VcDocument, 'documentTypeId'>): boolean {
+  return CREDIT_NOTE_DOCTYPES.has(document.documentTypeId);
+}
+
+export function signedBookAmount(
+  document: Pick<VcDocument, 'documentTypeId'>,
+  amount: number,
+): number {
+  return isCreditNoteDocument(document) ? -amount : amount;
+}
 
 function emptyBookTotals(): DocumentBookTotals {
   return { net: 0, exempt: 0, vatRec: 0, vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 0 };
@@ -159,8 +171,9 @@ export function documentBookGroups(rows: DocumentRow[]): DocumentBook {
       );
       group.rows.forEach((row) => {
         BOOK_AMOUNT_KEYS.forEach((key) => {
-          group.totals[key] += row[key];
-          totals[key] += row[key];
+          const amount = signedBookAmount(row, row[key]);
+          group.totals[key] += amount;
+          totals[key] += amount;
         });
       });
       roundBookTotals(group.totals);

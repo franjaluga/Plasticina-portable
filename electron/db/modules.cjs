@@ -2,6 +2,8 @@
 
 const MODULE_IDS = [
   'documents',
+  'document-book-detail',
+  'utm',
   'tax-balance',
   'quick-journals',
   'cash-book',
@@ -17,6 +19,7 @@ const MODULE_IDS = [
 ];
 
 const MODULE_DEPENDENCIES = {
+  'quick-journals': ['utm'],
   'financial-ratios': ['niif-financial-position', 'niif-income-statement'],
 };
 

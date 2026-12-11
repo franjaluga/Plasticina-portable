@@ -2,6 +2,8 @@ import type { Settings } from '../types/api';
 
 export type AppModuleId =
   | 'documents'
+  | 'document-book-detail'
+  | 'utm'
   | 'tax-balance'
   | 'quick-journals'
   | 'cash-book'
@@ -72,6 +74,22 @@ export const MODULES: AppModuleDefinition[] = [
     hub: true,
   },
   {
+    id: 'document-book-detail',
+    group: 'tributario',
+    label: 'Detalle de libro de compras y ventas',
+    description: 'Muestra una columna por impuesto en el libro y CSV, en reemplazo de Otros impuestos (+).',
+    routes: [],
+    hub: false,
+  },
+  {
+    id: 'utm',
+    group: 'tributario',
+    label: 'UTM por mes',
+    description: 'Configuración mensual de la UTM para reajustar remanentes de IVA.',
+    routes: [],
+    hub: false,
+  },
+  {
     id: 'tax-balance',
     group: 'tributario',
     label: 'Balance tributario 8 columnas',
@@ -84,7 +102,7 @@ export const MODULES: AppModuleDefinition[] = [
     group: 'tributario',
     label: 'Centralización IVA',
     description: 'Asiento rápido mensual de IVA con remanente y reajuste por UTM.',
-    routes: ['/accounting/quick-journals'],
+    routes: ['/accounting/quick-journals/iva'],
     hub: false,
   },
   {
@@ -171,6 +189,7 @@ export const MODULES: AppModuleDefinition[] = [
 ];
 
 const MODULE_DEPENDENCIES: Partial<Record<AppModuleId, AppModuleId[]>> = {
+  'quick-journals': ['utm'],
   'financial-ratios': ['niif-financial-position', 'niif-income-statement'],
 };
 
@@ -220,6 +239,10 @@ export function isModuleEnabled(settings: Settings | null | undefined, id: AppMo
 
 export function modulesForGroup(group: AppModuleGroupId): AppModuleDefinition[] {
   return MODULES.filter((module) => module.group === group);
+}
+
+export function isGroupEnabled(settings: Settings | null | undefined, group: AppModuleGroupId): boolean {
+  return modulesForGroup(group).some((module) => isModuleEnabled(settings, module.id));
 }
 
 export function presetModules(preset: ModulePreset): AppModuleId[] {
