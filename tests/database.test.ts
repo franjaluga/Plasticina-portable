@@ -100,6 +100,18 @@ describe('servicio de base de datos', () => {
       .toBe(true);
   });
 
+  it('genera una plantilla de asientos con un único aporte inicial de caja contra capital', () => {
+    const csv = servicio.exportCsv({ kind: 'journal-import-template' }) as string;
+    const lines = csv.replace(/^\uFEFF/, '').split('\r\n');
+
+    expect(lines).toEqual([
+      'N° Asiento;Fecha;Glosa / Descripción;Código Cuenta;Nombre Cuenta;Debe;Haber',
+      '1;01/01/2026;Aporte inicial;1010101;CAJA;500000;0',
+      '1;01/01/2026;Aporte inicial;3010100;CAPITAL;0;500000',
+    ]);
+    expect(csv).not.toContain('Asiento de ejemplo');
+  });
+
   it('crea una empresa con el plan pdc-otro-ejemplo y sus patrones', () => {
     const anio = inicial.settings.workingYear;
     const conEjemplo = servicio.createOwner({

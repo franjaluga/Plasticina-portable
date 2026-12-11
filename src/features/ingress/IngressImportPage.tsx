@@ -185,7 +185,7 @@ export function IngressImportPage() {
               Carga asientos desde CSV con validación, revisión previa y confirmación antes de guardar.
             </p>
             <p className="mt-4 text-[11px] text-slate-400">
-              La plantilla incluye las columnas requeridas y ejemplos con cuentas del plan actual.
+              La plantilla incluye las columnas requeridas y un asiento de ejemplo con cuentas del plan actual.
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
               <button

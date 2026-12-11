@@ -4374,28 +4374,14 @@ function createService(db) {
     if (!owner) return rows;
     const accounts = snap.accounts.filter((account) => account.ownerId === owner.id);
     if (accounts.length < 2) return rows;
-    const year = Number(snap.settings.workingYear) || workingYear();
-    let month = owner.startYear === year ? owner.startMonth : 1;
-    let openMonth = null;
-    for (let cursor = month; cursor <= 12; cursor += 1) {
-      if (!periodsRepo.isClosed(db, owner.id, year, cursor)) {
-        openMonth = cursor;
-        break;
-      }
-    }
-    month = openMonth || month;
-    const cash = accounts.find((account) => account.category === 'activo' && /CAJA|BANCO/i.test(account.name)) || accounts[0];
-    const other = accounts.find((account) => account.code !== cash.code);
-    if (!other) return rows;
-    const income = accounts.find((account) => account.code !== cash.code && account.category === 'ganancia') || other;
-    const expense = accounts.find((account) => account.code !== cash.code && account.category === 'perdida') || other;
-    const dateOne = utils.makeIso(year, month, 15);
-    const dateTwo = utils.makeIso(year, month, 20);
-    if (!dateOne || !dateTwo) return rows;
-    rows.push(['1', utils.formatDate(dateOne), 'Asiento de ejemplo 1', cash.code, cash.name, 100000, 0]);
-    rows.push(['1', utils.formatDate(dateOne), 'Asiento de ejemplo 1', income.code, income.name, 0, 100000]);
-    rows.push(['2', utils.formatDate(dateTwo), 'Asiento de ejemplo 2', expense.code, expense.name, 25000, 0]);
-    rows.push(['2', utils.formatDate(dateTwo), 'Asiento de ejemplo 2', cash.code, cash.name, 0, 25000]);
+    const cash = accounts.find((account) => account.category === 'activo' && account.name.trim().toUpperCase() === 'CAJA')
+      || accounts.find((account) => account.category === 'activo' && /CAJA|BANCO/i.test(account.name));
+    const capital = accounts.find((account) => account.category === 'patrimonio' && account.name.trim().toUpperCase() === 'CAPITAL')
+      || accounts.find((account) => account.category === 'patrimonio' && /CAPITAL/i.test(account.name));
+    if (!cash || !capital) return rows;
+    const date = utils.formatDate('2026-01-01');
+    rows.push(['1', date, 'Aporte inicial', cash.code, cash.name, 500000, 0]);
+    rows.push(['1', date, 'Aporte inicial', capital.code, capital.name, 0, 500000]);
     return rows;
   }
 
