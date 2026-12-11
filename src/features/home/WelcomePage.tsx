@@ -180,7 +180,7 @@ export function WelcomePage() {
                     to="/ingress/manual"
                     className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
                   >
-                    <span>Ingresar documentos manualmente</span> →
+                    <span>Ingresar nuevo documento manualmente</span> →
                   </Link>
                 )}
                 {manualJournalsEnabled && (
@@ -188,14 +188,14 @@ export function WelcomePage() {
                     to="/accounting/manual-journals/create"
                     className="w-full text-xs font-semibold bg-indigo-600 text-on-accent p-2.5 rounded-lg hover:bg-indigo-700 transition flex items-center justify-between"
                   >
-                    <span>Nuevo asiento contable manual</span> →
+                    <span>Ingresar nuevo asiento contable manual</span> →
                   </Link>
                 )}
                 <Link
                   to="/accounting/quick-journals"
                   className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
                 >
-                  <span>Asientos Rápidos</span> →
+                  <span>Ingresar nuevo asiento Rápidos</span> →
                 </Link>
               </div>
             </div>
@@ -210,7 +210,7 @@ export function WelcomePage() {
                   <Icon name="upload" className="w-6 h-6" />
                 </div>
                 <h2 className="font-bold text-slate-800 group-hover:text-indigo-600 transition text-base mb-1">
-                  {importNumber}. Importador
+                  {importNumber}. Importadores
                 </h2>
                 <p className="text-xs text-slate-500 leading-relaxed">Carga masiva de documentos mediante archivos CSV.</p>
               </div>
