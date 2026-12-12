@@ -52,9 +52,12 @@ export function SystemJournalsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryString = searchParams.toString();
   const [filters, setFilters] = useState<Filters>(() => filtersFromQuery(queryString));
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
 
   useEffect(() => {
     setFilters(filtersFromQuery(queryString));
+    setPage(1);
   }, [queryString]);
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
@@ -95,6 +98,20 @@ export function SystemJournalsPage() {
     }
     return true;
   });
+
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * pageSize;
+  const pageRows = rows.slice(pageStart, pageStart + pageSize);
+  const firstVisible = total === 0 ? 0 : pageStart + 1;
+  const lastVisible = Math.min(pageStart + pageSize, total);
+  const navButtonClass = (disabled: boolean) =>
+    `rounded-lg border px-2.5 py-1.5 font-semibold shadow-sm ${
+      disabled
+        ? 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400'
+        : 'border-gray-300 bg-white text-slate-700 hover:bg-slate-50'
+    }`;
 
   const columns: DataTableColumn<JournalRow>[] = [
     {
@@ -324,10 +341,76 @@ export function SystemJournalsPage() {
 
       <DataTable
         columns={columns}
-        rows={rows}
+        rows={pageRows}
         keyOf={(row) => row.id}
         emptyMessage="No se encontraron asientos contables con los filtros seleccionados."
       />
+
+      {total > 0 && (
+        <div className="mt-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-3 text-slate-600">
+            <span aria-live="polite">
+              Mostrando <strong>{firstVisible}</strong>–<strong>{lastVisible}</strong> de <strong>{total}</strong>{' '}
+              {total === 1 ? 'asiento' : 'asientos'}
+            </span>
+            <label className="flex items-center gap-2 text-slate-500">
+              <span>Filas</span>
+              <select
+                aria-label="Filas por página"
+                className={`${inputClass} w-20`}
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.currentTarget.value));
+                  setPage(1);
+                }}
+              >
+                {[25, 50, 100].map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage(1)}
+              className={navButtonClass(safePage <= 1)}
+            >
+              Primera
+            </button>
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage(Math.max(1, safePage - 1))}
+              className={navButtonClass(safePage <= 1)}
+            >
+              Anterior
+            </button>
+            <span className="px-2 font-semibold text-slate-600">
+              Página {safePage} de {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage(Math.min(totalPages, safePage + 1))}
+              className={navButtonClass(safePage >= totalPages)}
+            >
+              Siguiente
+            </button>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage(totalPages)}
+              className={navButtonClass(safePage >= totalPages)}
+            >
+              Última
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
