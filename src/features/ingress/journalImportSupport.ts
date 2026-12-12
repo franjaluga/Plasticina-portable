@@ -23,6 +23,7 @@ export const EMPTY_JOURNAL_PREVIEW: JournalImportPreview = {
   notices: [],
   totalDebit: 0,
   totalCredit: 0,
+  missingAccounts: [],
 };
 
 export function canonical(value: string): string {
@@ -110,6 +111,7 @@ export function isRequiredHeader(header: string): boolean {
 export function useJournalImportValidation(
   rows: JournalImportRow[],
   initial: JournalImportPreview,
+  createMissingAccounts: boolean,
   onError: (message: string) => void,
 ) {
   const [validation, setValidation] = useState<JournalImportValidation>({
@@ -120,6 +122,7 @@ export function useJournalImportValidation(
     notices: initial.notices,
     totalDebit: initial.totalDebit,
     totalCredit: initial.totalCredit,
+    missingAccounts: initial.missingAccounts ?? [],
   });
   const [validating, setValidating] = useState(false);
   const [tick, setTick] = useState(0);
@@ -144,12 +147,13 @@ export function useJournalImportValidation(
         notices: initial.notices,
         totalDebit: 0,
         totalCredit: 0,
+        missingAccounts: [],
       });
       return;
     }
     setValidating(true);
     const timer = setTimeout(() => {
-      api.validateJournalImport({ rows: cleanRows(rows) })
+      api.validateJournalImport({ rows: cleanRows(rows), createMissingAccounts })
         .then((result) => {
           if (sequence.current !== id) return;
           setValidation(result);
@@ -162,7 +166,7 @@ export function useJournalImportValidation(
         });
     }, 250);
     return () => clearTimeout(timer);
-  }, [rows, initial, tick]);
+  }, [rows, initial, tick, createMissingAccounts]);
 
   return {
     validation,

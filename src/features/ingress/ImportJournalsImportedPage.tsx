@@ -62,7 +62,7 @@ export function ImportJournalsImportedPage() {
           ) : null}
 
           <div className="mt-6 flex flex-wrap gap-2">
-            <Link to="/reports/journals" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+            <Link to="/reports/journals" className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
               Ver libro de asientos
             </Link>
             <Link to="/ingress/import/asientos" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">

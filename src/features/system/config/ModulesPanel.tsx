@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Card, CardBody, CardHeader } from '../../../components';
 import {
   ALL_MODULE_IDS,
+  DEFAULT_MODULE_IDS,
   MODULE_GROUPS,
   dependenciesFor,
   expandModules,
@@ -18,7 +19,7 @@ function sameModules(left: AppModuleId[], right: AppModuleId[]) {
 
 export function ModulesPanel() {
   const { snapshot, run, busy, flash } = useApp();
-  const enabled = snapshot ? settingsEnabledModules(snapshot.settings) : [...ALL_MODULE_IDS];
+  const enabled = snapshot ? settingsEnabledModules(snapshot.settings) : [...DEFAULT_MODULE_IDS];
   const enabledKey = enabled.join('|');
   const [selected, setSelected] = useState<AppModuleId[]>(enabled);
 

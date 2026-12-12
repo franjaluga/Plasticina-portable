@@ -3,13 +3,14 @@ import { Icon, PageHeader } from '../../components';
 import { isModuleEnabled } from '../../lib/modules';
 import { activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
+import { ContaRjPanel } from './config/ContaRjPanel';
 import { DatabaseUtilitiesPanel } from './config/DatabaseUtilitiesPanel';
 import { ModulesPanel } from './config/ModulesPanel';
 import { PeriodsPanel } from './config/PeriodsPanel';
 import { UtmPanel } from './config/UtmPanel';
 import { TaxPatternsPanel } from './TaxPatternsPanel';
 
-type ConfigTab = 'modulos' | 'tributario' | 'periodos' | 'utilidades';
+type ConfigTab = 'modulos' | 'tributario' | 'periodos' | 'utilidades' | 'compatibilidad';
 type TaxSubTab = 'utm' | 'patrones';
 
 const TAB_LABELS: Record<ConfigTab, string> = {
@@ -17,9 +18,10 @@ const TAB_LABELS: Record<ConfigTab, string> = {
   tributario: 'Tributario',
   periodos: 'Períodos',
   utilidades: 'Utilidades BBDD',
+  compatibilidad: 'Utilidades adicionales',
 };
 
-const CONFIG_TABS: ConfigTab[] = ['modulos', 'tributario', 'periodos', 'utilidades'];
+const CONFIG_TABS: ConfigTab[] = ['modulos', 'tributario', 'periodos', 'compatibilidad', 'utilidades'];
 
 function isConfigTab(value: string | null): value is ConfigTab {
   return value !== null && CONFIG_TABS.includes(value as ConfigTab);
@@ -35,18 +37,24 @@ export function SystemConfigPage() {
   const utmEnabled = isModuleEnabled(snapshot.settings, 'utm');
   const patternsEnabled = isModuleEnabled(snapshot.settings, 'documents');
   const tributarioEnabled = utmEnabled || patternsEnabled;
+  const contaRjEnabled = isModuleEnabled(snapshot.settings, 'conta-rj-import');
 
   const rawTab = searchParams.get('tab');
-  const activeTab: ConfigTab = rawTab === 'tributario' && !tributarioEnabled
-    ? 'modulos'
-    : isConfigTab(rawTab)
-      ? rawTab
-      : 'modulos';
+  const activeTab: ConfigTab = isConfigTab(rawTab) && rawTab !== 'tributario' && rawTab !== 'compatibilidad'
+    ? rawTab
+    : rawTab === 'compatibilidad' && contaRjEnabled
+      ? 'compatibilidad'
+      : rawTab === 'tributario' && tributarioEnabled
+        ? 'tributario'
+        : 'modulos';
   const activeSub: TaxSubTab = patternsEnabled && (!utmEnabled || searchParams.get('sub') === 'patrones')
     ? 'patrones'
     : 'utm';
 
-  const visibleTabs = CONFIG_TABS.filter((tab) => tab !== 'tributario' || tributarioEnabled);
+  const visibleTabs = CONFIG_TABS.filter((tab) => (
+    (tab !== 'tributario' || tributarioEnabled)
+    && (tab !== 'compatibilidad' || contaRjEnabled)
+  ));
 
   const selectTab = (tab: ConfigTab) => {
     const next = new URLSearchParams(searchParams);
@@ -117,6 +125,7 @@ export function SystemConfigPage() {
         {activeTab === 'modulos' && <ModulesPanel />}
         {activeTab === 'periodos' && <PeriodsPanel />}
         {activeTab === 'utilidades' && <DatabaseUtilitiesPanel />}
+        {activeTab === 'compatibilidad' && <ContaRjPanel />}
         {activeTab === 'tributario' && (
           <div className="space-y-4">
             {utmEnabled && patternsEnabled && (

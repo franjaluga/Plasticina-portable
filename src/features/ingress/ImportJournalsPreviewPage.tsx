@@ -40,12 +40,13 @@ export function ImportJournalsPreviewPage() {
   const [stored] = useState(readStored);
   const [rows, setRows] = useState<JournalImportRow[]>(() => stored?.preview.rows ?? []);
   const [confirmError, setConfirmError] = useState('');
+  const [createMissingAccounts, setCreateMissingAccounts] = useState(false);
 
   const activeOwnerId = snapshot?.settings.activeOwnerId ?? null;
   const ownerMismatch = Boolean(stored && (stored.ownerId ?? null) !== activeOwnerId);
   const initial = stored?.preview ?? EMPTY_JOURNAL_PREVIEW;
   const headers = initial.headers;
-  const { validation, validating, revalidate } = useJournalImportValidation(rows, initial, (message) => {
+  const { validation, validating, revalidate } = useJournalImportValidation(rows, initial, createMissingAccounts, (message) => {
     flash('error', message);
   });
 
@@ -69,7 +70,7 @@ export function ImportJournalsPreviewPage() {
               <button
                 type="button"
                 onClick={() => navigate('/ingress/import/asientos')}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
               >
                 Cargar CSV de asientos
               </button>
@@ -97,7 +98,7 @@ export function ImportJournalsPreviewPage() {
   const handleConfirm = () => {
     if (!canConfirm) return;
     setConfirmError('');
-    void run('confirmJournalImport', { rows: cleanRows(rows) })
+    void run('confirmJournalImport', { rows: cleanRows(rows), createMissingAccounts })
       .then((result) => {
         sessionStorage.setItem(
           'plasticina.journalImportResult',
@@ -129,7 +130,7 @@ export function ImportJournalsPreviewPage() {
         backHref="#/ingress/import/asientos"
         backLabel="Volver a cargar archivo"
         actions={
-          <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2 py-1 rounded">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-1 rounded">
             Importación de asientos
           </span>
         }
@@ -167,6 +168,35 @@ export function ImportJournalsPreviewPage() {
         </div>
       </div>
 
+      {validation.missingAccounts.length > 0 ? (
+        <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl">
+          <p className="text-xs font-bold text-amber-800">Se crearán las siguientes cuentas conjuntamente con la importación:</p>
+          <ul className="mt-2 space-y-1 text-xs text-amber-800 list-disc pl-5">
+            {validation.missingAccounts.map((account) => (
+              <li key={account.code}>
+                <span className="font-mono font-semibold">{account.code}</span> — {account.name} ({account.category})
+                <span className="text-amber-700"> · {account.rowCount} fila{account.rowCount === 1 ? '' : 's'}</span>
+              </li>
+            ))}
+          </ul>
+          <label className="mt-3 flex items-start gap-2 text-xs text-amber-900">
+            <input
+              type="checkbox"
+              checked={createMissingAccounts}
+              onChange={(event) => {
+                setConfirmError('');
+                setCreateMissingAccounts(event.target.checked);
+              }}
+              className="mt-0.5"
+            />
+            <span>Crear estas cuentas al importar</span>
+          </label>
+          {!createMissingAccounts ? (
+            <p className="mt-2 text-[11px] text-amber-700">Marca esta opción para habilitar la importación, o corrige los códigos de cuenta en la grilla.</p>
+          ) : null}
+        </div>
+      ) : null}
+
       {Object.keys(validation.issues).length > 0 ? (
         <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl">
           <p className="text-xs font-bold text-amber-800">Problemas detectados</p>
@@ -178,7 +208,9 @@ export function ImportJournalsPreviewPage() {
         </div>
       ) : (
         <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800">
-          Todas las filas son válidas. Puedes confirmar la importación.
+          {validation.missingAccounts.length > 0
+            ? 'Las filas son válidas. Al confirmar también se crearán las cuentas faltantes indicadas.'
+            : 'Todas las filas son válidas. Puedes confirmar la importación.'}
         </div>
       )}
 
@@ -273,11 +305,17 @@ export function ImportJournalsPreviewPage() {
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-slate-500">
-          {validation.valid ? 'La importación confirmará todos los asientos en una sola transacción.' : 'Corrige o quita las filas con error para habilitar la confirmación.'}
+          {validation.valid
+            ? (validation.missingAccounts.length > 0
+              ? 'La importación creará las cuentas faltantes y confirmará los asientos en una sola transacción.'
+              : 'La importación confirmará todos los asientos en una sola transacción.')
+            : (validation.missingAccounts.length > 0 && !createMissingAccounts
+              ? 'Confirma la creación de las cuentas faltantes o corrige las filas con error.'
+              : 'Corrige o quita las filas con error para habilitar la confirmación.')}
         </p>
         <div className="flex gap-2">
           <Link to="/ingress/import/asientos" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancelar</Link>
-          <button type="button" onClick={handleConfirm} disabled={!canConfirm || busy} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+          <button type="button" onClick={handleConfirm} disabled={!canConfirm || busy} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
             {busy ? 'Importando…' : validating ? 'Validando…' : `Confirmar importación (${validation.groupCount} asientos)`}
           </button>
         </div>

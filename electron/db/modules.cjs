@@ -16,14 +16,17 @@ const MODULE_IDS = [
   'niif-financial-position',
   'niif-income-statement',
   'financial-ratios',
+  'conta-rj-import',
 ];
+
+const DISABLED_BY_DEFAULT = new Set(['conta-rj-import']);
 
 const MODULE_DEPENDENCIES = {
   'quick-journals': ['utm'],
   'financial-ratios': ['niif-financial-position', 'niif-income-statement'],
 };
 
-const DEFAULT_MODULES = [...MODULE_IDS];
+const DEFAULT_MODULES = MODULE_IDS.filter((id) => !DISABLED_BY_DEFAULT.has(id));
 
 function expandModules(ids) {
   const selected = new Set(ids);

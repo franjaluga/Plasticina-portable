@@ -888,4 +888,65 @@ describe('servicio de base de datos', () => {
     expect(reiniciado.settings.activeOwnerId).toBe(reiniciado.owners[0].id);
     expect(reiniciado.settings.utmValues?.['utm_2026_01']).toBe('69751');
   });
+
+  it('importación de asientos detecta cuentas faltantes y permite crearlas al confirmar', () => {
+    const anio = inicial.settings.workingYear;
+    const csv = [
+      'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+      `1,01/03/${anio},Asiento nuevo,9999999,Cuenta nueva importada,1000,0`,
+      `1,01/03/${anio},Asiento nuevo,1010101,Caja,0,1000`,
+    ].join('\n');
+
+    const preview = servicio.previewJournalImport({ text: csv }) as any;
+    expect(preview.valid).toBe(false);
+    expect(preview.missingAccounts).toEqual([
+      { code: '9999999', name: 'Cuenta nueva importada', category: 'ganancia', rowCount: 1 },
+    ]);
+    expect(preview.issues.general).toContain('La cuenta contable 9999999 no existe para la empresa activa.');
+
+    const validada = servicio.validateJournalImport({ rows: preview.rows, createMissingAccounts: true }) as any;
+    expect(validada.valid).toBe(true);
+    expect(validada.missingAccounts[0]).toMatchObject({ code: '9999999', name: 'Cuenta nueva importada' });
+    expect(validada.notices.join(' ')).toContain('Se creará la cuenta 9999999 - Cuenta nueva importada (ganancia)');
+
+    const confirmado = servicio.confirmJournalImport({ rows: preview.rows, createMissingAccounts: true }) as Snapshot;
+    const creada = confirmado.accounts.find((account) => account.code === '9999999');
+    expect(creada).toMatchObject({ name: 'Cuenta nueva importada', category: 'ganancia' });
+    expect(confirmado.journals).toHaveLength(1);
+    expect(confirmado.journalEntries.filter((entry) => entry.accountCode === '9999999')).toHaveLength(1);
+  });
+
+  it('importación de asientos no crea cuentas faltantes sin confirmación explícita', () => {
+    const anio = inicial.settings.workingYear;
+    const csv = [
+      'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+      `1,01/03/${anio},Asiento nuevo,9999998,Cuenta no creada,1000,0`,
+      `1,01/03/${anio},Asiento nuevo,1010101,Caja,0,1000`,
+    ].join('\n');
+    const preview = servicio.previewJournalImport({ text: csv }) as any;
+
+    expect(() => servicio.confirmJournalImport({ rows: preview.rows })).toThrow(/9999998/);
+    const despues = servicio.getSnapshot() as Snapshot;
+    expect(despues.accounts.find((account) => account.code === '9999998')).toBeUndefined();
+    expect(despues.journals).toHaveLength(0);
+  });
+
+  it('importación de asientos bloquea creación cuando el código faltante tiene nombres conflictivos', () => {
+    const anio = inicial.settings.workingYear;
+    const csv = [
+      'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+      `1,01/03/${anio},Asiento nuevo,9999997,Nombre uno,500,0`,
+      `1,01/03/${anio},Asiento nuevo,1010101,Caja,0,500`,
+      `2,02/03/${anio},Otro asiento,9999997,Nombre dos,1000,0`,
+      `2,02/03/${anio},Otro asiento,1010101,Caja,0,1000`,
+    ].join('\n');
+
+    const preview = servicio.previewJournalImport({ text: csv }) as any;
+    expect(preview.valid).toBe(false);
+    expect(preview.issues.general).toContain('El código de cuenta 9999997 aparece con nombres distintos en el archivo. Usa un solo nombre para poder crearla.');
+    expect(() => servicio.confirmJournalImport({ rows: preview.rows, createMissingAccounts: true })).toThrow(/nombres distintos/);
+    const despues = servicio.getSnapshot() as Snapshot;
+    expect(despues.accounts.find((account) => account.code === '9999997')).toBeUndefined();
+    expect(despues.journals).toHaveLength(0);
+  });
 });

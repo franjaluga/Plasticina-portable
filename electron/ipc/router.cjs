@@ -4,6 +4,7 @@ const { createService } = require('../db/service.cjs');
 
 const METHODS = [
   'getSnapshot',
+  'convertContaRj',
   'setWorkingYear',
   'setEnabledModules',
   'setCashAccounts',

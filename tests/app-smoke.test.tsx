@@ -229,6 +229,19 @@ describe('recorrido de vistas de la aplicación', () => {
     await waitFor(() => expect(screen.getByText('Módulo deshabilitado')).toBeTruthy());
   });
 
+  it('muestra las utilidades adicionales solo al habilitar ContaRJ', async () => {
+    servicio.setEnabledModules({ modules: ['documents'] });
+    const oculto = renderizar('/system/config?tab=compatibilidad');
+    await waitFor(() => expect(screen.getByText('Módulos habilitados')).toBeTruthy());
+    expect(screen.queryByRole('tab', { name: 'Utilidades adicionales' })).toBeNull();
+    oculto.unmount();
+
+    servicio.setEnabledModules({ modules: ['documents', 'conta-rj-import'] });
+    renderizar('/system/config?tab=compatibilidad');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cargar CSV de ContaRJ' })).toBeTruthy());
+    expect(screen.getByRole('tab', { name: 'Utilidades adicionales' })).toBeTruthy();
+  });
+
   it('mantiene Asientos Rápidos disponible y filtra sus opciones por módulo', async () => {
     servicio.setEnabledModules({ modules: ['documents'] });
 

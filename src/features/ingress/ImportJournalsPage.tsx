@@ -86,18 +86,18 @@ export function ImportJournalsPage() {
         }
       />
 
-      <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-6 p-4 bg-indigo-50 border border-indigo-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
             Formato de importación
           </p>
-          <p className="mt-1 text-[11px] text-blue-700">
+          <p className="mt-1 text-[11px] text-indigo-700">
             Cada asiento se agrupa por <span className="font-semibold">nasiento</span>. Las líneas del mismo asiento deben cuadrar (debe = haber) y usar una fecha del mismo mes/año.
           </p>
         </div>
         <Link
           to="/ingress/manual"
-          className="text-xs font-semibold bg-white text-blue-700 border border-blue-300 px-3 py-2 rounded-lg hover:bg-blue-50"
+          className="text-xs font-semibold bg-white text-indigo-700 border border-indigo-300 px-3 py-2 rounded-lg hover:bg-indigo-50"
         >
           Ingreso manual
         </Link>

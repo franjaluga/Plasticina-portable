@@ -341,6 +341,13 @@ export interface JournalImportRow {
   [key: string]: ImportCell | undefined;
 }
 
+export interface MissingJournalAccount {
+  code: string;
+  name: string;
+  category: Category;
+  rowCount: number;
+}
+
 export interface JournalImportPreview {
   headers: string[];
   rows: JournalImportRow[];
@@ -350,6 +357,7 @@ export interface JournalImportPreview {
   notices: string[];
   totalDebit: number;
   totalCredit: number;
+  missingAccounts: MissingJournalAccount[];
 }
 
 export interface JournalImportValidation {
@@ -360,6 +368,7 @@ export interface JournalImportValidation {
   notices: string[];
   totalDebit: number;
   totalCredit: number;
+  missingAccounts: MissingJournalAccount[];
 }
 
 export interface JournalImportResult {
@@ -387,8 +396,14 @@ export type CsvKind =
   | 'niif-income-statement'
   | 'financial-ratios';
 
+export interface ContaRjConversionResult {
+  text: string;
+  count: number;
+}
+
 export interface PlasticinaApi {
   getSnapshot(): Promise<Snapshot>;
+  convertContaRj(payload: { bytes: ArrayBuffer }): Promise<ContaRjConversionResult>;
   setWorkingYear(payload: { year: number }): Promise<Snapshot>;
   setEnabledModules(payload: { modules: string[] }): Promise<Snapshot>;
   setUtmYear(payload: { year: number; values: Record<string, string | number> }): Promise<Snapshot>;
@@ -504,8 +519,8 @@ export interface PlasticinaApi {
     year: number;
   }): Promise<Snapshot>;
   previewJournalImport(payload: { text: string }): Promise<JournalImportPreview>;
-  validateJournalImport(payload: { rows: Array<Record<string, string | number | null>> }): Promise<JournalImportValidation>;
-  confirmJournalImport(payload: { rows: Array<Record<string, string | number | null>> }): Promise<Snapshot>;
+  validateJournalImport(payload: { rows: Array<Record<string, string | number | null>>; createMissingAccounts?: boolean }): Promise<JournalImportValidation>;
+  confirmJournalImport(payload: { rows: Array<Record<string, string | number | null>>; createMissingAccounts?: boolean }): Promise<Snapshot>;
   importGenericCsv(payload: { text: string }): Promise<Snapshot>;
   setCashAccounts(payload: { codes: string[] }): Promise<Snapshot>;
   setCashBookTaxBase(payload: { entryId: number; taxBase: number | null }): Promise<Snapshot>;

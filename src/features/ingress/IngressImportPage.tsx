@@ -177,7 +177,7 @@ export function IngressImportPage() {
 
         <Card>
           <CardBody>
-            <span className="inline-flex items-center justify-center rounded-lg bg-blue-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-blue-700">
+            <span className="inline-flex items-center justify-center rounded-lg bg-indigo-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-indigo-700">
               Asientos contables
             </span>
             <h2 className="mt-4 text-base font-bold text-slate-800">Importar asientos</h2>
@@ -191,7 +191,7 @@ export function IngressImportPage() {
               <button
                 type="button"
                 onClick={() => navigate('/ingress/import/asientos')}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
               >
                 Importar asientos
               </button>

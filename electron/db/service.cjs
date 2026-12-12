@@ -22,6 +22,7 @@ const quickJournalsRepo = require('./repositories/quick-journals.cjs');
 const taxPatternsRepo = require('./repositories/tax-patterns.cjs');
 const documentTaxesRepo = require('./repositories/document-taxes.cjs');
 const modulesModule = require('./modules.cjs');
+const contaRjCompat = require('./compat/conta-rj.cjs');
 
 const CATEGORIES = new Set(accountsRepo.CATEGORIES);
 const MAX_IMPORT_ROWS = 2000;
@@ -686,6 +687,18 @@ function createService(db) {
 
   function getSnapshot() {
     return snapshot();
+  }
+
+  function convertContaRj(payload) {
+    const source = payload || {};
+    utils.assert(source.bytes !== undefined && source.bytes !== null, 'Selecciona un archivo CSV de ContaRJ.');
+    const size = typeof source.bytes.byteLength === 'number'
+      ? source.bytes.byteLength
+      : Array.isArray(source.bytes) ? source.bytes.length : 0;
+    utils.assert(size <= 10000000, 'El archivo CSV es demasiado grande para convertir.');
+    const result = contaRjCompat.convertContaRj(source.bytes);
+    utils.assert(result.count > 0, 'No se encontraron asientos de diario en el archivo de ContaRJ.');
+    return result;
   }
 
   function setWorkingYear(payload) {
@@ -2593,6 +2606,20 @@ function createService(db) {
     return { byCode, byCanonical, byName };
   }
 
+  function inferJournalAccountCategory(code) {
+    const first = String(code || '').trim().charAt(0);
+    if (first === '1') return 'activo';
+    if (first === '2') return 'pasivo';
+    if (first === '3') return 'patrimonio';
+    if (first === '4') return 'ganancia';
+    if (first === '5') return 'perdida';
+    if (first === '6') return 'perdida';
+    if (first === '7') return 'perdida';
+    if (first === '8') return 'ganancia';
+    if (first === '9') return 'ganancia';
+    return null;
+  }
+
   function resolveJournalAccount(lookup, codeValue, nameValue) {
     const codeText = String(codeValue === undefined || codeValue === null ? '' : codeValue).trim();
     const nameText = String(nameValue === undefined || nameValue === null ? '' : nameValue).trim();
@@ -2632,10 +2659,15 @@ function createService(db) {
         return { error: `Hay más de una cuenta con el nombre ${nameText}. Usa el código contable.` };
       }
     }
+    if (codeText) {
+      const category = inferJournalAccountCategory(codeText);
+      if (!category) {
+        return { error: `No se puede crear la cuenta ${codeText} porque su prefijo no permite inferir una categoría (1 activo, 2 pasivo, 3 patrimonio, 4 ganancia, 5 pérdida).` };
+      }
+      return { missing: { code: codeText, name: nameText, category } };
+    }
     return {
-      error: codeText
-        ? `La cuenta contable ${codeText} no existe para la empresa activa.`
-        : 'La línea no tiene una cuenta contable válida.',
+      error: 'La línea no tiene una cuenta contable válida.',
     };
   }
 
@@ -2656,7 +2688,9 @@ function createService(db) {
     if (!issues.general.includes(message)) issues.general.push(message);
   }
 
-  function validateJournalImportRows(rows, missingHeaders, fieldHeaders) {
+  function validateJournalImportRows(rows, missingHeaders, fieldHeaders, options) {
+    const settings = options || {};
+    const createMissingAccounts = settings.createMissingAccounts === true;
     const issues = {};
     const notices = [];
     const owner = ownersRepo.active(db);
@@ -2673,6 +2707,7 @@ function createService(db) {
     const startKey = owner ? owner.startYear * 12 + owner.startMonth : null;
     const startLabel = owner ? periodLabel(owner.startMonth, owner.startYear) : '';
     const lookup = owner ? journalAccountLookup(owner.id) : null;
+    const missingAccountsByCode = new Map();
 
     const entries = rows.map((item, index) => {
       const values = Object.assign({}, item.values);
@@ -2800,6 +2835,32 @@ function createService(db) {
           if (resolved.error) {
             const field = String(member.values.accountCode || '').trim() ? 'accountCode' : 'accountName';
             journalEntryError(member, field, resolved.error, fieldHeaders);
+          } else if (resolved.missing) {
+            const missing = resolved.missing;
+            const existing = missingAccountsByCode.get(missing.code);
+            if (existing) {
+              if (!existing.name && missing.name) existing.name = missing.name;
+              if (missing.name && existing.name && utils.normalizeText(existing.name) !== utils.normalizeText(missing.name)) {
+                existing.conflictNames.add(missing.name);
+              }
+              existing.rowCount += 1;
+            } else {
+              missingAccountsByCode.set(missing.code, {
+                code: missing.code,
+                name: missing.name || `Cuenta ${missing.code}`,
+                category: missing.category,
+                rowCount: 1,
+                conflictNames: new Set(missing.name ? [missing.name] : []),
+              });
+            }
+            member.account = { code: missing.code, name: missing.name || `Cuenta ${missing.code}`, category: missing.category };
+            member.values.accountCode = missing.code;
+            if (missing.name) member.values.accountName = missing.name;
+            if (fieldHeaders.accountCode) member.source[fieldHeaders.accountCode] = missing.code;
+            if (fieldHeaders.accountName && missing.name) member.source[fieldHeaders.accountName] = missing.name;
+            if (!createMissingAccounts) {
+              journalEntryError(member, 'accountCode', `La cuenta contable ${missing.code} no existe para la empresa activa.`, fieldHeaders);
+            }
           } else {
             member.account = resolved.account;
             member.values.accountCode = resolved.account.code;
@@ -2897,6 +2958,27 @@ function createService(db) {
       });
     });
 
+    const missingAccounts = Array.from(missingAccountsByCode.values()).map((item) => {
+      const conflictNames = Array.from(item.conflictNames).filter(Boolean);
+      return {
+        code: item.code,
+        name: item.name || `Cuenta ${item.code}`,
+        category: item.category,
+        rowCount: item.rowCount,
+        conflict: conflictNames.length > 1,
+      };
+    }).sort((left, right) => left.code.localeCompare(right.code));
+
+    missingAccounts.forEach((item) => {
+      if (item.conflict) {
+        addJournalIssue(issues, `El código de cuenta ${item.code} aparece con nombres distintos en el archivo. Usa un solo nombre para poder crearla.`);
+        globalInvalid = true;
+      } else if (createMissingAccounts) {
+        const notice = `Se creará la cuenta ${item.code} - ${item.name} (${item.category}) al confirmar la importación.`;
+        if (!notices.includes(notice)) notices.push(notice);
+      }
+    });
+
     entries.forEach((entry) => {
       const unique = Array.from(new Set(entry.errors));
       entry.errors = unique;
@@ -2921,6 +3003,7 @@ function createService(db) {
       notices,
       totalDebit,
       totalCredit,
+      missingAccounts: missingAccounts.map(({ conflict, ...item }) => item),
     };
   }
 
@@ -2948,6 +3031,7 @@ function createService(db) {
       notices: validation.notices,
       totalDebit: validation.totalDebit,
       totalCredit: validation.totalCredit,
+      missingAccounts: validation.missingAccounts,
     };
   }
 
@@ -2962,6 +3046,7 @@ function createService(db) {
       rows,
       journalMissingHeaders(first ? first.index : {}),
       first ? first.fields : {},
+      { createMissingAccounts: source.createMissingAccounts === true },
     );
     return {
       rows: validation.rows,
@@ -2971,6 +3056,7 @@ function createService(db) {
       notices: validation.notices,
       totalDebit: validation.totalDebit,
       totalCredit: validation.totalCredit,
+      missingAccounts: validation.missingAccounts,
     };
   }
 
@@ -2985,6 +3071,7 @@ function createService(db) {
       rows,
       journalMissingHeaders(first ? first.index : {}),
       first ? first.fields : {},
+      { createMissingAccounts: source.createMissingAccounts === true },
     );
     if (!validation.valid) {
       const failing = validation.rows
@@ -3003,6 +3090,17 @@ function createService(db) {
     }
     const owner = requireActiveOwner();
     run(() => {
+      if (source.createMissingAccounts === true) {
+        (validation.missingAccounts || []).forEach((item) => {
+          if (accountsRepo.byCode(db, owner.id, item.code)) return;
+          accountsRepo.create(db, {
+            ownerId: owner.id,
+            code: item.code,
+            name: item.name || `Cuenta ${item.code}`,
+            category: item.category,
+          });
+        });
+      }
       validation.groups.forEach((group) => {
         const normalized = normalizeEntries(group.entries, 'manual', owner.id);
         assertPeriodOpen(owner.id, group.year, group.month);
@@ -4554,6 +4652,7 @@ function createService(db) {
 
   return {
     getSnapshot,
+    convertContaRj,
     setWorkingYear,
     setEnabledModules,
     setCashAccounts,

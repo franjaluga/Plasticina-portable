@@ -15,9 +15,10 @@ export type AppModuleId =
   | 'payments'
   | 'niif-financial-position'
   | 'niif-income-statement'
-  | 'financial-ratios';
+  | 'financial-ratios'
+  | 'conta-rj-import';
 
-export type AppModuleGroupId = 'tributario' | 'contabilidad' | 'financiero';
+export type AppModuleGroupId = 'tributario' | 'contabilidad' | 'financiero' | 'utilidades';
 
 export interface AppModuleDefinition {
   id: AppModuleId;
@@ -52,6 +53,11 @@ export const MODULE_GROUPS: AppModuleGroup[] = [
     id: 'financiero',
     label: 'Financiero',
     description: 'Estados financieros NIIF y ratios de análisis financiero.',
+  },
+  {
+    id: 'utilidades',
+    label: 'Utilidades adicionales',
+    description: 'Conjunto de herramientas de compatibilidad de datos.',
   },
 ];
 
@@ -186,6 +192,14 @@ export const MODULES: AppModuleDefinition[] = [
     routes: ['/reports/financial-ratios'],
     hub: true,
   },
+  {
+    id: 'conta-rj-import',
+    group: 'utilidades',
+    label: 'Importar desde ContaRJ',
+    description: 'Convierte libros diarios exportados desde ContaRJ y los envía al importador de asientos.',
+    routes: [],
+    hub: false,
+  },
 ];
 
 const MODULE_DEPENDENCIES: Partial<Record<AppModuleId, AppModuleId[]>> = {
@@ -196,6 +210,7 @@ const MODULE_DEPENDENCIES: Partial<Record<AppModuleId, AppModuleId[]>> = {
 const MODULE_BY_ID = new Map(MODULES.map((module) => [module.id, module]));
 const VALID_IDS = new Set<AppModuleId>(MODULES.map((module) => module.id));
 export const ALL_MODULE_IDS: AppModuleId[] = MODULES.map((module) => module.id);
+export const DEFAULT_MODULE_IDS: AppModuleId[] = ALL_MODULE_IDS.filter((id) => id !== 'conta-rj-import');
 
 const PREFIX_RULES = MODULES.flatMap((module) => (
   module.routes.map((route) => ({ module: module.id, route }))
@@ -229,7 +244,7 @@ export function expandModules(ids: readonly string[]): AppModuleId[] {
 }
 
 export function settingsEnabledModules(settings: Settings | null | undefined): AppModuleId[] {
-  if (!settings || !Array.isArray(settings.enabledModules)) return [...ALL_MODULE_IDS];
+  if (!settings || !Array.isArray(settings.enabledModules)) return [...DEFAULT_MODULE_IDS];
   return expandModules(settings.enabledModules);
 }
 

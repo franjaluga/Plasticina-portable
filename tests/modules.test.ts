@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import {
   ALL_MODULE_IDS,
+  DEFAULT_MODULE_IDS,
   MODULE_GROUPS,
   expandModules,
   moduleForPath,
@@ -10,8 +11,9 @@ import {
 import type { Snapshot } from '../src/types/api';
 
 const requireDesdeAqui = createRequire(import.meta.url);
-const { MODULE_IDS, normalizeModules } = requireDesdeAqui('../electron/db/modules.cjs') as {
+const { MODULE_IDS, DEFAULT_MODULES, normalizeModules } = requireDesdeAqui('../electron/db/modules.cjs') as {
   MODULE_IDS: string[];
+  DEFAULT_MODULES: string[];
   normalizeModules: (value: unknown) => string[];
 };
 const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as {
@@ -29,13 +31,16 @@ const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
 describe('registro de módulos', () => {
   it('mantiene los mismos identificadores en la interfaz y en el backend', () => {
     expect([...ALL_MODULE_IDS].sort()).toEqual([...MODULE_IDS].sort());
-    expect(MODULE_GROUPS.map((group) => group.id)).toEqual(['tributario', 'contabilidad', 'financiero']);
+    expect([...DEFAULT_MODULE_IDS].sort()).toEqual([...DEFAULT_MODULES].sort());
+    expect(DEFAULT_MODULE_IDS).not.toContain('conta-rj-import');
+    expect(MODULE_GROUPS.map((group) => group.id)).toEqual(['tributario', 'contabilidad', 'financiero', 'utilidades']);
   });
 
-  it('normaliza valores ausentes o inválidos con todos los módulos', () => {
-    expect(normalizeModules(undefined)).toEqual(MODULE_IDS);
-    expect(normalizeModules(null)).toEqual(MODULE_IDS);
-    expect(normalizeModules('{"desconocido":true}')).toEqual(MODULE_IDS);
+  it('normaliza valores ausentes o inválidos con los módulos habilitados por defecto', () => {
+    expect(normalizeModules(undefined)).toEqual(DEFAULT_MODULES);
+    expect(normalizeModules(null)).toEqual(DEFAULT_MODULES);
+    expect(normalizeModules('{"desconocido":true}')).toEqual(DEFAULT_MODULES);
+    expect(normalizeModules(undefined)).not.toContain('conta-rj-import');
   });
 
   it('respeta una lista vacía y expande las dependencias de ratios', () => {
@@ -84,14 +89,23 @@ describe('registro de módulos', () => {
 });
 
 describe('persistencia de módulos', () => {
-  it('parte con todos los módulos habilitados y guarda la selección', () => {
+  it('parte con los módulos habilitados por defecto y guarda la selección', () => {
     const servicio = createService(createDatabase(':memory:'));
     const inicial = servicio.getSnapshot();
-    expect(inicial.settings.enabledModules).toEqual(MODULE_IDS);
+    expect(inicial.settings.enabledModules).toEqual(DEFAULT_MODULES);
 
     const actualizado = servicio.setEnabledModules({ modules: ['ledger', 'payments'] });
     expect(actualizado.settings.enabledModules).toEqual(['ledger', 'payments']);
     expect(servicio.getSnapshot().settings.enabledModules).toEqual(['ledger', 'payments']);
+  });
+
+  it('mantiene apagada la importación desde ContaRJ hasta que se habilita', () => {
+    const servicio = createService(createDatabase(':memory:'));
+    expect(servicio.getSnapshot().settings.enabledModules).not.toContain('conta-rj-import');
+
+    const actualizado = servicio.setEnabledModules({ modules: ['documents', 'conta-rj-import'] });
+    expect(actualizado.settings.enabledModules).toEqual(['documents', 'conta-rj-import']);
+    expect(servicio.getSnapshot().settings.enabledModules).toContain('conta-rj-import');
   });
 
   it('expande las dependencias al guardar ratios financieros', () => {
