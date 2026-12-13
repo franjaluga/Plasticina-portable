@@ -225,6 +225,58 @@ export interface QuickJournalOverview {
   months: QuickJournalMonth[];
 }
 
+export type JournalShortcutScope = 'company' | 'all';
+export type JournalShortcutSide = 'debit' | 'credit';
+
+export interface JournalShortcut {
+  id: number;
+  ownerId: number;
+  scope: JournalShortcutScope;
+  name: string;
+  description: string | null;
+  glosa: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface JournalShortcutItem {
+  id: number;
+  shortcutId: number;
+  lineOrder: number;
+  accountCode: string;
+  accountName: string;
+  side: JournalShortcutSide;
+}
+
+export interface JournalShortcutIssue {
+  kind: 'missing' | 'renamed';
+  accountCode: string;
+  expectedName: string;
+  actualName: string | null;
+}
+
+export interface JournalShortcutValidation {
+  shortcutId: number;
+  usable: boolean;
+  issues: JournalShortcutIssue[];
+}
+
+export interface JournalShortcutInput {
+  name: string;
+  description?: string | null;
+  glosa: string;
+  scope: JournalShortcutScope;
+  items: Array<{ accountCode: string; side: JournalShortcutSide }>;
+}
+
+export interface JournalShortcutApplied {
+  id: number;
+  name: string;
+  description: string;
+  amount: number;
+  entries: JournalLineInput[];
+}
+
 export interface Template {
   id: number;
   slug: string;
@@ -266,6 +318,8 @@ export interface Snapshot {
   closingAdjustments: ClosingAdjustment[];
   periods: Period[];
   quickJournalRuns?: QuickJournalRun[];
+  journalShortcuts?: JournalShortcut[];
+  journalShortcutItems?: JournalShortcutItem[];
   taxPatterns?: TaxPattern[];
   documentTaxes?: DocumentTax[];
   templates: Template[];
@@ -500,6 +554,11 @@ export interface PlasticinaApi {
     items: Array<{ id?: number; code: string; name: string; category: Category }>;
   }): Promise<Snapshot>;
   deleteTemplate(payload: { id: number }): Promise<Snapshot>;
+  createJournalShortcut(payload: JournalShortcutInput): Promise<Snapshot>;
+  updateJournalShortcut(payload: JournalShortcutInput & { id: number }): Promise<Snapshot>;
+  deleteJournalShortcut(payload: { id: number }): Promise<Snapshot>;
+  validateJournalShortcuts(): Promise<JournalShortcutValidation[]>;
+  applyJournalShortcut(payload: { id: number; amount?: number }): Promise<JournalShortcutApplied>;
   previewImport(payload: {
     kind: ImportKind;
     text: string;

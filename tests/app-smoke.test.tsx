@@ -398,6 +398,40 @@ describe('recorrido de vistas de la aplicación', () => {
     });
   });
 
+  it('usa una plantilla de asiento rápido personalizada en el asiento manual', async () => {
+    servicio.createJournalShortcut({
+      name: 'Pago de arriendo',
+      description: 'Arriendo mensual',
+      glosa: 'Pago de arriendo oficina',
+      scope: 'company',
+      items: [
+        { accountCode: '4010905', side: 'debit' },
+        { accountCode: '1010102', side: 'credit' },
+      ],
+    });
+
+    const { container } = renderizar('/accounting/quick-journals/custom');
+    await waitFor(() => expect(container.textContent).toContain('Pago de arriendo'));
+    expect(container.textContent).toContain('Ver asiento y cuentas usadas');
+    expect(container.textContent).toContain('Esta empresa');
+
+    const monto = screen.getByRole('spinbutton', { name: /Monto de la plantilla/ });
+    fireEvent.change(monto, { target: { value: '1500' } });
+    const usar = screen.getByRole('button', { name: 'Usar como plantilla' }) as HTMLButtonElement;
+    await waitFor(() => expect(usar.disabled).toBe(false));
+    fireEvent.click(usar);
+
+    await waitFor(() => expect(container.textContent).toContain('Nuevo Asiento Contable Manual'));
+    const glosa = container.querySelector('#glosa-input') as HTMLInputElement;
+    await waitFor(() => expect(glosa.value).toBe('Pago de arriendo oficina'));
+    const accountInputs = [...container.querySelectorAll('#entries-body [data-account-search]')] as HTMLInputElement[];
+    expect(accountInputs.map((input) => input.value)).toEqual(['4010905', '1010102']);
+    const debits = [...container.querySelectorAll('input.debit-input')] as HTMLInputElement[];
+    const credits = [...container.querySelectorAll('input.credit-input')] as HTMLInputElement[];
+    expect(debits[0].value).toBe('1500');
+    expect(credits[1].value).toBe('1500');
+  });
+
   it('mantiene solo compras y ventas en la vista de importadores', async () => {
     const { container } = renderizar('/ingress/import');
 

@@ -113,7 +113,7 @@ function crearBaseV2(archivo: string, montoFraccionario = false) {
   db.close();
 }
 
-describe('migración v2 a v5 y cierre de períodos', () => {
+describe('migración v2 a v6 y cierre de períodos', () => {
   let temporal: string;
   let bases: any[] = [];
 
@@ -138,7 +138,7 @@ describe('migración v2 a v5 y cierre de períodos', () => {
     crearBaseV2(archivo);
     const db = abrir(archivo);
     const version = db.prepare('SELECT version FROM schema_meta').get();
-    expect(version.version).toBe(5);
+    expect(version.version).toBe(6);
     const documento = db.prepare('SELECT net, typeof(net) AS tipo FROM vc_documents').get();
     expect(documento.net).toBe(100000);
     expect(documento.tipo).toBe('integer');
@@ -176,7 +176,7 @@ describe('migración v2 a v5 y cierre de períodos', () => {
     v4.close();
 
     const db = abrir(archivo);
-    expect(db.prepare('SELECT version FROM schema_meta').get().version).toBe(5);
+    expect(db.prepare('SELECT version FROM schema_meta').get().version).toBe(6);
     const columnas = db.prepare('PRAGMA table_info(tax_patterns)').all().map((row: any) => row.name);
     expect(columnas).toContain('rate_bp');
     const patrones = db.prepare('SELECT pattern, label, rate_bp FROM tax_patterns WHERE owner_id = 1').all();

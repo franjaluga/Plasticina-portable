@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { today } from '../../lib/format';
 import { accountsFor, activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -10,7 +10,12 @@ import type { ManualJournalLine } from './ManualJournalForm';
 export function ManualJournalCreatePage() {
   const { snapshot, run, busy, flash } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
+  const shortcutState = (location.state as { shortcutId?: number; amount?: number } | null) ?? null;
+  const shortcutId = typeof shortcutState?.shortcutId === 'number' ? shortcutState.shortcutId : null;
+  const shortcutAmount = typeof shortcutState?.amount === 'number' ? shortcutState.amount : 0;
+  const appliedShortcutRef = useRef<string | null>(null);
   const [dateValue, setDateValue] = useState(today());
   const [month, setMonth] = useState(() => manualDateParts(today()).month);
   const [year, setYear] = useState(() => manualDateParts(today()).year);
@@ -28,6 +33,25 @@ export function ManualJournalCreatePage() {
     setMonth(parts.month);
     setYear(parts.year);
   }, [searchParams]);
+
+  useEffect(() => {
+    if (shortcutId === null) return;
+    const token = `${shortcutId}:${shortcutAmount}`;
+    if (appliedShortcutRef.current === token) return;
+    appliedShortcutRef.current = token;
+    void run('applyJournalShortcut', { id: shortcutId, amount: shortcutAmount })
+      .then((result) => {
+        setDescription(result.description);
+        setLines(result.entries.map((entry) => ({
+          key: nextManualLineKey(),
+          accountCode: entry.accountCode,
+          componentName: 'custom',
+          debit: entry.debit,
+          credit: entry.credit,
+        })));
+      })
+      .catch(() => {});
+  }, [shortcutId, shortcutAmount]);
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 

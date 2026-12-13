@@ -14,6 +14,7 @@ const settingsRepo = require('./settings.cjs');
 const closingAdjustmentsRepo = require('./closing-adjustments.cjs');
 const periodsRepo = require('./periods.cjs');
 const quickJournalsRepo = require('./quick-journals.cjs');
+const journalShortcutsRepo = require('./journal-shortcuts.cjs');
 const taxPatternsRepo = require('./tax-patterns.cjs');
 const documentTaxesRepo = require('./document-taxes.cjs');
 const modulesModule = require('../modules.cjs');
@@ -344,6 +345,8 @@ function getSnapshot(db) {
     closingAdjustments: closingAdjustmentsRepo.listAll(db),
     periods: periodsRepo.listAll(db),
     quickJournalRuns: quickJournalsRepo.listAll(db),
+    journalShortcuts: journalShortcutsRepo.shortcuts.listAll(db),
+    journalShortcutItems: journalShortcutsRepo.items.listAll(db),
     taxPatterns: taxPatternsRepo.list(db),
     documentTaxes: documentTaxesRepo.list(db),
     templates: templatesRepo.templates.list(db),
@@ -617,6 +620,8 @@ function seedIfEmpty(db) {
 
 function clearAll(db) {
   db.exec(`
+    DELETE FROM journal_shortcut_items;
+    DELETE FROM journal_shortcuts;
     DELETE FROM quick_journal_runs;
     DELETE FROM closing_adjustments;
     DELETE FROM periods;
@@ -778,6 +783,24 @@ function normalizeSnapshot(raw) {
     createdAt: String(pick(row, ['createdAt', 'created_at'], '')),
     updatedAt: String(pick(row, ['updatedAt', 'updated_at'], '')),
   }));
+  const journalShortcuts = collection('journalShortcuts', 'journal_shortcuts').map((row) => ({
+    id: Number(pick(row, ['id'], 0)),
+    ownerId: Number(pick(row, ['ownerId', 'owner_id'], 0)),
+    scope: String(pick(row, ['scope'], 'company')),
+    name: String(pick(row, ['name'], '')),
+    description: nullable(pick(row, ['description'], null)),
+    glosa: String(pick(row, ['glosa'], '')),
+    createdAt: String(pick(row, ['createdAt', 'created_at'], '')),
+    updatedAt: String(pick(row, ['updatedAt', 'updated_at'], '')),
+  }));
+  const journalShortcutItems = collection('journalShortcutItems', 'journal_shortcut_items').map((row) => ({
+    id: Number(pick(row, ['id'], 0)),
+    shortcutId: Number(pick(row, ['shortcutId', 'shortcut_id'], 0)),
+    lineOrder: Number(pick(row, ['lineOrder', 'line_order'], 0)),
+    accountCode: String(pick(row, ['accountCode', 'account_code'], '')),
+    accountName: String(pick(row, ['accountName', 'account_name'], '')),
+    side: String(pick(row, ['side'], 'debit')),
+  }));
   const templates = collection('templates', 'templates').map((row) => ({
     id: Number(pick(row, ['id'], 0)),
     slug: String(pick(row, ['slug'], '')),
@@ -818,6 +841,8 @@ function normalizeSnapshot(raw) {
     closingAdjustments,
     periods,
     quickJournalRuns,
+    journalShortcuts,
+    journalShortcutItems,
     taxPatterns,
     documentTaxes,
     templates,
@@ -955,6 +980,30 @@ function validateNormalized(snapshot) {
     if (quickKeys.has(key)) fail('Existe más de un asiento rápido para el mismo mes.');
     quickKeys.add(key);
   });
+
+  checkUniqueIds(snapshot.journalShortcuts || [], 'Las plantillas de asientos rápidos');
+  const shortcutById = new Map((snapshot.journalShortcuts || []).map((row) => [row.id, row]));
+  (snapshot.journalShortcuts || []).forEach((shortcut) => {
+    if (!ownerIds.has(shortcut.ownerId)) fail('Existe una plantilla de asiento rápido sin empresa asociada.');
+    if (!['company', 'all'].includes(shortcut.scope)) fail('Existe una plantilla de asiento rápido con visibilidad inválida.');
+    if (!String(shortcut.name || '').trim()) fail('Existe una plantilla de asiento rápido sin nombre.');
+    if (!String(shortcut.glosa || '').trim()) fail('Existe una plantilla de asiento rápido sin glosa.');
+  });
+  checkUniqueIds(snapshot.journalShortcutItems || [], 'Las líneas de plantillas de asientos rápidos');
+  const shortcutOrders = new Set();
+  (snapshot.journalShortcutItems || []).forEach((item) => {
+    const shortcut = shortcutById.get(item.shortcutId);
+    if (!shortcut) fail('Existe una línea de plantilla sin plantilla asociada.');
+    if (!['debit', 'credit'].includes(item.side)) fail('Existe una línea de plantilla con lado inválido.');
+    if (!Number.isInteger(item.lineOrder) || item.lineOrder <= 0) fail('Existe una línea de plantilla con orden inválido.');
+    const orderKey = `${item.shortcutId}:${item.lineOrder}`;
+    if (shortcutOrders.has(orderKey)) fail('Existe más de una línea de plantilla con el mismo orden.');
+    shortcutOrders.add(orderKey);
+    const codes = accountCodesByOwner.get(shortcut.ownerId) || new Set();
+    if (shortcut.scope === 'company' && !codes.has(item.accountCode)) {
+      fail(`La cuenta ${item.accountCode} de la plantilla no existe para la empresa.`);
+    }
+  });
 }
 
 function replace(db, rawSnapshot) {
@@ -975,6 +1024,8 @@ function replace(db, rawSnapshot) {
     });
     const timestamp = new Date().toISOString();
     snapshot.owners.forEach((row) => ownersRepo.insertWithId(db, row));
+    snapshot.journalShortcuts.forEach((row) => journalShortcutsRepo.shortcuts.insertWithId(db, row, timestamp));
+    snapshot.journalShortcutItems.forEach((row) => journalShortcutsRepo.items.insertWithId(db, row));
     snapshot.entities.forEach((row) => mastersRepo.entities.insertWithId(db, row));
     documentTypes.forEach((row) => mastersRepo.documentTypes.insertWithId(db, row));
     snapshot.accounts.forEach((row) => accountsRepo.insertWithId(db, row));

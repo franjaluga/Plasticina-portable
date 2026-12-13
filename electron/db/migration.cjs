@@ -105,6 +105,30 @@ const V4_TABLES = [
   'CREATE INDEX IF NOT EXISTS idx_document_taxes_document ON vc_document_taxes(document_id)',
 ];
 
+const V6_TABLES = [
+  `CREATE TABLE IF NOT EXISTS journal_shortcuts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL DEFAULT 'company' CHECK (scope IN ('company', 'all')),
+    name TEXT NOT NULL,
+    description TEXT,
+    glosa TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS journal_shortcut_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shortcut_id INTEGER NOT NULL REFERENCES journal_shortcuts(id) ON DELETE CASCADE,
+    line_order INTEGER NOT NULL,
+    account_code TEXT NOT NULL,
+    account_name TEXT NOT NULL,
+    side TEXT NOT NULL CHECK (side IN ('debit', 'credit')),
+    UNIQUE (shortcut_id, line_order)
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_journal_shortcuts_owner ON journal_shortcuts(owner_id, scope)',
+  'CREATE INDEX IF NOT EXISTS idx_journal_shortcut_items_shortcut ON journal_shortcut_items(shortcut_id)',
+];
+
 const V5_PATTERNS_TABLE = `CREATE TABLE tax_patterns_v5 (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
@@ -259,6 +283,17 @@ function migrateV4ToV5(db) {
   return db;
 }
 
+function migrateV5ToV6(db) {
+  db.transaction(() => {
+    V6_TABLES.forEach((statement) => db.exec(statement));
+    const updated = db.prepare('UPDATE schema_meta SET version = 6').run();
+    if (updated.changes !== 1) throw new Error('No se pudo actualizar la versión del esquema (schema_meta).');
+    const fkRows = db.prepare('PRAGMA foreign_key_check').all();
+    if (fkRows.length > 0) throw new Error('La migración dejó referencias inconsistentes; se revierte.');
+  })();
+  return db;
+}
+
 function migrateV2ToV3(db) {
   const before = tableState(db);
   db.pragma('foreign_keys = OFF');
@@ -311,6 +346,8 @@ module.exports = {
   migrateV2ToV3,
   migrateV3ToV4,
   migrateV4ToV5,
+  migrateV5ToV6,
   V4_TABLES,
   V5_PATTERNS_TABLE,
+  V6_TABLES,
 };

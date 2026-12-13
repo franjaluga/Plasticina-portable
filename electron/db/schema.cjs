@@ -166,7 +166,28 @@ const STATEMENTS = [
     updated_at TEXT NOT NULL,
     UNIQUE (owner_id, slug, year, month)
   )`,
+  `CREATE TABLE IF NOT EXISTS journal_shortcuts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL DEFAULT 'company' CHECK (scope IN ('company', 'all')),
+    name TEXT NOT NULL,
+    description TEXT,
+    glosa TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS journal_shortcut_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shortcut_id INTEGER NOT NULL REFERENCES journal_shortcuts(id) ON DELETE CASCADE,
+    line_order INTEGER NOT NULL,
+    account_code TEXT NOT NULL,
+    account_name TEXT NOT NULL,
+    side TEXT NOT NULL CHECK (side IN ('debit', 'credit')),
+    UNIQUE (shortcut_id, line_order)
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_owners_active ON owners(is_active)',
+  'CREATE INDEX IF NOT EXISTS idx_journal_shortcuts_owner ON journal_shortcuts(owner_id, scope)',
+  'CREATE INDEX IF NOT EXISTS idx_journal_shortcut_items_shortcut ON journal_shortcut_items(shortcut_id)',
   'CREATE INDEX IF NOT EXISTS idx_accounts_owner_code ON accounts(owner_id, code)',
   'CREATE INDEX IF NOT EXISTS idx_template_items_template ON account_template_items(template_id)',
   'CREATE INDEX IF NOT EXISTS idx_documents_owner_period ON vc_documents(owner_id, year_register, month_register, type_vc)',
@@ -183,7 +204,7 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_document_taxes_document ON vc_document_taxes(document_id)',
 ];
 
-const EXPECTED_VERSION = 5;
+const EXPECTED_VERSION = 6;
 
 const MONEY_COLUMNS = {
   vc_documents: ['net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
@@ -227,6 +248,8 @@ const REQUIRED_COLUMNS = {
     'rate_bp', 'is_active', 'created_at', 'updated_at',
   ],
   vc_document_taxes: ['id', 'document_id', 'code', 'rate_bp', 'amount', 'created_at', 'updated_at'],
+  journal_shortcuts: ['id', 'owner_id', 'scope', 'name', 'description', 'glosa', 'created_at', 'updated_at'],
+  journal_shortcut_items: ['id', 'shortcut_id', 'line_order', 'account_code', 'account_name', 'side'],
 };
 
 function validateSchema(db) {
@@ -273,6 +296,16 @@ function validateSchema(db) {
 
     const patternSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tax_patterns'").get();
     if (!patternSql || !String(patternSql.sql || '').replace(/\s+/g, '').includes('UNIQUE(owner_id,pattern,applies_to,rate_bp)')) {
+      return false;
+    }
+
+    const shortcutItemFks = db.prepare('PRAGMA foreign_key_list(journal_shortcut_items)').all();
+    if (!shortcutItemFks.some((fk) => fk.table === 'journal_shortcuts' && fk.from === 'shortcut_id' && String(fk.on_delete).toUpperCase() === 'CASCADE')) {
+      return false;
+    }
+
+    const shortcutItemSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'journal_shortcut_items'").get();
+    if (!shortcutItemSql || !String(shortcutItemSql.sql || '').replace(/\s+/g, '').includes('UNIQUE(shortcut_id,line_order)')) {
       return false;
     }
 

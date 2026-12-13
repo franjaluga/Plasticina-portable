@@ -105,27 +105,34 @@ function createDatabase(filePath) {
       return { backupPath };
     };
 
-    if (version === 4) {
-      const backup = migrateWithBackup(4, () => migration.migrateV4ToV5(db));
+    const finishMigration = (backups) => {
       applySchema(db);
       if (!validateSchema(db) || !migration.integrityOk(db)) {
         throw new Error('La validación posterior a la migración no fue satisfactoria.');
       }
       systemRepo.seedIfEmpty(db);
-      console.warn(`Base migrada a v5. Copia previa conservada en ${backup.backupPath}`);
+      const paths = backups.map((backup) => backup.backupPath);
+      console.warn(`Base migrada a v${EXPECTED_VERSION}. Copia(s) previa(s) conservada(s) en ${paths.join(', ')}`);
       return db;
+    };
+
+    if (version === 5) {
+      return finishMigration([migrateWithBackup(5, () => migration.migrateV5ToV6(db))]);
+    }
+
+    if (version === 4) {
+      return finishMigration([
+        migrateWithBackup(4, () => migration.migrateV4ToV5(db)),
+        migrateWithBackup(5, () => migration.migrateV5ToV6(db)),
+      ]);
     }
 
     if (version === 3) {
-      const v4 = migrateWithBackup(3, () => migration.migrateV3ToV4(db));
-      const v5 = migrateWithBackup(4, () => migration.migrateV4ToV5(db));
-      applySchema(db);
-      if (!validateSchema(db) || !migration.integrityOk(db)) {
-        throw new Error('La validación posterior a la migración no fue satisfactoria.');
-      }
-      systemRepo.seedIfEmpty(db);
-      console.warn(`Base migrada a v5. Copias previas conservadas en ${v4.backupPath} y ${v5.backupPath}`);
-      return db;
+      return finishMigration([
+        migrateWithBackup(3, () => migration.migrateV3ToV4(db)),
+        migrateWithBackup(4, () => migration.migrateV4ToV5(db)),
+        migrateWithBackup(5, () => migration.migrateV5ToV6(db)),
+      ]);
     }
 
     if (version === 2) {
@@ -133,16 +140,12 @@ function createDatabase(filePath) {
       if (problems.length) {
         throw new Error(`No se puede migrar la base de datos. ${problems.join(' ')} Tu base quedó intacta (versión 2); haz una copia de seguridad antes de continuar.`);
       }
-      const v3 = migrateWithBackup(2, () => migration.migrateV2ToV3(db));
-      const v4 = migrateWithBackup(3, () => migration.migrateV3ToV4(db));
-      const v5 = migrateWithBackup(4, () => migration.migrateV4ToV5(db));
-      applySchema(db);
-      if (!validateSchema(db) || !migration.integrityOk(db)) {
-        throw new Error('La validación posterior a la migración no fue satisfactoria.');
-      }
-      systemRepo.seedIfEmpty(db);
-      console.warn(`Base migrada a v5. Copias previas conservadas en ${v3.backupPath}, ${v4.backupPath} y ${v5.backupPath}`);
-      return db;
+      return finishMigration([
+        migrateWithBackup(2, () => migration.migrateV2ToV3(db)),
+        migrateWithBackup(3, () => migration.migrateV3ToV4(db)),
+        migrateWithBackup(4, () => migration.migrateV4ToV5(db)),
+        migrateWithBackup(5, () => migration.migrateV5ToV6(db)),
+      ]);
     }
 
     db.close();

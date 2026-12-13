@@ -4,7 +4,7 @@
 
 - App de escritorio React 19 + Electron + SQLite nativa (`better-sqlite3`). No Angular, PHP ni sql.js/asm.js.
 - El renderer nunca accede a SQLite: solo llama al main por IPC. Toda regla de negocio vive en `electron/db/`.
-- Esquema v5: `connection.cjs` migra v2→v3→v4→v5 con respaldos `.pre-v3-*.bak`, `.pre-v4-*.bak` y `.pre-v5-*.bak` verificados (`electron/db/migration.cjs`); si el preflight falla (montos fraccionarios, huérfanos) aborta sin tocar el archivo. v5 agrega `tax_patterns.rate_bp` (código + tasa + lado) y mantiene `vc_document_taxes` con el detalle. Una base de versión desconocida/ilegible se pone en cuarentena (`.quarantine-<ts>`, nunca se borra) y se crea una limpia. Montos siempre enteros CLP (`INTEGER` + CHECK).
+- Esquema v6: `connection.cjs` migra v2→v3→v4→v5→v6 con respaldos `.pre-v3-*.bak`, `.pre-v4-*.bak`, `.pre-v5-*.bak` y `.pre-v6-*.bak` verificados (`electron/db/migration.cjs`); si el preflight falla (montos fraccionarios, huérfanos) aborta sin tocar el archivo. v5 agrega `tax_patterns.rate_bp` (código + tasa + lado) y mantiene `vc_document_taxes` con el detalle; v6 agrega `journal_shortcuts` y `journal_shortcut_items` (plantillas personales de asientos rápidos con monto variable). Una base de versión desconocida/ilegible se pone en cuarentena (`.quarantine-<ts>`, nunca se borra) y se crea una limpia. Montos siempre enteros CLP (`INTEGER` + CHECK).
 
 ## Estructura real
 

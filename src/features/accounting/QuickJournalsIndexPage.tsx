@@ -9,12 +9,16 @@ export function QuickJournalsIndexPage() {
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
   const ivaEnabled = isModuleEnabled(snapshot.settings, 'quick-journals');
+  const ownerId = snapshot.settings.activeOwnerId;
+  const shortcutCount = (snapshot.journalShortcuts ?? [])
+    .filter((shortcut) => shortcut.scope === 'all' || shortcut.ownerId === ownerId)
+    .length;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
       <PageHeader
         title="Asientos Rápidos"
-        subtitle="Centralizaciones automáticas a partir de los movimientos registrados"
+        subtitle="Centralizaciones automáticas y plantillas propias de asientos"
         backHref="/"
       />
       {!ivaEnabled ? (
@@ -44,6 +48,25 @@ export function QuickJournalsIndexPage() {
                 className="mt-4 inline-block px-3 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
               >
                 Abrir centralización IVA
+              </Link>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Asientos rápidos personalizados" />
+            <CardBody>
+              <p className="text-xs text-slate-500">
+                Crea tus propias plantillas con cuentas fijas, montos variables al Debe o Haber y una
+                glosa prefabricada. Compártelas con esta empresa o con todas, y úsalas en el asiento
+                contable manual.
+              </p>
+              <p className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                {shortcutCount} plantilla(s) disponible(s) para la empresa activa
+              </p>
+              <Link
+                to="/accounting/quick-journals/custom"
+                className="mt-4 inline-block px-3 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
+              >
+                Administrar plantillas
               </Link>
             </CardBody>
           </Card>

@@ -19,6 +19,7 @@ const schemaModule = require('./schema.cjs');
 const migrationModule = require('./migration.cjs');
 const periodsRepo = require('./repositories/periods.cjs');
 const quickJournalsRepo = require('./repositories/quick-journals.cjs');
+const journalShortcutsRepo = require('./repositories/journal-shortcuts.cjs');
 const taxPatternsRepo = require('./repositories/tax-patterns.cjs');
 const documentTaxesRepo = require('./repositories/document-taxes.cjs');
 const modulesModule = require('./modules.cjs');
@@ -2093,6 +2094,195 @@ function createService(db) {
     utils.assert(template, 'Plan de cuentas no encontrado.');
     run(() => templatesRepo.templates.remove(db, template.id));
     return snapshot();
+  }
+
+  const MAX_SHORTCUT_LINES = 50;
+
+  function normalizeAccountName(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function readShortcutItems(items, owner, errors) {
+    const source = Array.isArray(items) ? items : [];
+    if (source.length < 2 || source.length > MAX_SHORTCUT_LINES) {
+      errors.push(`La plantilla debe tener entre 2 y ${MAX_SHORTCUT_LINES} líneas.`);
+      return [];
+    }
+    const normalized = source.map((item, index) => {
+      const side = String(item && item.side !== undefined && item.side !== null ? item.side : '').trim();
+      if (side !== 'debit' && side !== 'credit') {
+        errors.push(`La línea ${index + 1} debe indicar si el monto va al Debe o al Haber.`);
+      }
+      const accountCode = String(item && item.accountCode !== undefined && item.accountCode !== null
+        ? item.accountCode
+        : '').trim();
+      const account = accountCode ? accountsRepo.byCode(db, owner.id, accountCode) : null;
+      if (!accountCode) errors.push(`La línea ${index + 1} debe tener una cuenta contable.`);
+      else if (!account) errors.push(`La cuenta ${accountCode} no existe para la empresa activa.`);
+      return {
+        lineOrder: index + 1,
+        accountCode,
+        accountName: account ? account.name : '',
+        side,
+      };
+    });
+    const debits = normalized.filter((item) => item.side === 'debit').length;
+    const credits = normalized.filter((item) => item.side === 'credit').length;
+    if (debits === 0 || credits === 0) {
+      errors.push('La plantilla debe tener al menos una línea al Debe y una al Haber.');
+    } else if (debits !== credits) {
+      errors.push('Con montos variables, la plantilla debe tener la misma cantidad de líneas al Debe y al Haber para cuadrar con cualquier monto.');
+    }
+    return normalized;
+  }
+
+  function readShortcutPayload(payload, owner, errors) {
+    const source = payload || {};
+    const name = readText(source.name, 'Nombre', 100, errors, true);
+    const glosa = readText(source.glosa, 'Glosa', 200, errors, true);
+    const description = readText(source.description, 'Descripción', 200, errors, false);
+    const rawScope = source.scope === undefined || source.scope === null ? 'company' : String(source.scope);
+    let scope = '';
+    if (rawScope === 'company' || rawScope === 'all') scope = rawScope;
+    else errors.push('La visibilidad debe ser «esta empresa» o «todas las empresas».');
+    const items = readShortcutItems(source.items, owner, errors);
+    return { name, glosa, description: description || null, scope, items };
+  }
+
+  function createJournalShortcut(payload) {
+    const owner = requireActiveOwner();
+    const errors = [];
+    const data = readShortcutPayload(payload, owner, errors);
+    if (errors.length) throw new Error(errors[0]);
+    const timestamp = new Date().toISOString();
+    run(() => {
+      const shortcut = journalShortcutsRepo.shortcuts.create(db, {
+        ownerId: owner.id,
+        scope: data.scope,
+        name: data.name,
+        description: data.description,
+        glosa: data.glosa,
+      }, timestamp);
+      data.items.forEach((item) => journalShortcutsRepo.items.create(db, { shortcutId: shortcut.id, ...item }));
+    });
+    return snapshot();
+  }
+
+  function updateJournalShortcut(payload) {
+    const source = payload || {};
+    const shortcut = journalShortcutsRepo.shortcuts.find(db, source.id);
+    utils.assert(shortcut, 'Plantilla de asiento rápido no encontrada.');
+    const owner = requireActiveOwner();
+    utils.assert(shortcut.ownerId === owner.id, 'Solo la empresa que creó la plantilla puede editarla.');
+    const errors = [];
+    const data = readShortcutPayload(source, owner, errors);
+    if (errors.length) throw new Error(errors[0]);
+    const timestamp = new Date().toISOString();
+    run(() => {
+      journalShortcutsRepo.items.removeByShortcut(db, shortcut.id);
+      journalShortcutsRepo.shortcuts.update(db, shortcut.id, {
+        scope: data.scope,
+        name: data.name,
+        description: data.description,
+        glosa: data.glosa,
+      }, timestamp);
+      data.items.forEach((item) => journalShortcutsRepo.items.create(db, { shortcutId: shortcut.id, ...item }));
+    });
+    return snapshot();
+  }
+
+  function deleteJournalShortcut(payload) {
+    const shortcut = journalShortcutsRepo.shortcuts.find(db, payload && payload.id);
+    utils.assert(shortcut, 'Plantilla de asiento rápido no encontrada.');
+    const owner = requireActiveOwner();
+    utils.assert(shortcut.ownerId === owner.id, 'Solo la empresa que creó la plantilla puede eliminarla.');
+    run(() => journalShortcutsRepo.shortcuts.remove(db, shortcut.id));
+    return snapshot();
+  }
+
+  function shortcutVisibleTo(shortcut, owner) {
+    return shortcut.scope === 'all' || shortcut.ownerId === owner.id;
+  }
+
+  function shortcutIssues(items, owner) {
+    const issues = [];
+    const seen = new Set();
+    items.forEach((item) => {
+      const account = accountsRepo.byCode(db, owner.id, item.accountCode);
+      let issue = null;
+      if (!account) {
+        issue = {
+          kind: 'missing',
+          accountCode: item.accountCode,
+          expectedName: item.accountName,
+          actualName: null,
+        };
+      } else if (normalizeAccountName(account.name) !== normalizeAccountName(item.accountName)) {
+        issue = {
+          kind: 'renamed',
+          accountCode: item.accountCode,
+          expectedName: item.accountName,
+          actualName: account.name,
+        };
+      }
+      if (!issue) return;
+      const key = `${issue.kind}:${issue.accountCode}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      issues.push(issue);
+    });
+    return issues;
+  }
+
+  function validateJournalShortcuts() {
+    const owner = requireActiveOwner();
+    return journalShortcutsRepo.shortcuts.listAll(db)
+      .filter((shortcut) => shortcutVisibleTo(shortcut, owner))
+      .map((shortcut) => {
+        const issues = shortcutIssues(journalShortcutsRepo.items.listByShortcut(db, shortcut.id), owner);
+        return { shortcutId: shortcut.id, usable: issues.length === 0, issues };
+      });
+  }
+
+  function applyJournalShortcut(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const shortcut = journalShortcutsRepo.shortcuts.find(db, source.id);
+    utils.assert(shortcut, 'Plantilla de asiento rápido no encontrada.');
+    utils.assert(shortcutVisibleTo(shortcut, owner), 'La plantilla no está disponible para la empresa activa.');
+    const items = journalShortcutsRepo.items.listByShortcut(db, shortcut.id);
+    utils.assert(items.length >= 2, 'La plantilla no tiene líneas configuradas.');
+    const issues = shortcutIssues(items, owner);
+    if (issues.length > 0) {
+      const details = issues.map((issue) => (issue.kind === 'missing'
+        ? `te falta la cuenta ${issue.accountCode} (${issue.expectedName})`
+        : `la cuenta ${issue.accountCode} se llama «${issue.actualName}» y la plantilla espera «${issue.expectedName}»`));
+      throw new Error(`No se puede usar la plantilla «${shortcut.name}» en esta empresa: ${details.join('; ')}.`);
+    }
+    let amount = 0;
+    if (source.amount !== undefined && source.amount !== null && String(source.amount).trim() !== '') {
+      const parsed = utils.pesosEnteros(source.amount);
+      utils.assert(parsed !== null && parsed >= 0, 'El monto de la plantilla debe ser un entero en pesos, sin decimales.');
+      amount = parsed;
+    }
+    return {
+      id: shortcut.id,
+      name: shortcut.name,
+      description: shortcut.glosa,
+      amount,
+      entries: items.map((item) => ({
+        key: `shortcut-${item.id}`,
+        accountCode: item.accountCode,
+        componentName: 'custom',
+        debit: item.side === 'debit' ? amount : 0,
+        credit: item.side === 'credit' ? amount : 0,
+      })),
+    };
   }
 
   function headerIndex(headers) {
@@ -4641,11 +4831,16 @@ function createService(db) {
           migrationModule.migrateV2ToV3(imported);
           migrationModule.migrateV3ToV4(imported);
           migrationModule.migrateV4ToV5(imported);
+          migrationModule.migrateV5ToV6(imported);
         } else if (version === 3) {
           migrationModule.migrateV3ToV4(imported);
           migrationModule.migrateV4ToV5(imported);
+          migrationModule.migrateV5ToV6(imported);
         } else if (version === 4) {
           migrationModule.migrateV4ToV5(imported);
+          migrationModule.migrateV5ToV6(imported);
+        } else if (version === 5) {
+          migrationModule.migrateV5ToV6(imported);
         } else {
           utils.assert(version === schemaModule.EXPECTED_VERSION,
             'La base de datos importada tiene una versión de esquema no reconocida.');
@@ -4666,6 +4861,8 @@ function createService(db) {
         accounts: ['id', 'owner_id', 'code', 'name', 'category'],
         account_templates: ['id', 'slug', 'name', 'description'],
         account_template_items: ['id', 'template_id', 'code', 'name', 'category'],
+        journal_shortcuts: ['id', 'owner_id', 'scope', 'name', 'description', 'glosa', 'created_at', 'updated_at'],
+        journal_shortcut_items: ['id', 'shortcut_id', 'line_order', 'account_code', 'account_name', 'side'],
         tax_patterns: ['id', 'owner_id', 'pattern', 'label', 'account_code', 'applies_to', 'rate_bp', 'is_active', 'created_at', 'updated_at'],
         vc_documents: ['id', 'owner_id', 'month_register', 'year_register', 'type_vc', 'entity_id', 'document_type_id', 'folio', 'date', 'rut_ref', 'folio_ref', 'td_ref', 'date_centralize', 'net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
         vc_document_taxes: ['id', 'document_id', 'code', 'rate_bp', 'amount', 'created_at', 'updated_at'],
@@ -4677,12 +4874,14 @@ function createService(db) {
         settings: ['key', 'value'],
       };
       const deleteOrder = [
+        'journal_shortcut_items', 'journal_shortcuts',
         'quick_journal_runs', 'closing_adjustments', 'periods', 'journal_entries', 'journals',
         'vc_document_taxes', 'vc_documents', 'tax_patterns',
         'account_template_items', 'account_templates', 'accounts', 'document_types', 'entities', 'owners', 'settings',
       ];
       const insertOrder = [
-        'owners', 'periods', 'entities', 'document_types', 'accounts', 'tax_patterns', 'account_templates',
+        'owners', 'journal_shortcuts', 'journal_shortcut_items',
+        'periods', 'entities', 'document_types', 'accounts', 'tax_patterns', 'account_templates',
         'account_template_items', 'vc_documents', 'vc_document_taxes', 'journals', 'journal_entries', 'quick_journal_runs',
         'closing_adjustments', 'settings',
       ];
@@ -4752,6 +4951,11 @@ function createService(db) {
     createTemplate,
     updateTemplate,
     deleteTemplate,
+    createJournalShortcut,
+    updateJournalShortcut,
+    deleteJournalShortcut,
+    validateJournalShortcuts,
+    applyJournalShortcut,
     previewImport,
     validateImport,
     confirmImport,
