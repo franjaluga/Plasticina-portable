@@ -342,6 +342,31 @@ describe('migración v2 a v5 y cierre de períodos', () => {
     expect(texto).toContain('59500;50000');
   });
 
+  it('excluye el IVA de la base imponible en pagos parciales de un documento mixto', () => {
+    const db = abrir(':memory:');
+    const servicio = createService(db);
+    const anio = servicio.getSnapshot().settings.workingYear;
+    servicio.createDocument({
+      monthRegister: 11, yearRegister: anio, typeVc: 'V', rut: '11111111-1', entityName: 'Cliente',
+      documentTypeId: 33, folio: 22, date: `${anio}-11-05`, net: 100, exempt: 50, vatRec: 19,
+      vatNoRec: 0, plusOthTax: 0, minusOthTax: 0, total: 169,
+    });
+    const documento = servicio.getSnapshot().documents[0];
+    servicio.postDocument({ id: documento.id, netAccount: '4010110' });
+    servicio.recordPayment({
+      documentId: documento.id, bankAccountCode: '1010101', amount: 30, date: `${anio}-11-10`,
+    });
+    const parcial = servicio.exportCsv({ kind: 'cash-book', params: { month: 11, year: anio } }) as string;
+    expect(parcial).toContain('30;27');
+
+    servicio.recordPayment({
+      documentId: documento.id, bankAccountCode: '1010101', amount: 139, date: `${anio}-11-11`,
+    });
+    const total = servicio.exportCsv({ kind: 'cash-book', params: { month: 11, year: anio } }) as string;
+    expect(total).toContain('139;123');
+    expect(total).toContain('169;0;169;150;0;150');
+  });
+
   it('el respaldo JSON y SQLite conservan ajustes al cierre y períodos cerrados', () => {
     const db1 = abrir(':memory:');
     const servicio1 = createService(db1);

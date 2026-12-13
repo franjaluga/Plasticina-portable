@@ -689,6 +689,54 @@ describe('selectores de documentos y contabilidad', () => {
     expect(sinCuentas.movements).toHaveLength(0);
   });
 
+  it('prorratea la base imponible excluyendo el IVA en documentos mixtos', () => {
+    const captura = instantanea({
+      documents: [
+        documento(1, { folio: 1, net: 100, exempt: 50, vatRec: 19, total: 169 }),
+      ],
+      journals: [
+        asiento(1, { refDocPayed: 1, date: '2025-06-20', totalDebit: 30, totalCredit: 30 }),
+        asiento(2, { refDocPayed: 1, date: '2025-06-21', totalDebit: 139, totalCredit: 139 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 30, 0, 'bank'),
+        partida(2, 1, '1010401', 0, 30, 'total'),
+        partida(3, 2, '1010101', 139, 0, 'bank'),
+        partida(4, 2, '1010401', 0, 139, 'total'),
+      ],
+    });
+
+    const libro = cashBook(captura, 2025, 6);
+    expect(libro.movements).toHaveLength(2);
+    expect(libro.movements[0]).toMatchObject({ flowTotal: 30, taxBase: 27, registro: 'RV' });
+    expect(libro.movements[1]).toMatchObject({ flowTotal: 139, taxBase: 123, registro: 'RV' });
+    expect(libro.totals).toMatchObject({
+      inflow: 169,
+      taxableInflow: 150,
+      taxableOutflow: 0,
+      taxableResult: 150,
+    });
+  });
+
+  it('pasa la base imponible 1:1 en un documento exento puro', () => {
+    const captura = instantanea({
+      documents: [
+        documento(1, { folio: 1, net: 0, exempt: 100, vatRec: 0, total: 100 }),
+      ],
+      journals: [
+        asiento(1, { refDocPayed: 1, date: '2025-06-20', totalDebit: 10, totalCredit: 10 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 10, 0, 'bank'),
+        partida(2, 1, '1010401', 0, 10, 'total'),
+      ],
+    });
+
+    const libro = cashBook(captura, 2025, 6);
+    expect(libro.movements[0]).toMatchObject({ flowTotal: 10, taxBase: 10, registro: 'RV' });
+    expect(libro.totals).toMatchObject({ inflow: 10, taxableInflow: 10 });
+  });
+
   it('usa la base definida en asientos manuales y marca los no determinados', () => {
     const captura = instantanea({
       settings: { workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'], niifEsfMapping: {}, niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {} },
