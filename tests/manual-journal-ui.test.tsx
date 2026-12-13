@@ -114,11 +114,11 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
     const monto = within(card).getByRole('spinbutton', { name: 'Monto de Depósito a Banco' });
 
     fireEvent.change(monto, { target: { value: '10.5' } });
-    expect((within(card).getByRole('button', { name: 'Usar plantilla' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(card).getByRole('button', { name: 'Usar plantilla Depósito a Banco' }) as HTMLButtonElement).disabled).toBe(true);
     expect(card.textContent).toContain('El monto debe ser un entero mayor a 0.');
 
     fireEvent.change(monto, { target: { value: '1500' } });
-    fireEvent.click(within(card).getByRole('button', { name: 'Usar plantilla' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Usar plantilla Depósito a Banco' }));
 
     await waitFor(() => expect(container.textContent).toContain('Nuevo Asiento Contable Manual'));
     expect((container.querySelector('#glosa-input') as HTMLInputElement).value)
@@ -143,7 +143,7 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
 
     await waitFor(() => expect(container.textContent).toContain('Pago de Patentes'));
     const card = screen.getByText('Pago de Patentes').closest('section')!;
-    fireEvent.click(within(card).getByRole('button', { name: 'Clonar como plantilla' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Clonar plantilla Pago de Patentes' }));
 
     await waitFor(() => expect(container.textContent).toContain('Nueva plantilla de asiento rápido'));
     expect((container.querySelector('#shortcut-name') as HTMLInputElement).value).toBe('Pago de Patentes');
@@ -164,8 +164,8 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
     await waitFor(() => expect(container.textContent).toContain('Depósito a Banco'));
     expect(container.textContent).toContain('Te falta la cuenta 1010102');
     const card = screen.getByText('Depósito a Banco').closest('section')!;
-    expect((within(card).getByRole('button', { name: 'Usar plantilla' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(card).getByRole('button', { name: 'Clonar como plantilla' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(card).getByRole('button', { name: 'Usar plantilla Depósito a Banco' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(card).getByRole('button', { name: 'Clonar plantilla Depósito a Banco' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('usa el mismo editor al editar un asiento manual', async () => {

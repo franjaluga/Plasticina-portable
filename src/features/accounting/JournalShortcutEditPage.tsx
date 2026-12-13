@@ -94,11 +94,11 @@ export function JournalShortcutEditPage() {
   if (editingId !== null && (!shortcut || !owner || shortcut.ownerId !== owner.id)) {
     return (
       <div className="mx-auto max-w-4xl px-6 py-8">
-        <PageHeader title="Editar plantilla de asiento rápido" backHref="/accounting/quick-journals/custom" />
+        <PageHeader title="Editar plantilla de asiento rápido" backHref="/accounting/quick-journals" />
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
           Plantilla no encontrada o creada por otra empresa.
           <div className="mt-4">
-            <Link to="/accounting/quick-journals/custom" className="font-semibold text-indigo-600 hover:underline">
+            <Link to="/accounting/quick-journals" className="font-semibold text-indigo-600 hover:underline">
               ← Volver al listado de plantillas
             </Link>
           </div>
@@ -144,7 +144,7 @@ export function JournalShortcutEditPage() {
     void promise
       .then(() => {
         flash('success', editingId === null ? 'Plantilla creada correctamente.' : 'Plantilla actualizada correctamente.');
-        navigate('/accounting/quick-journals/custom');
+        navigate('/accounting/quick-journals');
       })
       .catch(() => {});
   };
@@ -154,7 +154,7 @@ export function JournalShortcutEditPage() {
       <PageHeader
         title={editingId === null ? 'Nueva plantilla de asiento rápido' : 'Editar plantilla de asiento rápido'}
         subtitle="Las líneas reciben el monto que ingreses al usar la plantilla, en el lado que definas"
-        backHref="/accounting/quick-journals/custom"
+        backHref="/accounting/quick-journals"
       />
 
       <Card>
@@ -273,7 +273,7 @@ export function JournalShortcutEditPage() {
 
             <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
               <Link
-                to="/accounting/quick-journals/custom"
+                to="/accounting/quick-journals"
                 className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Cancelar

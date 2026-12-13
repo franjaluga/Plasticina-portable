@@ -1,13 +1,61 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Card, CardBody, CardHeader, EmptyState, PageHeader } from '../../components';
-import { isModuleEnabled } from '../../lib/modules';
+import { Card, CardBody, ConfirmButton, EmptyState, PageHeader } from '../../components';
 import { BUILTIN_JOURNAL_TEMPLATES, missingTemplateAccounts } from '../../lib/journalTemplates';
 import type { BuiltinJournalTemplate } from '../../lib/journalTemplates';
+import { isModuleEnabled } from '../../lib/modules';
 import { accountsFor, activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
+import type {
+  JournalShortcut,
+  JournalShortcutItem,
+  JournalShortcutValidation,
+} from '../../types/api';
 
-interface BaseTemplateCardProps {
+const SIDE_LABELS: Record<JournalShortcutItem['side'], string> = {
+  debit: 'Debe',
+  credit: 'Haber',
+};
+
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function matchesSearch(values: Array<string | null | undefined>, needle: string): boolean {
+  if (!needle) return true;
+  return values.some((value) => normalizeSearch(String(value ?? '')).includes(needle));
+}
+
+function SourceBadge({ source }: { source: 'system' | 'custom' }) {
+  const system = source === 'system';
+  return (
+    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+      system
+        ? 'border-slate-300 bg-slate-100 text-slate-600'
+        : 'border-violet-200 bg-violet-50 text-violet-700'
+    }`}>
+      {system ? 'Sistema' : 'Personalizado'}
+    </span>
+  );
+}
+
+function SideBadge({ side }: { side: JournalShortcutItem['side'] }) {
+  return (
+    <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+      side === 'debit'
+        ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+        : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+    }`}>
+      {SIDE_LABELS[side]}
+    </span>
+  );
+}
+
+interface BuiltinTemplateRowProps {
   template: BuiltinJournalTemplate;
   accounts: ReadonlyArray<{ code: string; name: string }>;
   hasOwner: boolean;
@@ -15,7 +63,7 @@ interface BaseTemplateCardProps {
   onClone: () => void;
 }
 
-function BaseTemplateCard({ template, accounts, hasOwner, onUse, onClone }: BaseTemplateCardProps) {
+function BuiltinTemplateRow({ template, accounts, hasOwner, onUse, onClone }: BuiltinTemplateRowProps) {
   const [amount, setAmount] = useState('');
   const accountNames = new Map(accounts.map((account) => [String(account.code), account.name]));
   const missing = missingTemplateAccounts(template, accounts);
@@ -24,31 +72,12 @@ function BaseTemplateCard({ template, accounts, hasOwner, onUse, onClone }: Base
   const canUse = canClone && amountValid;
 
   return (
-    <Card>
-      <CardHeader title={template.label} />
-      <CardBody>
-        <p className="text-xs text-slate-500">{template.description}</p>
-        <ul className="mt-2 space-y-0.5 text-[11px] text-slate-500">
-          {template.items.map((item, index) => (
-            <li key={`${item.accountCode}-${index}`}>
-              <span className={`font-semibold ${item.side === 'debit' ? 'text-indigo-600' : 'text-emerald-600'}`}>
-                {item.side === 'debit' ? 'Debe' : 'Haber'}
-              </span>{' '}
-              <span className="font-mono">{item.accountCode}</span>
-              {accountNames.get(item.accountCode) ? ` ${accountNames.get(item.accountCode)}` : ''}
-            </li>
-          ))}
-        </ul>
-        {!hasOwner ? (
-          <p className="mt-3 text-[11px] font-semibold text-amber-700">
-            Selecciona una empresa activa para usar esta plantilla.
-          </p>
-        ) : missing.length > 0 ? (
-          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700">
-            Te falta {missing.length === 1 ? 'la cuenta' : 'las cuentas'} {missing.join(', ')} en esta empresa.
-          </p>
-        ) : null}
-        <label className="mt-3 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+    <article className="px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-slate-800">{template.label}</h3>
+        <SourceBadge source="system" />
+        <p className="w-full text-[11px] text-slate-500 sm:w-auto sm:flex-1">{template.description}</p>
+        <label className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
           Monto
           <input
             type="number"
@@ -57,58 +86,309 @@ function BaseTemplateCard({ template, accounts, hasOwner, onUse, onClone }: Base
             aria-label={`Monto de ${template.label}`}
             value={amount}
             onChange={(event) => setAmount(event.currentTarget.value)}
-            className="mt-1 block w-36 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
-            placeholder="Entero CLP"
+            className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+            placeholder="CLP"
           />
         </label>
-        {amount.trim() !== '' && !amountValid && (
-          <p className="mt-1 text-[11px] font-semibold text-red-600">El monto debe ser un entero mayor a 0.</p>
+        <button
+          type="button"
+          aria-label={`Usar plantilla ${template.label}`}
+          disabled={!canUse}
+          onClick={() => onUse(Number(amount))}
+          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Usar plantilla
+        </button>
+        <button
+          type="button"
+          aria-label={`Clonar plantilla ${template.label}`}
+          disabled={!canClone}
+          onClick={onClone}
+          className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Clonar
+        </button>
+      </div>
+      <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+        {template.items.map((item, index) => (
+          <li key={`${item.accountCode}-${index}`}>
+            <span className={`font-semibold ${item.side === 'debit' ? 'text-indigo-600' : 'text-emerald-600'}`}>
+              {SIDE_LABELS[item.side]}
+            </span>{' '}
+            <span className="font-mono">{item.accountCode}</span>
+            {accountNames.get(item.accountCode) ? ` ${accountNames.get(item.accountCode)}` : ''}
+          </li>
+        ))}
+      </ul>
+      {!hasOwner ? (
+        <p className="mt-1.5 text-[11px] font-semibold text-amber-700">
+          Selecciona una empresa activa para usar esta plantilla.
+        </p>
+      ) : missing.length > 0 ? (
+        <p className="mt-1.5 text-[11px] font-semibold text-red-600">
+          Te falta {missing.length === 1 ? 'la cuenta' : 'las cuentas'} {missing.join(', ')} en esta empresa.
+        </p>
+      ) : null}
+      {amount.trim() !== '' && !amountValid && (
+        <p className="mt-1.5 text-[11px] font-semibold text-red-600">
+          El monto debe ser un entero mayor a 0.
+        </p>
+      )}
+    </article>
+  );
+}
+
+interface CustomShortcutRowProps {
+  shortcut: JournalShortcut;
+  items: JournalShortcutItem[];
+  validation?: JournalShortcutValidation;
+  isMine: boolean;
+  creatorName?: string;
+  busy: boolean;
+  onUse: (amount: number) => void;
+  onRemove: () => void;
+}
+
+function CustomShortcutRow({
+  shortcut,
+  items,
+  validation,
+  isMine,
+  creatorName,
+  busy,
+  onUse,
+  onRemove,
+}: CustomShortcutRowProps) {
+  const [amount, setAmount] = useState('');
+  const usable = validation ? validation.usable : true;
+  const issues = validation?.issues ?? [];
+  const amountValid = amount.trim() === '' || /^\d+$/.test(amount.trim());
+  const canUse = usable && amountValid;
+
+  return (
+    <article className="px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-slate-800">{shortcut.name}</h3>
+        <SourceBadge source="custom" />
+        <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+          {shortcut.scope === 'all' ? 'Todas las empresas' : 'Esta empresa'}
+        </span>
+        {!usable && (
+          <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-700">
+            No disponible
+          </span>
         )}
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={!canUse}
-            onClick={() => onUse(Number(amount))}
-            className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Usar plantilla
-          </button>
-          <button
-            type="button"
-            disabled={!canClone}
-            onClick={onClone}
-            className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Clonar como plantilla
-          </button>
+        {shortcut.description && (
+          <p className="w-full text-[11px] text-slate-500 sm:w-auto sm:flex-1">{shortcut.description}</p>
+        )}
+        {shortcut.scope === 'all' && creatorName && (
+          <span className="text-[10px] text-slate-400">de {creatorName}</span>
+        )}
+        {isMine && (
+          <div className="flex flex-wrap items-center gap-1">
+            <Link
+              to={`/accounting/quick-journals/custom/${shortcut.id}/edit`}
+              aria-label={`Editar ${shortcut.name}`}
+              className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100"
+            >
+              Editar
+            </Link>
+            <ConfirmButton
+              message={`¿Borrar la plantilla «${shortcut.name}»?`}
+              onConfirm={onRemove}
+              disabled={busy}
+              className="px-2 py-1 text-[11px]"
+            >
+              Eliminar
+            </ConfirmButton>
+          </div>
+        )}
+      </div>
+
+      <details className="mt-2 rounded-lg border border-slate-200 bg-slate-50">
+        <summary className="cursor-pointer select-none px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500 hover:text-slate-700">
+          Ver cuentas y usar
+        </summary>
+        <div className="border-t border-slate-200 bg-white px-3 py-3">
+          <p className="mb-2 text-xs text-slate-600">
+            <span className="font-semibold text-slate-700">Glosa:</span> {shortcut.glosa}
+          </p>
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-2 py-1.5">Cuenta</th>
+                  <th className="px-2 py-1.5">Nombre</th>
+                  <th className="px-2 py-1.5">Lado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 bg-white">
+                {items.map((item) => (
+                  <tr key={item.id}>
+                    <td className="px-2 py-1.5 font-mono font-semibold text-slate-700">{item.accountCode}</td>
+                    <td className="px-2 py-1.5 text-slate-600">{item.accountName}</td>
+                    <td className="px-2 py-1.5"><SideBadge side={item.side} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {issues.length > 0 && (
+            <ul className="mt-2 space-y-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] font-semibold text-red-700">
+              {issues.map((issue) => (
+                <li key={`${issue.kind}-${issue.accountCode}`}>
+                  {issue.kind === 'missing'
+                    ? `Te falta la cuenta ${issue.accountCode}${issue.expectedName ? ` – ${issue.expectedName}` : ''}.`
+                    : `La cuenta ${issue.accountCode} se llama «${issue.actualName}», pero la plantilla espera «${issue.expectedName}».`}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <label className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Monto (opcional)
+              <input
+                type="number"
+                min="0"
+                step="1"
+                aria-label={`Monto de la plantilla ${shortcut.name}`}
+                value={amount}
+                onChange={(event) => setAmount(event.currentTarget.value)}
+                className="mt-1 block w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+                placeholder="CLP"
+              />
+            </label>
+            <button
+              type="button"
+              aria-label={`Usar plantilla ${shortcut.name}`}
+              disabled={!canUse}
+              onClick={() => onUse(amount.trim() === '' ? 0 : Number(amount))}
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Usar como plantilla
+            </button>
+            {!usable && (
+              <span className="text-[11px] font-semibold text-red-600">
+                No disponible para esta empresa
+              </span>
+            )}
+            {!amountValid && (
+              <span className="text-[11px] font-semibold text-red-600">
+                El monto debe ser un entero en pesos.
+              </span>
+            )}
+          </div>
         </div>
-      </CardBody>
-    </Card>
+      </details>
+    </article>
   );
 }
 
 export function QuickJournalsIndexPage() {
-  const { snapshot } = useApp();
+  const { snapshot, run, busy, flash } = useApp();
   const navigate = useNavigate();
+  const [search, setSearch] = useState('');
+  const [validations, setValidations] = useState<JournalShortcutValidation[]>([]);
+
+  const owner = snapshot ? activeOwner(snapshot) : null;
+  const ownerId = owner?.id ?? null;
+  const moduleEnabled = snapshot ? isModuleEnabled(snapshot.settings, 'quick-journals') : true;
+
+  useEffect(() => {
+    if (!ownerId || !moduleEnabled) {
+      setValidations([]);
+      return;
+    }
+    let cancelled = false;
+    run('validateJournalShortcuts')
+      .then((next) => {
+        if (!cancelled) setValidations(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [ownerId, moduleEnabled, snapshot]);
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
-  const ivaEnabled = isModuleEnabled(snapshot.settings, 'quick-journals');
-  const owner = activeOwner(snapshot);
-  const ownerId = snapshot.settings.activeOwnerId;
   const accounts = accountsFor(snapshot);
-  const shortcutCount = (snapshot.journalShortcuts ?? [])
-    .filter((shortcut) => shortcut.scope === 'all' || shortcut.ownerId === ownerId)
-    .length;
+  const accountNames = new Map(accounts.map((account) => [String(account.code), account.name]));
+  const shortcuts = (snapshot.journalShortcuts ?? [])
+    .filter((shortcut) => owner && (shortcut.scope === 'all' || shortcut.ownerId === owner.id))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const itemsByShortcut = new Map<number, JournalShortcutItem[]>();
+  (snapshot.journalShortcutItems ?? []).forEach((item) => {
+    const current = itemsByShortcut.get(item.shortcutId) ?? [];
+    current.push(item);
+    itemsByShortcut.set(item.shortcutId, current);
+  });
+  itemsByShortcut.forEach((items) => items.sort((left, right) => left.lineOrder - right.lineOrder));
+  const validationById = new Map(validations.map((validation) => [validation.shortcutId, validation]));
+  const ownerNames = new Map(snapshot.owners.map((item) => [item.id, item.name]));
+
+  const needle = normalizeSearch(search);
+  const ivaMatches = matchesSearch(['IVA mensual', 'Centralización IVA', 'impuestos', 'F29'], needle);
+  const builtinMatches = BUILTIN_JOURNAL_TEMPLATES.filter((template) => matchesSearch([
+    template.label,
+    template.description,
+    template.glosa,
+    ...template.items.map((item) => item.accountCode),
+    ...template.items.map((item) => accountNames.get(item.accountCode) ?? ''),
+  ], needle));
+  const shortcutMatches = shortcuts.filter((shortcut) => matchesSearch([
+    shortcut.name,
+    shortcut.description ?? '',
+    shortcut.glosa,
+    ...(itemsByShortcut.get(shortcut.id) ?? []).flatMap((item) => [item.accountCode, item.accountName]),
+  ], needle));
+  const systemCount = (ivaMatches ? 1 : 0) + builtinMatches.length;
+  const customCount = shortcutMatches.length;
+  const noResults = needle !== '' && systemCount === 0 && customCount === 0;
+
+  const useBuiltin = (template: BuiltinJournalTemplate, amount: number) => {
+    navigate('/accounting/manual-journals/create', {
+      state: { builtinTemplate: template.key, amount },
+    });
+  };
+
+  const cloneBuiltin = (template: BuiltinJournalTemplate) => {
+    navigate('/accounting/quick-journals/custom/new', {
+      state: { cloneTemplate: template.key },
+    });
+  };
+
+  const useShortcut = (shortcut: JournalShortcut, amount: number) => {
+    navigate('/accounting/manual-journals/create', {
+      state: { shortcutId: shortcut.id, amount },
+    });
+  };
+
+  const removeShortcut = (shortcut: JournalShortcut) => {
+    void run('deleteJournalShortcut', { id: shortcut.id })
+      .then(() => flash('success', 'Plantilla eliminada correctamente.'))
+      .catch(() => {});
+  };
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
       <PageHeader
         title="Asientos Rápidos"
-        subtitle="Centralizaciones automáticas y plantillas propias de asientos"
+        subtitle="Centralizaciones del sistema y plantillas propias"
         backHref="/"
+        actions={owner ? (
+          <Link
+            to="/accounting/quick-journals/custom/new"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+          >
+            Nueva plantilla
+          </Link>
+        ) : undefined}
       />
-      {!ivaEnabled ? (
+
+      {!moduleEnabled ? (
         <EmptyState
           title="Sin asientos rápidos configurados"
           description="Activa «Centralización IVA» en Módulos para ver sus asientos rápidos."
@@ -122,56 +402,111 @@ export function QuickJournalsIndexPage() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Card>
-            <CardHeader title="IVA mensual" />
-            <CardBody>
-              <p className="text-xs text-slate-500">
-                Genera un asiento único por mes con el IVA débito y crédito, aplica el remanente del mes
-                anterior reajustado por UTM y determina el pago o nuevo remanente.
-              </p>
-              <Link
-                to="/accounting/quick-journals/iva"
-                className="mt-4 inline-block px-3 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
-              >
-                Abrir centralización IVA
-              </Link>
-            </CardBody>
-          </Card>
-          {BUILTIN_JOURNAL_TEMPLATES.map((template) => (
-            <BaseTemplateCard
-              key={template.key}
-              template={template}
-              accounts={accounts}
-              hasOwner={owner !== null}
-              onUse={(amount) => navigate('/accounting/manual-journals/create', {
-                state: { builtinTemplate: template.key, amount },
-              })}
-              onClone={() => navigate('/accounting/quick-journals/custom/new', {
-                state: { cloneTemplate: template.key },
-              })}
+        <>
+          <div className="mb-5 flex flex-wrap items-center gap-3">
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.currentTarget.value)}
+              aria-label="Buscar asientos rápidos"
+              placeholder="Buscar por nombre, glosa o cuenta…"
+              className="w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs shadow-sm"
             />
-          ))}
-          <Card>
-            <CardHeader title="Asientos rápidos personalizados" />
-            <CardBody>
-              <p className="text-xs text-slate-500">
-                Crea tus propias plantillas con cuentas fijas, montos variables al Debe o Haber y una
-                glosa prefabricada. Compártelas con esta empresa o con todas, y úsalas en el asiento
-                contable manual.
-              </p>
-              <p className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                {shortcutCount} plantilla(s) disponible(s) para la empresa activa
-              </p>
-              <Link
-                to="/accounting/quick-journals/custom"
-                className="mt-4 inline-block px-3 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
-              >
-                Administrar plantillas
-              </Link>
-            </CardBody>
-          </Card>
-        </div>
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              {systemCount + customCount} plantilla(s)
+            </span>
+          </div>
+
+          {noResults ? (
+            <EmptyState
+              title="Sin plantillas que coincidan"
+              description={`No hay asientos rápidos para «${search.trim()}».`}
+            />
+          ) : (
+            <div className="space-y-6">
+              <section>
+                <h2 className="mb-2 text-sm font-bold text-slate-800">
+                  Sistema <span className="text-[11px] font-semibold text-slate-400">({systemCount})</span>
+                </h2>
+                <Card>
+                  <CardBody className="divide-y divide-slate-200 p-0">
+                    {ivaMatches && (
+                      <article className="flex flex-wrap items-center gap-2 px-4 py-3">
+                        <h3 className="text-sm font-semibold text-slate-800">IVA mensual</h3>
+                        <SourceBadge source="system" />
+                        <p className="w-full text-[11px] text-slate-500 sm:w-auto sm:flex-1">
+                          Centraliza IVA débito y crédito por mes, con remanente reajustado por UTM.
+                        </p>
+                        <Link
+                          to="/accounting/quick-journals/iva"
+                          className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                        >
+                          Abrir centralización IVA
+                        </Link>
+                      </article>
+                    )}
+                    {builtinMatches.map((template) => (
+                      <BuiltinTemplateRow
+                        key={template.key}
+                        template={template}
+                        accounts={accounts}
+                        hasOwner={owner !== null}
+                        onUse={(amount) => useBuiltin(template, amount)}
+                        onClone={() => cloneBuiltin(template)}
+                      />
+                    ))}
+                    {systemCount === 0 && (
+                      <p className="px-4 py-6 text-center text-xs text-slate-500">Sin coincidencias en el sistema.</p>
+                    )}
+                  </CardBody>
+                </Card>
+              </section>
+
+              <section>
+                <h2 className="mb-2 text-sm font-bold text-slate-800">
+                  Personalizados <span className="text-[11px] font-semibold text-slate-400">({customCount})</span>
+                </h2>
+                <Card>
+                  <CardBody className="divide-y divide-slate-200 p-0">
+                    {!owner ? (
+                      <p className="px-4 py-6 text-center text-xs text-slate-500">
+                        Selecciona una empresa activa para ver tus plantillas.
+                      </p>
+                    ) : shortcuts.length === 0 ? (
+                      <div className="px-4 py-8 text-center">
+                        <p className="text-sm font-semibold text-slate-700">Aún no hay plantillas personalizadas</p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Crea una con cuentas, Debe/Haber y una glosa reutilizable.
+                        </p>
+                        <Link
+                          to="/accounting/quick-journals/custom/new"
+                          className="mt-3 inline-block rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                        >
+                          Crear la primera
+                        </Link>
+                      </div>
+                    ) : customCount === 0 ? (
+                      <p className="px-4 py-6 text-center text-xs text-slate-500">Sin coincidencias en tus plantillas.</p>
+                    ) : null}
+                    {shortcutMatches.map((shortcut) => (
+                      <CustomShortcutRow
+                        key={shortcut.id}
+                        shortcut={shortcut}
+                        items={itemsByShortcut.get(shortcut.id) ?? []}
+                        validation={validationById.get(shortcut.id)}
+                        isMine={owner !== null && shortcut.ownerId === owner.id}
+                        creatorName={ownerNames.get(shortcut.ownerId)}
+                        busy={busy}
+                        onUse={(amount) => useShortcut(shortcut, amount)}
+                        onRemove={() => removeShortcut(shortcut)}
+                      />
+                    ))}
+                  </CardBody>
+                </Card>
+              </section>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

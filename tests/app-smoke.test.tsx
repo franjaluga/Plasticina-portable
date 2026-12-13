@@ -410,14 +410,15 @@ describe('recorrido de vistas de la aplicación', () => {
       ],
     });
 
-    const { container } = renderizar('/accounting/quick-journals/custom');
+    const { container } = renderizar('/accounting/quick-journals');
     await waitFor(() => expect(container.textContent).toContain('Pago de arriendo'));
-    expect(container.textContent).toContain('Ver asiento y cuentas usadas');
+    expect(container.textContent).toContain('Ver cuentas y usar');
     expect(container.textContent).toContain('Esta empresa');
+    expect(container.textContent).toContain('Personalizado');
 
     const monto = screen.getByRole('spinbutton', { name: /Monto de la plantilla/ });
     fireEvent.change(monto, { target: { value: '1500' } });
-    const usar = screen.getByRole('button', { name: 'Usar como plantilla' }) as HTMLButtonElement;
+    const usar = screen.getByRole('button', { name: /Usar plantilla Pago de arriendo/ }) as HTMLButtonElement;
     await waitFor(() => expect(usar.disabled).toBe(false));
     fireEvent.click(usar);
 
@@ -430,6 +431,38 @@ describe('recorrido de vistas de la aplicación', () => {
     const credits = [...container.querySelectorAll('input.credit-input')] as HTMLInputElement[];
     expect(debits[0].value).toBe('1500');
     expect(credits[1].value).toBe('1500');
+  });
+
+  it('etiqueta las plantillas del sistema y personalizadas y filtra con el buscador', async () => {
+    servicio.createJournalShortcut({
+      name: 'Pago de arriendo',
+      glosa: 'Pago de arriendo oficina',
+      scope: 'company',
+      items: [
+        { accountCode: '4010905', side: 'debit' },
+        { accountCode: '1010102', side: 'credit' },
+      ],
+    });
+
+    const { container } = renderizar('/accounting/quick-journals');
+    await waitFor(() => expect(container.textContent).toContain('Pago de arriendo'));
+    expect(container.textContent).toContain('Sistema');
+    expect(container.textContent).toContain('Personalizado');
+    expect(container.textContent).toContain('Depósito a Banco');
+
+    const buscador = screen.getByRole('searchbox', { name: 'Buscar asientos rápidos' });
+    fireEvent.change(buscador, { target: { value: 'deposito' } });
+    expect(container.textContent).toContain('Depósito a Banco');
+    expect(container.textContent).not.toContain('Pago de Patentes');
+    expect(container.textContent).not.toContain('Pago de arriendo');
+
+    fireEvent.change(buscador, { target: { value: 'arriendo' } });
+    expect(container.textContent).toContain('Pago de arriendo');
+    expect(container.textContent).not.toContain('Pago de Patentes');
+    expect(container.textContent).not.toContain('Depósito a Banco');
+
+    fireEvent.change(buscador, { target: { value: 'zzzz' } });
+    expect(container.textContent).toContain('Sin plantillas que coincidan');
   });
 
   it('mantiene solo compras y ventas en la vista de importadores', async () => {

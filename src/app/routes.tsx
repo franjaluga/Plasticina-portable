@@ -52,7 +52,6 @@ import { ManualJournalCreatedPage } from '../features/accounting/ManualJournalCr
 import { ManualJournalEditPage } from '../features/accounting/ManualJournalEditPage';
 import { QuickJournalsIndexPage } from '../features/accounting/QuickJournalsIndexPage';
 import { QuickJournalIvaPage } from '../features/accounting/QuickJournalIvaPage';
-import { JournalShortcutsPage } from '../features/accounting/JournalShortcutsPage';
 import { JournalShortcutEditPage } from '../features/accounting/JournalShortcutEditPage';
 import { PaymentsIndexPage } from '../features/accounting/PaymentsIndexPage';
 import { LedgerPage } from '../features/accounting/LedgerPage';
@@ -119,7 +118,6 @@ export function AppRoutes() {
         <Route path="/accounting/manual-journals/:id/edit" element={<ManualJournalEditPage />} />
         <Route path="/accounting/quick-journals" element={<QuickJournalsIndexPage />} />
         <Route path="/accounting/quick-journals/iva" element={<QuickJournalIvaPage />} />
-        <Route path="/accounting/quick-journals/custom" element={<JournalShortcutsPage />} />
         <Route path="/accounting/quick-journals/custom/new" element={<JournalShortcutEditPage />} />
         <Route path="/accounting/quick-journals/custom/:id/edit" element={<JournalShortcutEditPage />} />
         <Route path="/accounting/payments" element={<PaymentsIndexPage />} />
