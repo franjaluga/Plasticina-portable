@@ -111,6 +111,19 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
 
     await waitFor(() => expect(container.textContent).toContain('Depósito a Banco'));
     const card = screen.getByText('Depósito a Banco').closest('section')!;
+    const fila = screen.getByText('Depósito a Banco').closest('article')!;
+    const simulacion = within(fila).getByRole('table');
+    expect(within(simulacion).getByText('Debe')).toBeTruthy();
+    expect(within(simulacion).getByText('Haber')).toBeTruthy();
+    expect(within(simulacion).getAllByText('×')).toHaveLength(2);
+    const celdasBanco = [...within(simulacion).getByText('1010102').closest('tr')!.querySelectorAll('td')]
+      .map((celda) => celda.textContent?.trim());
+    expect(celdasBanco[1]).toBe('×');
+    expect(celdasBanco[2]).toBe('');
+    const celdasCaja = [...within(simulacion).getByText('1010101').closest('tr')!.querySelectorAll('td')]
+      .map((celda) => celda.textContent?.trim());
+    expect(celdasCaja[1]).toBe('');
+    expect(celdasCaja[2]).toBe('×');
     const monto = within(card).getByRole('spinbutton', { name: 'Monto de Depósito a Banco' });
 
     fireEvent.change(monto, { target: { value: '10.5' } });

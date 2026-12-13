@@ -412,9 +412,21 @@ describe('recorrido de vistas de la aplicación', () => {
 
     const { container } = renderizar('/accounting/quick-journals');
     await waitFor(() => expect(container.textContent).toContain('Pago de arriendo'));
-    expect(container.textContent).toContain('Ver cuentas y usar');
+    expect(container.textContent).not.toContain('Ver cuentas y usar');
     expect(container.textContent).toContain('Esta empresa');
     expect(container.textContent).toContain('Personalizado');
+    const fila = screen.getByText('Pago de arriendo').closest('article')!;
+    const simulacion = within(fila).getByRole('table');
+    expect(within(simulacion).getByText('Debe')).toBeTruthy();
+    expect(within(simulacion).getByText('Haber')).toBeTruthy();
+    const celdasGasto = [...within(simulacion).getByText('4010905').closest('tr')!.querySelectorAll('td')]
+      .map((celda) => celda.textContent?.trim());
+    expect(celdasGasto[1]).toBe('×');
+    expect(celdasGasto[2]).toBe('');
+    const celdasBanco = [...within(simulacion).getByText('1010102').closest('tr')!.querySelectorAll('td')]
+      .map((celda) => celda.textContent?.trim());
+    expect(celdasBanco[1]).toBe('');
+    expect(celdasBanco[2]).toBe('×');
 
     const monto = screen.getByRole('spinbutton', { name: /Monto de la plantilla/ });
     fireEvent.change(monto, { target: { value: '1500' } });
