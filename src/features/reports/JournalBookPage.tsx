@@ -152,6 +152,7 @@ interface JournalBookRow {
   date: string;
   description: string | null;
   isBalanced: boolean;
+  imported: boolean;
   totalDebit: number;
   totalCredit: number;
   document: { documentTypeId: number; folio: number } | undefined;
@@ -175,6 +176,11 @@ function FragmentRows({ journal }: { journal: JournalBookRow }) {
         <td colSpan={4} className="py-2.5 px-4 text-xs">
           Asiento N° <span className="font-bold text-indigo-700">{journal.entryNumber}</span>
           <span className="mx-1 text-gray-400">|</span> Fecha: <span className="font-normal">{date(journal.date)}</span>
+          {journal.imported ? (
+            <span className="ml-2 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+              Importado
+            </span>
+          ) : null}
           {documentInfo}
           {journal.description ? <span className="text-gray-600 font-normal ml-2">— {journal.description}</span> : null}
           <span className={`float-right font-bold ${journal.isBalanced ? 'text-green-600' : 'text-red-600'}`}>

@@ -710,6 +710,7 @@ function normalizeSnapshot(raw) {
     totalDebit: enteroOError(pick(row, ['totalDebit', 'total_debit'], 0), 'total_debit'),
     totalCredit: enteroOError(pick(row, ['totalCredit', 'total_credit'], 0), 'total_credit'),
     isBalanced: Boolean(pick(row, ['isBalanced', 'is_balanced'], true)),
+    imported: Boolean(pick(row, ['imported'], false)),
   }));
   const journalEntries = collection('journalEntries', 'journal_entries').map((row) => ({
     id: Number(pick(row, ['id'], 0)),

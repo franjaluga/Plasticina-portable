@@ -84,6 +84,7 @@ const STATEMENTS = [
     total_debit INTEGER NOT NULL DEFAULT 0 CHECK (total_debit = CAST(total_debit AS INTEGER)),
     total_credit INTEGER NOT NULL DEFAULT 0 CHECK (total_credit = CAST(total_credit AS INTEGER)),
     is_balanced INTEGER NOT NULL DEFAULT 1,
+    imported INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE (owner_id, year, entry_number)
@@ -204,7 +205,7 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_document_taxes_document ON vc_document_taxes(document_id)',
 ];
 
-const EXPECTED_VERSION = 6;
+const EXPECTED_VERSION = 7;
 
 const MONEY_COLUMNS = {
   vc_documents: ['net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
@@ -231,7 +232,7 @@ const REQUIRED_COLUMNS = {
   ],
   journals: [
     'id', 'owner_id', 'vc_document_id', 'ref_doc_payed', 'year', 'entry_number',
-    'date', 'description', 'total_debit', 'total_credit', 'is_balanced',
+    'date', 'description', 'total_debit', 'total_credit', 'is_balanced', 'imported',
     'created_at', 'updated_at',
   ],
   journal_entries: [

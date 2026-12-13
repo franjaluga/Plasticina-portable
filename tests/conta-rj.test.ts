@@ -12,6 +12,11 @@ const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
   createService: (db: unknown) => {
     convertContaRj: (payload: { bytes: ArrayBuffer }) => { text: string; count: number };
     previewJournalImport: (payload: { text: string }) => { headers: string[]; rows: unknown[] };
+    confirmJournalImport: (payload: {
+      rows: unknown[];
+      createMissingAccounts?: boolean;
+      imported?: boolean;
+    }) => { journals: Array<{ imported: boolean }> };
   };
 };
 
@@ -51,5 +56,27 @@ describe('convertidor ContaRJ', () => {
 
     expect(() => servicio.convertContaRj({ bytes: new TextEncoder().encode('sin asientos').buffer }))
       .toThrow(/No se encontraron asientos/);
+  });
+
+  it('marca como importado el asiento confirmado desde ContaRJ', () => {
+    const anio = new Date().getFullYear();
+    const muestra = [
+      `COMPROBANTES INGRESADOS EL;01-03-${anio}`,
+      '1;ASIENTOS DE DIARIO;000123;Apertura de ejercicio',
+      '1;110100;;;Caja;0;1.234.567,00;0',
+      '2;410100;;;Ingresos;0;0;1.234.567',
+      '',
+    ].join('\r\n');
+    const servicio = createService(createDatabase(':memory:'));
+    const convertido = servicio.convertContaRj({ bytes: new TextEncoder().encode(muestra).buffer });
+    const preview = servicio.previewJournalImport({ text: convertido.text });
+
+    const confirmado = servicio.confirmJournalImport({
+      rows: preview.rows,
+      createMissingAccounts: true,
+      imported: true,
+    });
+    expect(confirmado.journals).toHaveLength(1);
+    expect(confirmado.journals[0].imported).toBe(true);
   });
 });

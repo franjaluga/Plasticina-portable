@@ -18,6 +18,7 @@ import {
 
 interface StoredJournalImportPreview {
   ownerId?: number | null;
+  imported?: boolean;
   preview: typeof EMPTY_JOURNAL_PREVIEW;
 }
 
@@ -98,7 +99,11 @@ export function ImportJournalsPreviewPage() {
   const handleConfirm = () => {
     if (!canConfirm) return;
     setConfirmError('');
-    void run('confirmJournalImport', { rows: cleanRows(rows), createMissingAccounts })
+    void run('confirmJournalImport', {
+      rows: cleanRows(rows),
+      createMissingAccounts,
+      imported: stored?.imported === true,
+    })
       .then((result) => {
         sessionStorage.setItem(
           'plasticina.journalImportResult',

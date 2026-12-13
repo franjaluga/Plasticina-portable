@@ -294,6 +294,20 @@ function migrateV5ToV6(db) {
   return db;
 }
 
+function migrateV6ToV7(db) {
+  db.transaction(() => {
+    const columns = new Set(db.prepare('PRAGMA table_info(journals)').all().map((row) => row.name));
+    if (!columns.has('imported')) {
+      db.exec('ALTER TABLE journals ADD COLUMN imported INTEGER NOT NULL DEFAULT 0');
+    }
+    const updated = db.prepare('UPDATE schema_meta SET version = 7').run();
+    if (updated.changes !== 1) throw new Error('No se pudo actualizar la versión del esquema (schema_meta).');
+    const fkRows = db.prepare('PRAGMA foreign_key_check').all();
+    if (fkRows.length > 0) throw new Error('La migración dejó referencias inconsistentes; se revierte.');
+  })();
+  return db;
+}
+
 function migrateV2ToV3(db) {
   const before = tableState(db);
   db.pragma('foreign_keys = OFF');
@@ -347,6 +361,7 @@ module.exports = {
   migrateV3ToV4,
   migrateV4ToV5,
   migrateV5ToV6,
+  migrateV6ToV7,
   V4_TABLES,
   V5_PATTERNS_TABLE,
   V6_TABLES,

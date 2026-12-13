@@ -34,7 +34,7 @@ export function ContaRjPanel() {
           try {
             sessionStorage.setItem(
               JOURNAL_STORAGE_KEY,
-              JSON.stringify({ ownerId: snapshot.settings.activeOwnerId, preview }),
+              JSON.stringify({ ownerId: snapshot.settings.activeOwnerId, preview, imported: true }),
             );
           } catch {
             flash('error', 'No se pudo guardar la revisión en el navegador (espacio insuficiente).');

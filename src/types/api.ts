@@ -85,6 +85,7 @@ export interface Journal {
   totalDebit: number;
   totalCredit: number;
   isBalanced: boolean;
+  imported: boolean;
   createdAt?: string | null;
   updatedAt?: string | null;
 }
@@ -579,7 +580,7 @@ export interface PlasticinaApi {
   }): Promise<Snapshot>;
   previewJournalImport(payload: { text: string }): Promise<JournalImportPreview>;
   validateJournalImport(payload: { rows: Array<Record<string, string | number | null>>; createMissingAccounts?: boolean }): Promise<JournalImportValidation>;
-  confirmJournalImport(payload: { rows: Array<Record<string, string | number | null>>; createMissingAccounts?: boolean }): Promise<Snapshot>;
+  confirmJournalImport(payload: { rows: Array<Record<string, string | number | null>>; createMissingAccounts?: boolean; imported?: boolean }): Promise<Snapshot>;
   importGenericCsv(payload: { text: string }): Promise<Snapshot>;
   setCashAccounts(payload: { codes: string[] }): Promise<Snapshot>;
   setCashBookTaxBase(payload: { entryId: number; taxBase: number | null }): Promise<Snapshot>;

@@ -113,7 +113,7 @@ function crearBaseV2(archivo: string, montoFraccionario = false) {
   db.close();
 }
 
-describe('migración v2 a v6 y cierre de períodos', () => {
+describe('migración v2 a v7 y cierre de períodos', () => {
   let temporal: string;
   let bases: any[] = [];
 
@@ -138,7 +138,7 @@ describe('migración v2 a v6 y cierre de períodos', () => {
     crearBaseV2(archivo);
     const db = abrir(archivo);
     const version = db.prepare('SELECT version FROM schema_meta').get();
-    expect(version.version).toBe(6);
+    expect(version.version).toBe(7);
     const documento = db.prepare('SELECT net, typeof(net) AS tipo FROM vc_documents').get();
     expect(documento.net).toBe(100000);
     expect(documento.tipo).toBe('integer');
@@ -150,6 +150,10 @@ describe('migración v2 a v6 y cierre de períodos', () => {
     expect(respaldosV4.length).toBeGreaterThanOrEqual(1);
     const respaldosV5 = fs.readdirSync(temporal).filter((name) => name.includes('.pre-v5-') && name.endsWith('.bak'));
     expect(respaldosV5.length).toBeGreaterThanOrEqual(1);
+    const respaldosV6 = fs.readdirSync(temporal).filter((name) => name.includes('.pre-v6-') && name.endsWith('.bak'));
+    expect(respaldosV6.length).toBeGreaterThanOrEqual(1);
+    const respaldosV7 = fs.readdirSync(temporal).filter((name) => name.includes('.pre-v7-') && name.endsWith('.bak'));
+    expect(respaldosV7.length).toBeGreaterThanOrEqual(1);
     expect(fs.readdirSync(temporal).some((name) => name.startsWith('base.sqlite.quarantine-'))).toBe(false);
     const nombres = Object.fromEntries(db.prepare('SELECT doctype, name FROM document_types').all()
       .map((row: any) => [row.doctype, row.name]));
@@ -176,7 +180,7 @@ describe('migración v2 a v6 y cierre de períodos', () => {
     v4.close();
 
     const db = abrir(archivo);
-    expect(db.prepare('SELECT version FROM schema_meta').get().version).toBe(6);
+    expect(db.prepare('SELECT version FROM schema_meta').get().version).toBe(7);
     const columnas = db.prepare('PRAGMA table_info(tax_patterns)').all().map((row: any) => row.name);
     expect(columnas).toContain('rate_bp');
     const patrones = db.prepare('SELECT pattern, label, rate_bp FROM tax_patterns WHERE owner_id = 1').all();

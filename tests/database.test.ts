@@ -996,4 +996,64 @@ describe('servicio de base de datos', () => {
     expect(despues.accounts.find((account) => account.code === '9999997')).toBeUndefined();
     expect(despues.journals).toHaveLength(0);
   });
+
+  it('marca con imported solo los asientos confirmados con la marca de ContaRJ', () => {
+    const anio = inicial.settings.workingYear;
+    const csv = [
+      'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+      `1,01/03/${anio},Asiento genérico,1010101,Caja,1000,0`,
+      `1,01/03/${anio},Asiento genérico,3010100,Capital,0,1000`,
+      `2,02/03/${anio},Asiento ContaRJ,1010101,Caja,2000,0`,
+      `2,02/03/${anio},Asiento ContaRJ,3010100,Capital,0,2000`,
+    ].join('\n');
+    const preview = servicio.previewJournalImport({ text: csv }) as any;
+    expect(preview.valid).toBe(true);
+
+    const confirmado = servicio.confirmJournalImport({ rows: preview.rows, imported: true }) as Snapshot;
+    expect(confirmado.journals).toHaveLength(2);
+    expect(confirmado.journals.every((journal) => journal.imported)).toBe(true);
+
+    const csv2 = [
+      'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+      `3,03/03/${anio},Asiento CSV,1010101,Caja,3000,0`,
+      `3,03/03/${anio},Asiento CSV,3010100,Capital,0,3000`,
+    ].join('\n');
+    const preview2 = servicio.previewJournalImport({ text: csv2 }) as any;
+    const confirmado2 = servicio.confirmJournalImport({ rows: preview2.rows }) as Snapshot;
+    const nuevo = confirmado2.journals.find((journal) => journal.entryNumber === 3);
+    expect(nuevo?.imported).toBe(false);
+  });
+
+  it('el CSV del libro diario no exporta el atributo imported', () => {
+    const anio = inicial.settings.workingYear;
+    const csv = [
+      'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+      `1,01/03/${anio},Asiento ContaRJ,1010101,Caja,1000,0`,
+      `1,01/03/${anio},Asiento ContaRJ,3010100,Capital,0,1000`,
+    ].join('\n');
+    const preview = servicio.previewJournalImport({ text: csv }) as any;
+    servicio.confirmJournalImport({ rows: preview.rows, imported: true });
+
+    const libro = servicio.exportCsv({ kind: 'journal-book' }) as string;
+    expect(libro.split('\r\n')[0]).toBe('\uFEFFN° Asiento;Fecha;Glosa / Descripción;Código Cuenta;Nombre Cuenta;Debe;Haber');
+    expect(libro).not.toContain('Importado');
+    expect(libro).not.toContain('imported');
+  });
+
+  it('exportJson/importJson conserva el atributo imported', () => {
+    const anio = inicial.settings.workingYear;
+    const csv = [
+      'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+      `1,01/03/${anio},Asiento ContaRJ,1010101,Caja,1000,0`,
+      `1,01/03/${anio},Asiento ContaRJ,3010100,Capital,0,1000`,
+    ].join('\n');
+    const preview = servicio.previewJournalImport({ text: csv }) as any;
+    servicio.confirmJournalImport({ rows: preview.rows, imported: true });
+    const texto = servicio.exportJson() as string;
+
+    servicio.reset();
+    const restaurado = servicio.importJson({ text: texto }) as Snapshot;
+    expect(restaurado.journals).toHaveLength(1);
+    expect(restaurado.journals[0].imported).toBe(true);
+  });
 });

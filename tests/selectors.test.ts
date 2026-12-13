@@ -100,6 +100,7 @@ function asiento(id: number, cambios: Partial<Journal> = {}): Journal {
     totalDebit: 0,
     totalCredit: 0,
     isBalanced: true,
+    imported: false,
     ...cambios,
   };
 }

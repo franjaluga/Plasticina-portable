@@ -22,6 +22,7 @@ function mapJournal(row) {
     totalDebit: num(row.total_debit),
     totalCredit: num(row.total_credit),
     isBalanced: Number(row.is_balanced) === 1,
+    imported: Number(row.imported) === 1,
     createdAt: row.created_at === null || row.created_at === undefined ? null : String(row.created_at),
     updatedAt: row.updated_at === null || row.updated_at === undefined ? null : String(row.updated_at),
   };
@@ -99,8 +100,8 @@ function nextEntryNumber(db, ownerId, year) {
 function insert(db, data, timestamp) {
   const result = db.prepare(`INSERT INTO journals
     (owner_id, vc_document_id, ref_doc_payed, year, entry_number, date, description,
-      total_debit, total_credit, is_balanced, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      total_debit, total_credit, is_balanced, imported, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     Number(data.ownerId),
     data.vcDocumentId === undefined || data.vcDocumentId === null ? null : Number(data.vcDocumentId),
     data.refDocPayed === undefined || data.refDocPayed === null ? null : Number(data.refDocPayed),
@@ -111,6 +112,7 @@ function insert(db, data, timestamp) {
     montoEntero(data.totalDebit),
     montoEntero(data.totalCredit),
     data.isBalanced === false ? 0 : 1,
+    data.imported === true ? 1 : 0,
     timestamp,
     timestamp,
   );
@@ -120,8 +122,8 @@ function insert(db, data, timestamp) {
 function insertWithId(db, data, timestamp) {
   db.prepare(`INSERT INTO journals
     (id, owner_id, vc_document_id, ref_doc_payed, year, entry_number, date, description,
-      total_debit, total_credit, is_balanced, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      total_debit, total_credit, is_balanced, imported, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     Number(data.id),
     Number(data.ownerId),
     data.vcDocumentId === undefined || data.vcDocumentId === null ? null : Number(data.vcDocumentId),
@@ -133,6 +135,7 @@ function insertWithId(db, data, timestamp) {
     montoEntero(data.totalDebit),
     montoEntero(data.totalCredit),
     data.isBalanced === false ? 0 : 1,
+    data.imported === true ? 1 : 0,
     timestamp,
     timestamp,
   );

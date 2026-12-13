@@ -3317,6 +3317,7 @@ function createService(db) {
           totalDebit: normalized.totalDebit,
           totalCredit: normalized.totalCredit,
           isBalanced: true,
+          imported: source.imported === true,
         }, normalized.entries);
       });
     });
@@ -4832,15 +4833,21 @@ function createService(db) {
           migrationModule.migrateV3ToV4(imported);
           migrationModule.migrateV4ToV5(imported);
           migrationModule.migrateV5ToV6(imported);
+          migrationModule.migrateV6ToV7(imported);
         } else if (version === 3) {
           migrationModule.migrateV3ToV4(imported);
           migrationModule.migrateV4ToV5(imported);
           migrationModule.migrateV5ToV6(imported);
+          migrationModule.migrateV6ToV7(imported);
         } else if (version === 4) {
           migrationModule.migrateV4ToV5(imported);
           migrationModule.migrateV5ToV6(imported);
+          migrationModule.migrateV6ToV7(imported);
         } else if (version === 5) {
           migrationModule.migrateV5ToV6(imported);
+          migrationModule.migrateV6ToV7(imported);
+        } else if (version === 6) {
+          migrationModule.migrateV6ToV7(imported);
         } else {
           utils.assert(version === schemaModule.EXPECTED_VERSION,
             'La base de datos importada tiene una versión de esquema no reconocida.');
@@ -4866,7 +4873,7 @@ function createService(db) {
         tax_patterns: ['id', 'owner_id', 'pattern', 'label', 'account_code', 'applies_to', 'rate_bp', 'is_active', 'created_at', 'updated_at'],
         vc_documents: ['id', 'owner_id', 'month_register', 'year_register', 'type_vc', 'entity_id', 'document_type_id', 'folio', 'date', 'rut_ref', 'folio_ref', 'td_ref', 'date_centralize', 'net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
         vc_document_taxes: ['id', 'document_id', 'code', 'rate_bp', 'amount', 'created_at', 'updated_at'],
-        journals: ['id', 'owner_id', 'vc_document_id', 'ref_doc_payed', 'year', 'entry_number', 'date', 'description', 'total_debit', 'total_credit', 'is_balanced', 'created_at', 'updated_at'],
+        journals: ['id', 'owner_id', 'vc_document_id', 'ref_doc_payed', 'year', 'entry_number', 'date', 'description', 'total_debit', 'total_credit', 'is_balanced', 'imported', 'created_at', 'updated_at'],
         journal_entries: ['id', 'journal_id', 'account_code', 'component_name', 'debit', 'credit', 'tax_base_override', 'created_at', 'updated_at'],
         quick_journal_runs: ['id', 'owner_id', 'slug', 'year', 'month', 'journal_id', 'iva_debito', 'iva_credito', 'result_kind', 'result_amount', 'previous_run_id', 'previous_remanente', 'remanente_applied', 'reajuste', 'utm_previous_key', 'utm_previous', 'utm_current_key', 'utm_current', 'sources_json', 'created_at', 'updated_at'],
         closing_adjustments: ['id', 'owner_id', 'source_entry_id', 'year', 'date', 'kind', 'amount', 'created_at', 'updated_at'],
