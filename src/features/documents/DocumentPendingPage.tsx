@@ -83,7 +83,7 @@ export function DocumentPendingPage() {
     const filtered = base.filter((account) =>
       ownerId === null || ownerId === undefined || String(account.ownerId) === String(ownerId),
     );
-    const source = filtered.length > 0 || base.length === 0 ? filtered : base;
+    const source = filtered;
     const normalized = (value: unknown) => String(value ?? '')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')

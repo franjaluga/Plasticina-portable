@@ -178,6 +178,25 @@ describe('componentes de selección', () => {
     expect((container.querySelector('input[name="cuenta"]') as HTMLInputElement).value).toBe('1010101');
   });
 
+  it('prioriza las cuentas de la empresa indicada antes de deduplicar por código', () => {
+    const compartidas: AccountOption[] = [
+      { code: '1010101', name: 'Caja empresa uno', ownerId: 1 },
+      { code: '1010101', name: 'Caja empresa dos', ownerId: 2 },
+      { code: '6010101', name: 'Compras empresa dos', ownerId: 2 },
+    ];
+    render(
+      <form>
+        <AccountPicker name="cuenta" accounts={compartidas} ownerId={2} onValueChange={() => {}} />
+      </form>,
+    );
+    const entrada = screen.getByRole('combobox');
+
+    fireEvent.change(entrada, { target: { value: '1010101' } });
+
+    expect(screen.getByText('Caja empresa dos')).toBeTruthy();
+    expect(screen.queryByText('Caja empresa uno')).toBeNull();
+  });
+
   it('valida que se escriba una cuenta cuando el campo es obligatorio', () => {
     render(
       <form>

@@ -88,14 +88,14 @@ export function AccountPicker({
   const [panelOpen, setPanelOpen] = useState(false);
 
   const source = useMemo(() => {
-    const list = accountSource(accounts);
-    if (ownerId === null || ownerId === undefined || ownerId === '') return list;
-    const filtered = list.filter((account) =>
-      account.ownerId === undefined ||
-      account.ownerId === null ||
-      String(account.ownerId) === String(ownerId),
-    );
-    return filtered.length > 0 || list.length === 0 ? filtered : list;
+    const owned = ownerId === null || ownerId === undefined || ownerId === ''
+      ? accounts
+      : accounts.filter((account) =>
+        account.ownerId === undefined ||
+        account.ownerId === null ||
+        String(account.ownerId) === String(ownerId),
+      );
+    return accountSource(owned);
   }, [accounts, ownerId]);
 
   const searchAccounts = useCallback((term: string, limit: number): AccountOption[] => {
