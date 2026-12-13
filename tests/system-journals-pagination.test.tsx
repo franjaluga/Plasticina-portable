@@ -104,4 +104,39 @@ describe('paginación de asientos contables del sistema', () => {
     );
     expect(container.textContent).not.toContain('Mostrando');
   });
+
+  it('filtra por tipo de documento usando el código doctype', async () => {
+    const anio = Number((servicio.getSnapshot() as Snapshot).settings.workingYear);
+    servicio.createDocument({
+      monthRegister: 1,
+      yearRegister: anio,
+      typeVc: 'V',
+      rut: '11111111-1',
+      entityName: 'Cliente Prueba',
+      documentTypeId: 33,
+      folio: 7,
+      date: `${anio}-01-05`,
+      net: 1000,
+      exempt: 0,
+      vatRec: 190,
+      vatNoRec: 0,
+      plusOthTax: 0,
+      minusOthTax: 0,
+      total: 1190,
+    });
+    const documento = (servicio.getSnapshot() as Snapshot).documents[0];
+    servicio.postDocument({ id: documento.id, netAccount: '4010110' });
+
+    const { container } = renderizar('/accounting/system-journals');
+    await screen.findByText(/Mostrando/);
+
+    const selector = container.querySelector('[data-name="document_type_id"]') as HTMLElement;
+    fireEvent.click(selector.querySelector('button') as HTMLButtonElement);
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'Factura Electrónica' }));
+    expect((selector.querySelector('input') as HTMLInputElement).value).toBe('33');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+    await waitFor(() => expect(container.textContent).toContain('Mostrando 1–1 de 1'));
+    expect(container.textContent).toContain('Factura Electrónica');
+  });
 });

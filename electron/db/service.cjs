@@ -1107,11 +1107,15 @@ function createService(db) {
     const appliesTo = String(source.appliesTo === undefined || source.appliesTo === null ? 'both' : source.appliesTo).trim();
     if (!['C', 'V', 'both'].includes(appliesTo)) errors.push('El tipo de aplicación debe ser C, V o ambos.');
     if (pattern !== '' && !/^[0-9*]+$/.test(pattern)) errors.push('El código del patrón solo puede contener números y el comodín *.');
-    let rateBp = -1;
-    if (source.rateBp !== undefined && source.rateBp !== null && String(source.rateBp).trim() !== '') {
-      rateBp = Number(source.rateBp);
-      if (!Number.isInteger(rateBp) || rateBp < -1 || rateBp > 100000) {
-        errors.push('La tasa del patrón debe ser un porcentaje entre 0 y 100, o quedar vacía para cualquier tasa.');
+    let rateBp = current && current.rateBp !== undefined ? current.rateBp : -1;
+    if (source.rateBp !== undefined) {
+      if (source.rateBp === null || String(source.rateBp).trim() === '') {
+        rateBp = -1;
+      } else {
+        rateBp = Number(source.rateBp);
+        if (!Number.isInteger(rateBp) || rateBp < -1 || rateBp > 100000) {
+          errors.push('La tasa del patrón debe ser un porcentaje entre 0 y 100, o quedar vacía para cualquier tasa.');
+        }
       }
     }
     if (errors.length) throw new Error(errors[0]);
@@ -1127,7 +1131,7 @@ function createService(db) {
       accountCode,
       appliesTo,
       rateBp,
-      isActive: source.isActive === undefined ? true : Boolean(source.isActive),
+      isActive: source.isActive === undefined ? (current ? Boolean(current.isActive) : true) : Boolean(source.isActive),
     };
   }
 
@@ -1267,6 +1271,13 @@ function createService(db) {
       `La línea del devengo no puede modificar su monto total (${document.total}).`);
     const newYear = Number(date.slice(0, 4));
     const newMonth = Number(date.slice(5, 7));
+    const expectedPeriod = documentPeriod(document);
+    if (expectedPeriod) {
+      utils.assert(
+        newYear === expectedPeriod.year && newMonth === expectedPeriod.month,
+        `La fecha del asiento debe pertenecer al periodo del documento (${periodLabel(expectedPeriod.month, expectedPeriod.year)}).`,
+      );
+    }
     assertPeriodOpen(journal.ownerId, newYear, newMonth);
     run(() => {
       journalsRepo.entries.removeByJournal(db, journal.id);
@@ -1388,6 +1399,7 @@ function createService(db) {
     const document = documentsRepo.find(db, source.documentId);
     utils.assert(document, 'Documento no encontrado.');
     utils.assert(document.ownerId === owner.id, 'El documento no pertenece a la empresa activa.');
+    utils.assert(!isCreditNoteDocument(document), 'No se puede registrar un pago o cobro sobre una nota de crédito.');
     utils.assert(journalsRepo.hasForDocument(db, document.id),
       'El documento aún no ha sido contabilizado. Contabilízalo antes de registrar un pago.');
     const bankCode = String(source.bankAccountCode || '').trim();
@@ -3233,9 +3245,17 @@ function createService(db) {
     const entryTo = Number(param(params, ['entryTo', 'entry_to'], Infinity));
     const dateFrom = String(param(params, ['dateFrom', 'date_from'], ''));
     const dateTo = String(param(params, ['dateTo', 'date_to'], ''));
-    const folioFrom = Number(param(params, ['folioFrom', 'folio_from'], -Infinity));
-    const folioTo = Number(param(params, ['folioTo', 'folio_to'], Infinity));
+    const folioFromRaw = param(params, ['folioFrom', 'folio_from'], null);
+    const folioToRaw = param(params, ['folioTo', 'folio_to'], null);
+    const hasFolioFrom = folioFromRaw !== null && folioFromRaw !== '';
+    const hasFolioTo = folioToRaw !== null && folioToRaw !== '';
+    const folioFrom = hasFolioFrom ? Number(folioFromRaw) : -Infinity;
+    const folioTo = hasFolioTo ? Number(folioToRaw) : Infinity;
+    const hasFolioRange = hasFolioFrom || hasFolioTo;
+    const documentTypeRaw = param(params, ['documentTypeId', 'document_type_id', 'doctype'], null);
+    const documentTypeId = documentTypeRaw === null || documentTypeRaw === '' ? null : Number(documentTypeRaw);
     const rut = String(param(params, ['rut'], '')).toLowerCase();
+    const folioRef = String(param(params, ['folioRef', 'folio_ref'], '')).trim().toLowerCase();
     return snap.journals
       .filter((journal) => journal.ownerId === owner.id)
       .filter((journal) => Number.isInteger(year) ? journal.year === year : true)
@@ -3246,9 +3266,20 @@ function createService(db) {
       })
       .filter((journal) => {
         const document = snap.documents.find((item) => item.id === journal.vcDocumentId);
-        if (!document) return true;
-        if (document.folio < folioFrom || document.folio > folioTo) return false;
+        const paidDocument = journal.refDocPayed === null
+          ? null
+          : snap.documents.find((item) => item.id === journal.refDocPayed);
+        if (documentTypeId !== null && (!document || document.documentTypeId !== documentTypeId)) return false;
+        if (folioRef) {
+          const reference = journal.refDocPayed !== null
+            ? String(paidDocument ? paidDocument.folio : '')
+            : String(document ? document.folioRef : '');
+          if (!reference.toLowerCase().includes(folioRef)) return false;
+        }
+        if (hasFolioRange && !document) return false;
+        if (document && (document.folio < folioFrom || document.folio > folioTo)) return false;
         if (!rut) return true;
+        if (!document) return false;
         const entity = snap.entities.find((item) => item.id === document.entityId);
         return String(entity ? entity.rut : '').toLowerCase().includes(rut);
       })
@@ -3625,14 +3656,27 @@ function createService(db) {
     return labels[id] || id;
   }
 
-  function niifGroupFor(code, category, balanceNature) {
+  const NON_CURRENT_ASSET_CLASSIFICATIONS = new Set([
+    'ppe',
+    'propiedades_inversion',
+    'activos_intangibles',
+    'activos_biologicos',
+    'inversiones_asociadas',
+  ]);
+  const NON_CURRENT_LIABILITY_CLASSIFICATIONS = new Set(['provisiones']);
+
+  function niifGroupFor(code, category, balanceNature, classificationId) {
     const nature = balanceNature || (category === 'activo' || category === 'pasivo' || category === 'patrimonio'
       ? category
       : (code.startsWith('1') ? 'activo' : (code.startsWith('2') ? 'pasivo' : 'patrimonio')));
     if (nature === 'patrimonio') return 'patrimonio';
     const prefix3 = String(code).slice(0, 3);
-    if (nature === 'activo') return prefix3 === '102' ? 'activo_no_corriente' : 'activo_corriente';
-    return prefix3 === '202' ? 'pasivo_no_corriente' : 'pasivo_corriente';
+    if (nature === 'activo') {
+      const nonCurrent = prefix3 === '102' || NON_CURRENT_ASSET_CLASSIFICATIONS.has(classificationId);
+      return nonCurrent ? 'activo_no_corriente' : 'activo_corriente';
+    }
+    const nonCurrent = prefix3 === '202' || NON_CURRENT_LIABILITY_CLASSIFICATIONS.has(classificationId);
+    return nonCurrent ? 'pasivo_no_corriente' : 'pasivo_corriente';
   }
 
   function niifIncomeStatementRows(snap, params) {
@@ -3846,19 +3890,27 @@ function createService(db) {
 
         let bucket = null;
         let amount = 0;
-        if (values.activo > 0) { bucket = 'activo'; amount = values.activo; }
-        else if (values.pasivo > 0) { bucket = 'pasivo'; amount = values.pasivo; }
-        else return;
+        if (category === 'activo') {
+          bucket = 'activo';
+          amount = balanceDebit - balanceCredit;
+        } else if (category === 'pasivo' || category === 'patrimonio') {
+          bucket = category;
+          amount = balanceCredit - balanceDebit;
+        } else {
+          return;
+        }
+        const roundedAmount = utils.round2(amount);
+        if (!roundedAmount) return;
 
         const classificationId = account ? mapping[String(account.id)] : null;
         if (!classificationId) {
-          unclassified.push([code, row.name, utils.round2(amount), bucket]);
+          unclassified.push([code, row.name, roundedAmount, bucket]);
           return;
         }
-        const group = niifGroupFor(code, category, bucket);
+        const group = niifGroupFor(code, category, bucket, classificationId);
         const target = groups[group];
         const current = target.get(classificationId) || { label: niifClassificationLabel(classificationId), amount: 0 };
-        current.amount += amount;
+        current.amount += roundedAmount;
         target.set(classificationId, current);
       });
 
@@ -4034,14 +4086,19 @@ function createService(db) {
         totalPerdida += esfValues.perdida;
         let esfBucket = null;
         let esfAmount = 0;
-        if (esfValues.activo > 0) { esfBucket = 'activo'; esfAmount = esfValues.activo; }
-        else if (esfValues.pasivo > 0) { esfBucket = 'pasivo'; esfAmount = esfValues.pasivo; }
-        if (esfBucket) {
+        if (esfCategory === 'activo') {
+          esfBucket = 'activo';
+          esfAmount = balanceDebit - balanceCredit;
+        } else if (esfCategory === 'pasivo' || esfCategory === 'patrimonio') {
+          esfBucket = esfCategory;
+          esfAmount = balanceCredit - balanceDebit;
+        }
+        if (esfBucket && esfAmount) {
           const classificationId = account ? esfMapping[String(account.id)] : null;
           if (!classificationId) {
             unclassifiedEsf.push([code, row.name, utils.round2(esfAmount), esfBucket]);
           } else {
-            const group = niifGroupFor(code, esfCategory, esfBucket);
+            const group = niifGroupFor(code, esfCategory, esfBucket, classificationId);
             const target = groups[group];
             const current = target.get(classificationId) || { label: niifClassificationLabel(classificationId), amount: 0 };
             current.amount += esfAmount;
@@ -4477,7 +4534,9 @@ function createService(db) {
     const capital = accounts.find((account) => account.category === 'patrimonio' && account.name.trim().toUpperCase() === 'CAPITAL')
       || accounts.find((account) => account.category === 'patrimonio' && /CAPITAL/i.test(account.name));
     if (!cash || !capital) return rows;
-    const date = utils.formatDate('2026-01-01');
+    const startYear = Number(owner.startYear) || Number(snap.settings.workingYear);
+    const startMonth = Number(owner.startMonth) || 1;
+    const date = `${String(startMonth).padStart(2, '0')}/01/${startYear}`;
     rows.push(['1', date, 'Aporte inicial', cash.code, cash.name, 500000, 0]);
     rows.push(['1', date, 'Aporte inicial', capital.code, capital.name, 0, 500000]);
     return rows;

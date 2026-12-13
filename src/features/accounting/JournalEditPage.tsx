@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { date, today } from '../../lib/format';
-import { accountsFor, journalEntriesFor } from '../../lib/selectors';
+import { accountsFor, activeOwner, journalEntriesFor } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import { ManualJournalForm, manualDateParts } from './ManualJournalForm';
 import type { ManualJournalLine } from './ManualJournalForm';
@@ -20,8 +20,11 @@ export function JournalEditPage() {
 
   useEffect(() => {
     if (!snapshot) return;
+    const owner = activeOwner(snapshot);
     const id = Number(idParam);
-    const journal = snapshot.journals.find((item) => item.id === id);
+    const journal = owner
+      ? snapshot.journals.find((item) => item.id === id && item.ownerId === owner.id)
+      : undefined;
     if (!journal || !journal.vcDocumentId || loadedId === id) return;
     const parts = manualDateParts(journal.date);
     setDateValue(journal.date);
@@ -43,9 +46,14 @@ export function JournalEditPage() {
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 
+  const owner = activeOwner(snapshot);
   const id = Number(idParam);
-  const journal = snapshot.journals.find((item) => item.id === id);
-  const document = snapshot.documents.find((item) => item.id === journal?.vcDocumentId);
+  const journal = owner
+    ? snapshot.journals.find((item) => item.id === id && item.ownerId === owner.id)
+    : undefined;
+  const document = owner
+    ? snapshot.documents.find((item) => item.id === journal?.vcDocumentId && item.ownerId === owner.id)
+    : undefined;
   const entity = snapshot.entities.find((item) => item.id === document?.entityId);
 
   if (!journal || !journal.vcDocumentId) {

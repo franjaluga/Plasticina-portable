@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { DataTable, PageHeader } from '../../components';
 import type { DataTableColumn } from '../../components';
 import { date, money } from '../../lib/format';
+import { activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import type { Journal } from '../../types/api';
 
@@ -10,7 +11,11 @@ export function AuditIndexPage() {
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 
-  const rows = [...snapshot.journals].sort((left, right) => left.id - right.id);
+  const owner = activeOwner(snapshot);
+  const workingYear = Number(snapshot.settings.workingYear);
+  const rows = snapshot.journals
+    .filter((journal) => owner !== null && journal.ownerId === owner.id && journal.year === workingYear)
+    .sort((left, right) => left.id - right.id);
   const columns: DataTableColumn<Journal>[] = [
     {
       key: 'entryNumber',
@@ -69,7 +74,7 @@ export function AuditIndexPage() {
     <div className="mx-auto max-w-7xl px-6 py-8">
       <PageHeader
         title="Auditoría de Documentos y Asientos"
-        subtitle={`${snapshot.journals.length} asientos registrados en el ejercicio ${snapshot.settings.workingYear}`}
+        subtitle={`${rows.length} asientos registrados en el ejercicio ${snapshot.settings.workingYear}`}
         actions={
           <>
             <button

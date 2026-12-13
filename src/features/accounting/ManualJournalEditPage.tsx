@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { today } from '../../lib/format';
-import { accountsFor, journalEntriesFor } from '../../lib/selectors';
+import { accountsFor, activeOwner, journalEntriesFor } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import { ManualJournalForm, manualDateParts } from './ManualJournalForm';
 import type { ManualJournalLine } from './ManualJournalForm';
@@ -20,8 +20,11 @@ export function ManualJournalEditPage() {
 
   useEffect(() => {
     if (!snapshot) return;
+    const owner = activeOwner(snapshot);
     const id = Number(idParam);
-    const journal = snapshot.journals.find((item) => item.id === id);
+    const journal = owner
+      ? snapshot.journals.find((item) => item.id === id && item.ownerId === owner.id)
+      : undefined;
     if (!journal || loadedId === id) return;
     const parts = manualDateParts(journal.date);
     setDateValue(journal.date);
@@ -42,8 +45,11 @@ export function ManualJournalEditPage() {
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 
+  const owner = activeOwner(snapshot);
   const id = Number(idParam);
-  const journal = snapshot.journals.find((item) => item.id === id);
+  const journal = owner
+    ? snapshot.journals.find((item) => item.id === id && item.ownerId === owner.id)
+    : undefined;
 
   if (!journal) {
     return (

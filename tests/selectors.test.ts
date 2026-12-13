@@ -6,6 +6,7 @@ import {
   filterDocuments,
   financialPositionNiif,
   financialRatios,
+  ledgerRows,
   paidAmount,
   paymentsPending,
   pendingDocuments,
@@ -57,7 +58,7 @@ function entidad(id: number, rut: string, nombre: string): Entity {
 }
 
 function tipoDocumento(doctype: number, nombre: string): DocumentType {
-  return { id: doctype, doctype, name: nombre };
+  return { id: doctype + 1000, doctype, name: nombre };
 }
 
 function documento(id: number, cambios: Partial<VcDocument> = {}): VcDocument {
@@ -224,6 +225,47 @@ describe('selectores de documentos y contabilidad', () => {
     expect(documentRows(captura)[0].posted).toBe(true);
     expect(filterDocuments(pendientes, { rut: '11.111', documentTypeId: '33', folio: '2' })
       .map((fila) => fila.id)).toEqual([2]);
+  });
+
+  it('excluye los documentos pendientes de otras empresas', () => {
+    const captura = instantanea({
+      owners: [empresa(), empresa({ id: 2, rut: '66.666.666-6', name: 'Otra empresa' })],
+      documents: [
+        documento(1),
+        documento(2, { ownerId: 2, folio: 2 }),
+      ],
+    });
+
+    expect(pendingDocuments(captura).map((fila) => fila.id)).toEqual([1]);
+  });
+
+  it('limita el libro mayor a la empresa activa y usa la fecha de centralización', () => {
+    const captura = instantanea({
+      owners: [empresa(), empresa({ id: 2, rut: '66.666.666-6', name: 'Otra empresa' })],
+      accounts: [
+        cuenta('1010101', 'activo', 'Caja'),
+        { id: 2, ownerId: 2, code: '1010101', name: 'Caja otra empresa', category: 'activo' },
+      ],
+      documents: [documento(1, { yearRegister: 2025, monthRegister: 6, folio: 10 })],
+      journals: [
+        asiento(1, { ownerId: 1, vcDocumentId: 1, date: '2025-06-01', year: 2025 }),
+        asiento(2, { ownerId: 2, date: '2025-06-15', year: 2025 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 100, 0),
+        partida(2, 2, '1010101', 999, 0),
+      ],
+    });
+
+    const filas = ledgerRows(captura, 2025, 6);
+    expect(filas).toHaveLength(1);
+    expect(filas[0]).toMatchObject({
+      journalId: 1,
+      date: '2025-06-30',
+      accountName: 'Caja',
+      balance: 100,
+    });
+    expect(ledgerRows(captura, 2025, 7)).toEqual([]);
   });
 
   it('agrupa el libro por tipo de documento, ordena por fecha y calcula subtotales', () => {
@@ -462,6 +504,33 @@ describe('selectores de documentos y contabilidad', () => {
     expect(reporte.unclassified).toEqual([]);
   });
 
+  it('nete las cuentas de activo con saldo acreedor dentro del activo en NIIF', () => {
+    const captura = instantanea({
+      accounts: [
+        { id: 1, ownerId: 1, code: '1010101', name: 'Caja', category: 'activo' },
+        { id: 2, ownerId: 1, code: '1010401', name: 'Clientes', category: 'activo' },
+      ],
+      journals: [asiento(1, { date: '2025-03-31' })],
+      journalEntries: [
+        partida(1, 1, '1010101', 800, 0),
+        partida(2, 1, '1010401', 0, 50),
+      ],
+      settings: {
+        workingYear: 2025, activeOwnerId: 1, cashAccountCodes: ['1010101'],
+        niifEsfMapping: { '1': 'efectivo_equivalentes', '2': 'deudores_comerciales' },
+        niifErrFuncionMapping: {}, niifErrNaturalezaMapping: {},
+      },
+    });
+
+    const reporte = financialPositionNiif(captura, 2025, 3);
+    expect(reporte.totalActivosCorrientes).toBe(750);
+    expect(reporte.totalPasivosCorrientes).toBe(0);
+    const deudores = reporte.sections
+      .find((section) => section.key === 'activo_corriente')!
+      .lines.find((line) => line.classificationId === 'deudores_comerciales');
+    expect(deudores?.amount).toBe(-50);
+  });
+
   it('calcula los ratios financieros con su fuente y periodo por input', () => {
     const reporte = financialRatios(instantaneaRatios(), 2025, 12);
     const porId = new Map(reporte.ratios.map((ratio) => [ratio.id, ratio.value]));
@@ -556,6 +625,21 @@ describe('selectores de documentos y contabilidad', () => {
     expect(pendientes[0]).toMatchObject({ paid: 400, balance: 600 });
     expect(pendientes[1]).toMatchObject({ paid: 200, balance: 300 });
     expect(paidAmount(captura, captura.documents[2])).toBe(100);
+  });
+
+  it('excluye las notas de crédito de los pagos pendientes', () => {
+    const captura = instantanea({
+      documents: [
+        documento(1, { folio: 1, total: 1000 }),
+        documento(2, { folio: 2, documentTypeId: 61, total: 500 }),
+      ],
+      journals: [
+        asiento(1, { vcDocumentId: 1 }),
+        asiento(2, { vcDocumentId: 2, entryNumber: 2 }),
+      ],
+    });
+
+    expect(paymentsPending(captura).map((fila) => fila.folio)).toEqual([1]);
   });
 
   it('genera el libro de caja con movimientos, totales y control de documentos', () => {

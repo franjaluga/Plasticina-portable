@@ -48,7 +48,7 @@ export function PaymentsIndexPage() {
   }));
   const pendingRows = paymentsPending(snapshot);
   const paymentJournals = snapshot.journals
-    .filter((journal) => journal.refDocPayed !== null)
+    .filter((journal) => journal.refDocPayed !== null && owner !== null && journal.ownerId === owner.id)
     .sort((left, right) => right.id - left.id);
 
   const formFor = (row: PendingRow): PaymentForm =>

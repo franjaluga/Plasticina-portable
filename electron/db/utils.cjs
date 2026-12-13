@@ -235,6 +235,7 @@ function parseAmount(value) {
   const text = String(value).trim().replace(/\s/g, '');
   if (text === '') return 0;
   if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(text)) return Number(text.replace(/\./g, '').replace(',', '.'));
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(text)) return Number(text.replace(/,/g, ''));
   if (/^-?\d+,\d+$/.test(text)) return Number(text.replace(',', '.'));
   return Number(text);
 }

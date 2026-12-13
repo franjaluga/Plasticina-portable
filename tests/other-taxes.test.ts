@@ -191,6 +191,22 @@ describe('otros impuestos v5', () => {
     expect(otraTasa.taxPatterns!.some((item) => (
       item.pattern === '27*' && item.appliesTo === 'V' && item.rateBp === 2000
     ))).toBe(true);
+
+    const patronRestaurado = restaurado.taxPatterns!.find((item) => (
+      item.ownerId === ownerId && item.pattern === '24' && item.appliesTo === 'C' && item.rateBp === 3150
+    ))!;
+    const actualizado = servicio.updateTaxPattern({
+      id: patronRestaurado.id,
+      pattern: '24',
+      label: 'Patrón 24 actualizado',
+      accountCode: patronRestaurado.accountCode,
+      appliesTo: 'C',
+    }) as Snapshot;
+    expect(actualizado.taxPatterns!.find((item) => item.id === patronRestaurado.id)).toMatchObject({
+      label: 'Patrón 24 actualizado',
+      rateBp: 3150,
+      isActive: true,
+    });
   });
 
   it('renombra la cuenta usada por un patrón y bloquea su eliminación', () => {

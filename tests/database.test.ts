@@ -13,6 +13,9 @@ const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as 
 const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
   createService: (db: unknown) => Servicio;
 };
+const { parseAmount } = requireDesdeAqui('../electron/db/utils.cjs') as {
+  parseAmount: (value: unknown) => number;
+};
 const { seedIfEmpty, seedPlanPresets } = requireDesdeAqui('../electron/db/repositories/system.cjs') as {
   seedIfEmpty: (db: any) => void;
   seedPlanPresets: (db: any) => void;
@@ -71,6 +74,14 @@ describe('servicio de base de datos', () => {
       utm_2026_11: '72440',
       utm_2026_12: '72802',
     });
+  });
+
+  it('interpreta montos en formato chileno y estadounidense', () => {
+    expect(parseAmount('1.234.567')).toBe(1234567);
+    expect(parseAmount('1.234,56')).toBe(1234.56);
+    expect(parseAmount('1,234,567.89')).toBe(1234567.89);
+    expect(parseAmount('1,234')).toBe(1234);
+    expect(parseAmount('1,23')).toBe(1.23);
   });
 
   it('siembra los planes PDC base y otro ejemplo', () => {
@@ -367,6 +378,42 @@ describe('servicio de base de datos', () => {
     expect(() => servicio.recordPayment({
       documentId: id, bankAccountCode: '1010101', amount: 1, date: `${anio}-12-07`,
     })).toThrow(/excede el saldo pendiente/);
+  });
+
+  it('rechaza registrar pagos sobre notas de crédito', () => {
+    const anio = inicial.settings.workingYear;
+    servicio.createDocument(documento({ documentTypeId: 61, folio: 2 }));
+    const id = (servicio.getSnapshot() as Snapshot).documents[0].id;
+    servicio.postDocument({ id, netAccount: '4010110' });
+
+    expect(() => servicio.recordPayment({
+      documentId: id, bankAccountCode: '1010101', amount: 1000, date: `${anio}-12-05`,
+    })).toThrow(/nota de crédito/);
+  });
+
+  it('no permite mover un asiento de documento a otro periodo', () => {
+    const anio = inicial.settings.workingYear;
+    servicio.createDocument(documento({ folio: 3 }));
+    const id = (servicio.getSnapshot() as Snapshot).documents[0].id;
+    const conAsiento = servicio.postDocument({ id, netAccount: '4010110' }) as Snapshot;
+    const journal = conAsiento.journals.find((item) => item.vcDocumentId === id)!;
+    const entries = conAsiento.journalEntries
+      .filter((entry) => entry.journalId === journal.id)
+      .map((entry) => ({
+        accountCode: entry.accountCode,
+        componentName: entry.componentName,
+        debit: entry.debit,
+        credit: entry.credit,
+      }));
+
+    expect(() => servicio.updateJournal({
+      id: journal.id, date: `${anio}-11-15`, description: journal.description, entries,
+    })).toThrow(/periodo del documento/);
+
+    const actualizado = servicio.updateJournal({
+      id: journal.id, date: `${anio}-12-15`, description: journal.description, entries,
+    }) as Snapshot;
+    expect(actualizado.journals.find((item) => item.id === journal.id)!.date).toBe(`${anio}-12-15`);
   });
 
   it('configura las cuentas de efectivo y exporta el libro de caja', () => {

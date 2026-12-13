@@ -2,7 +2,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmButton, DataTable, PageHeader } from '../../components';
 import type { DataTableColumn } from '../../components';
 import { date, money } from '../../lib/format';
-import { documentTypeName, journalDetail } from '../../lib/selectors';
+import { activeOwner, documentTypeName, journalDetail } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import type { JournalEntry } from '../../types/api';
 
@@ -14,7 +14,9 @@ export function JournalDetailPage() {
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 
   const id = Number(idParam);
-  const detail = Number.isInteger(id) ? journalDetail(snapshot, id) : null;
+  const owner = activeOwner(snapshot);
+  const rawDetail = Number.isInteger(id) ? journalDetail(snapshot, id) : null;
+  const detail = rawDetail && owner && rawDetail.journal.ownerId === owner.id ? rawDetail : null;
 
   if (!detail) {
     return (

@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ConfirmButton, DataTable, Field, PageHeader, Select, inputClass } from '../../components';
 import type { DataTableColumn, SelectOption } from '../../components';
 import { date } from '../../lib/format';
-import { systemJournals } from '../../lib/selectors';
+import { activeOwner, systemJournals } from '../../lib/selectors';
 import type { JournalRow } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
@@ -64,7 +64,7 @@ export function SystemJournalsPage() {
 
   const documentTypeOptions: SelectOption[] = [
     { value: '', label: '-- Todos --' },
-    ...snapshot.documentTypes.map((type) => ({ value: String(type.id), label: type.name })),
+    ...snapshot.documentTypes.map((type) => ({ value: String(type.doctype), label: type.name })),
   ];
   const applied = filtersFromQuery(queryString);
   const numeric = (key: keyof Filters): number | null => {
@@ -78,7 +78,11 @@ export function SystemJournalsPage() {
   const folioFrom = numeric('folio_from');
   const folioTo = numeric('folio_to');
 
+  const owner = activeOwner(snapshot);
+  const workingYear = Number(snapshot.settings.workingYear);
   const rows = systemJournals(snapshot).filter((row) => {
+    if (!owner || row.ownerId !== owner.id) return false;
+    if (row.year !== workingYear) return false;
     if (entryFrom !== null && row.entryNumber < entryFrom) return false;
     if (entryTo !== null && row.entryNumber > entryTo) return false;
     if (applied.date_from && row.effectiveDate < applied.date_from) return false;

@@ -838,4 +838,52 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('Estado de resultados por función NIIF Pyme');
     expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
   });
+
+  it('no muestra la edición de un asiento manual de otra empresa', async () => {
+    const inicial = servicio.getSnapshot() as Snapshot;
+    const anio = inicial.settings.workingYear;
+    const propio = inicial.settings.activeOwnerId!;
+    const conEmpresa = servicio.createOwner({
+      rut: '22222222-2', name: 'Empresa Ajena', startMonth: 1, startYear: anio,
+    }) as Snapshot;
+    const ajena = conEmpresa.owners.find((owner) => owner.rut === '22222222-2')!;
+    servicio.activateOwner({ id: ajena.id });
+    const creado = servicio.createManualJournal({
+      date: `${anio}-01-15`,
+      description: 'Asiento de otra empresa',
+      entries: [
+        { accountCode: '1010101', debit: 1000, credit: 0 },
+        { accountCode: '3010100', debit: 0, credit: 1000 },
+      ],
+    }) as Snapshot;
+    const asiento = creado.journals.find(
+      (journal) => journal.ownerId === ajena.id && journal.description === 'Asiento de otra empresa',
+    )!;
+    servicio.activateOwner({ id: propio });
+
+    const { container } = renderizar(`/accounting/manual-journals/${asiento.id}/edit`);
+    await waitFor(() => expect(container.textContent).toContain('Asiento no encontrado.'));
+    expect(container.textContent).not.toContain('Actualizar Asiento Manual');
+  });
+
+  it('no muestra la edición de un asiento de documento de otra empresa', async () => {
+    const inicial = servicio.getSnapshot() as Snapshot;
+    const anio = inicial.settings.workingYear;
+    const propio = inicial.settings.activeOwnerId!;
+    const conEmpresa = servicio.createOwner({
+      rut: '33333333-3', name: 'Empresa Documento Ajena', startMonth: 1, startYear: anio,
+    }) as Snapshot;
+    const ajena = conEmpresa.owners.find((owner) => owner.rut === '33333333-3')!;
+    servicio.activateOwner({ id: ajena.id });
+    const documentoId = crearDocumentoPendiente(7);
+    const contabilizado = servicio.postDocument({ id: documentoId, netAccount: '4010110' }) as Snapshot;
+    const asiento = contabilizado.journals.find(
+      (journal) => journal.ownerId === ajena.id && journal.vcDocumentId === documentoId,
+    )!;
+    servicio.activateOwner({ id: propio });
+
+    const { container } = renderizar(`/accounting/journals/${asiento.id}/edit`);
+    await waitFor(() => expect(container.textContent).toContain('Asiento no encontrado.'));
+    expect(container.textContent).not.toContain('Actualizar Asiento');
+  });
 });

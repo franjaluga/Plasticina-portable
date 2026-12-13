@@ -185,8 +185,10 @@ export function documentBookGroups(rows: DocumentRow[]): DocumentBook {
 
 export function pendingDocuments(snapshot: Snapshot): DocumentRow[] {
   const owner = activeOwner(snapshot);
-  const since = owner ? owner.startYear * 12 + owner.startMonth : 0;
+  if (!owner) return [];
+  const since = owner.startYear * 12 + owner.startMonth;
   return documentRows(snapshot)
+    .filter((document) => document.ownerId === owner.id)
     .filter((document) => !document.posted)
     .filter((document) => document.yearRegister * 12 + document.monthRegister >= since)
     .sort((left, right) => left.id - right.id);
@@ -256,20 +258,26 @@ export function systemJournals(snapshot: Snapshot): JournalRow[] {
 }
 
 export function ledgerRows(snapshot: Snapshot, year: number, month: number, accountCode?: string): LedgerRow[] {
+  const owner = activeOwner(snapshot);
+  if (!owner) return [];
   let running = 0;
   return snapshot.journalEntries
     .filter((entry) => entry.accountCode === (accountCode ?? entry.accountCode))
     .flatMap((entry) => {
       const journal = snapshot.journals.find((item) => item.id === entry.journalId);
-      if (!journal || journal.year !== year) return [];
-      if (month && Number(journal.date.slice(5, 7)) !== month) return [];
+      if (!journal || journal.ownerId !== owner.id) return [];
+      const date = effectiveDate(snapshot, journal);
+      if (Number(date.slice(0, 4)) !== year) return [];
+      if (month && Number(date.slice(5, 7)) !== month) return [];
       running += entry.debit - entry.credit;
-      const account = snapshot.accounts.find((item) => item.code === entry.accountCode);
+      const account = snapshot.accounts.find(
+        (item) => item.ownerId === owner.id && item.code === entry.accountCode,
+      );
       return [{
         entryId: entry.id,
         journalId: journal.id,
         entryNumber: journal.entryNumber,
-        date: journal.date,
+        date,
         accountCode: entry.accountCode,
         accountName: account?.name ?? 'Cuenta Sin Nombre',
         description: journal.description ?? '',
@@ -388,11 +396,31 @@ const NIIF_LABELS: Record<string, string> = {
   patrimonio: 'Patrimonio',
 };
 
-function niifGroupOf(code: string, _category: Category | null, bucket: 'activo' | 'pasivo' | 'patrimonio'): NiifEsfSection['key'] {
+const NON_CURRENT_ASSET_CLASSIFICATIONS = new Set([
+  'ppe',
+  'propiedades_inversion',
+  'activos_intangibles',
+  'activos_biologicos',
+  'inversiones_asociadas',
+]);
+const NON_CURRENT_LIABILITY_CLASSIFICATIONS = new Set(['provisiones']);
+
+function niifGroupOf(
+  code: string,
+  _category: Category | null,
+  bucket: 'activo' | 'pasivo' | 'patrimonio',
+  classificationId?: string,
+): NiifEsfSection['key'] {
   if (bucket === 'patrimonio') return 'patrimonio';
   const prefix3 = code.slice(0, 3);
-  if (bucket === 'activo') return prefix3 === '102' ? 'activo_no_corriente' : 'activo_corriente';
-  return prefix3 === '202' ? 'pasivo_no_corriente' : 'pasivo_corriente';
+  if (bucket === 'activo') {
+    const nonCurrent = prefix3 === '102'
+      || (classificationId !== undefined && NON_CURRENT_ASSET_CLASSIFICATIONS.has(classificationId));
+    return nonCurrent ? 'activo_no_corriente' : 'activo_corriente';
+  }
+  const nonCurrent = prefix3 === '202'
+    || (classificationId !== undefined && NON_CURRENT_LIABILITY_CLASSIFICATIONS.has(classificationId));
+  return nonCurrent ? 'pasivo_no_corriente' : 'pasivo_corriente';
 }
 
 export type NiifErrKind = 'funcion' | 'naturaleza';
@@ -510,14 +538,16 @@ export function financialPositionNiif(snapshot: Snapshot, year: number, month: n
 
   rows.forEach((row) => {
     resultadoEjercicio += row.profit - row.loss;
-    const bucket: 'activo' | 'pasivo' | 'patrimonio' | null = row.category === 'patrimonio' ? 'patrimonio'
-      : row.asset > 0 ? 'activo'
-      : row.liability > 0 ? 'pasivo'
+    const bucket: 'activo' | 'pasivo' | 'patrimonio' | null = row.category === 'activo'
+      || row.category === 'pasivo'
+      || row.category === 'patrimonio'
+      ? row.category
       : null;
     if (!bucket) return;
-    const amount = row.category === 'patrimonio'
-      ? row.liability - row.asset
-      : row.asset > 0 ? row.asset : row.liability;
+    const signed = row.category === 'activo'
+      ? row.debit - row.credit
+      : row.credit - row.debit;
+    const amount = Number(signed.toFixed(2));
     if (!amount) return;
     const account = owner
       ? snapshot.accounts.find((item) => item.ownerId === owner.id && item.code === row.code)
@@ -527,7 +557,7 @@ export function financialPositionNiif(snapshot: Snapshot, year: number, month: n
       unclassified.push({ code: row.code, name: row.name, amount, bucket });
       return;
     }
-    const group = niifGroupOf(row.code, row.category, bucket);
+    const group = niifGroupOf(row.code, row.category, bucket, classificationId);
     grouped[group].set(classificationId, (grouped[group].get(classificationId) ?? 0) + amount);
   });
 
@@ -703,6 +733,7 @@ export function paymentsPending(snapshot: Snapshot) {
   if (!owner) return [];
   return documentRows(snapshot)
     .filter((document) => document.ownerId === owner.id && document.posted)
+    .filter((document) => !isCreditNoteDocument(document))
     .map((document) => ({
       ...document,
       paid: paidAmount(snapshot, document),
@@ -990,7 +1021,7 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
   totals.flowBalance = roundCash(totals.inflow + totals.outflow);
   totals.taxableResult = roundCash(totals.taxableInflow + totals.taxableOutflow);
 
-  const closingAdjustments: CashBookClosingRow[] = (snapshot.closingAdjustments ?? [])
+  const closingAdjustments: CashBookClosingRow[] = (month === 12 ? (snapshot.closingAdjustments ?? []) : [])
     .filter((item) => item.ownerId === owner.id && item.year === year)
     .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id)
     .map((item) => {

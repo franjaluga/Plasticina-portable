@@ -8,7 +8,7 @@ import {
   PageHeader,
 } from '../../components';
 import { date, money } from '../../lib/format';
-import { documentRows } from '../../lib/selectors';
+import { activeOwner, documentRows } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
 export function DocumentDetailPage() {
@@ -18,7 +18,10 @@ export function DocumentDetailPage() {
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
-  const document = documentRows(snapshot).find((row) => row.id === Number(id));
+  const owner = activeOwner(snapshot);
+  const document = owner
+    ? documentRows(snapshot).find((row) => row.id === Number(id) && row.ownerId === owner.id)
+    : undefined;
 
   if (!document) {
     return (

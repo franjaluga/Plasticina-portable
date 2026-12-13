@@ -6,8 +6,10 @@ function get(db, key) {
 }
 
 function getNumber(db, key, fallback) {
-  const value = Number(get(db, key));
-  return Number.isFinite(value) && get(db, key) !== undefined ? value : fallback;
+  const raw = get(db, key);
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : fallback;
 }
 
 function set(db, key, value) {
