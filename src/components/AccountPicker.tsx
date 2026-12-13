@@ -5,7 +5,9 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { AccountOption, ClassNameProps } from './types';
+import { useFloatingPanel } from './useFloatingPanel';
 
 const DEFAULT_INPUT_CLASS = 'w-full text-xs border border-gray-300 rounded-lg px-3 py-2 bg-white shadow-sm';
 const openPickers = new Set<() => void>();
@@ -86,6 +88,11 @@ export function AccountPicker({
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(-1);
   const [panelOpen, setPanelOpen] = useState(false);
+  const { style: panelStyle, placement } = useFloatingPanel({
+    open: panelOpen && !codeOnly,
+    anchorRef: inputRef,
+    minWidth: 288,
+  });
 
   const source = useMemo(() => {
     const owned = ownerId === null || ownerId === undefined || ownerId === ''
@@ -165,7 +172,7 @@ export function AccountPicker({
   const renderSuggestions = useCallback((term?: string): Suggestion[] => {
     if (codeOnly) return [];
     const sourceText = term ?? inputRef.current?.value ?? text;
-    const next = searchAccounts(sourceText, 8).map((account) => ({
+    const next = searchAccounts(sourceText, 12).map((account) => ({
       account,
       code: String(account.code ?? ''),
       name: String(account.name || ''),
@@ -369,11 +376,13 @@ export function AccountPicker({
           onBlur={handleFocusout}
         />
         <input ref={hiddenRef} type="hidden" name={name} value={text} readOnly />
-        {!codeOnly && (
+        {!codeOnly && panelOpen && createPortal(
           <div
             ref={panelRef}
             id={panelId}
-            className={`account-suggestions${panelOpen ? '' : ' hidden'}`}
+            className="account-suggestions"
+            style={panelStyle}
+            data-placement={placement}
             role="listbox"
           >
             {suggestions.length === 0 ? (
@@ -397,7 +406,8 @@ export function AccountPicker({
                 </button>
               ))
             )}
-          </div>
+          </div>,
+          document.body,
         )}
       </div>
       <span className={labelClass} title={labelInfo.text}>{labelInfo.text}</span>

@@ -238,4 +238,57 @@ describe('componentes de selección', () => {
     expect(onError).toHaveBeenCalledWith(expect.stringContaining('No existe una cuenta contable'));
     expect(entrada.validationMessage).toContain('No existe una cuenta contable');
   });
+
+  it('muestra las sugerencias de cuenta en un panel flotante fuera del contenedor', () => {
+    const { container } = render(<PickerControlado />);
+    const entrada = screen.getByRole('combobox');
+
+    fireEvent.mouseDown(entrada);
+
+    const panel = document.body.querySelector('[role="listbox"]') as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+    expect(panel.style.position).toBe('fixed');
+    expect(panel.getAttribute('data-placement')).toBe('bottom');
+  });
+
+  it('abre las sugerencias hacia arriba cuando no hay espacio debajo del campo', () => {
+    render(<PickerControlado />);
+    const entrada = screen.getByRole('combobox');
+    entrada.getBoundingClientRect = () => ({
+      top: 700,
+      bottom: 730,
+      left: 20,
+      right: 320,
+      width: 300,
+      height: 30,
+      x: 20,
+      y: 700,
+      toJSON: () => ({}),
+    }) as DOMRect;
+
+    fireEvent.mouseDown(entrada);
+
+    const panel = document.body.querySelector('[role="listbox"]') as HTMLElement;
+    expect(panel.getAttribute('data-placement')).toBe('top');
+    expect(panel.style.bottom).not.toBe('');
+  });
+
+  it('abre el menú del Select en un panel flotante y permite elegir', () => {
+    const cambio = vi.fn();
+    const { container } = render(<SelectControlado onCambio={cambio} />);
+    const disparador = screen.getByRole('combobox');
+
+    fireEvent.click(disparador);
+
+    const menu = document.body.querySelector('[role="listbox"]') as HTMLElement;
+    expect(menu).toBeTruthy();
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+    expect(menu.style.position).toBe('fixed');
+
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Dos' }));
+
+    expect(cambio).toHaveBeenCalledWith('2');
+    expect(document.body.querySelector('[role="listbox"]')).toBeNull();
+  });
 });

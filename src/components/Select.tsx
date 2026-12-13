@@ -4,8 +4,10 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { SelectOption } from './types';
 import { Icon } from './Icon';
+import { useFloatingPanel } from './useFloatingPanel';
 
 const TRIGGER_CLASS = 'w-full text-xs border border-slate-300 rounded-lg shadow-sm px-3 py-2 bg-white transition';
 const openSelects = new Set<() => void>();
@@ -43,6 +45,12 @@ export function Select({
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  const { style: menuStyle, placement } = useFloatingPanel({
+    open,
+    anchorRef: triggerRef,
+    minWidth: 160,
+    maxHeight: 320,
+  });
 
   const items = useMemo<NormalizedOption[]>(
     () => options.map((item) => ({
@@ -76,7 +84,7 @@ export function Select({
     if (!open) return;
     const handler = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (target && rootRef.current?.contains(target)) return;
+      if (target && (rootRef.current?.contains(target) || menuRef.current?.contains(target))) return;
       hide();
     };
     document.addEventListener('pointerdown', handler);
@@ -192,30 +200,35 @@ export function Select({
         <span className="ui-select-label truncate" title={selectedLabel}>{selectedLabel}</span>
         <Icon name="chevron-down" className="ui-select-arrow" />
       </button>
-      <ul
-        ref={menuRef}
-        id={menuId}
-        className={`ui-select-menu${open ? '' : ' hidden'}`}
-        role="listbox"
-      >
-        {items.map((item, index) => (
-          <li
-            key={`${item.value}-${index}`}
-            id={`${menuId}-option-${index}`}
-            className={`ui-select-option${open && active === index ? ' ui-select-option-active' : ''}`}
-            role="option"
-            aria-selected={open ? active === index : item.value === selectedValue}
-            data-value={item.value}
-            tabIndex={-1}
-            onMouseDown={(event) => onOptionMouseDown(event, index)}
-            onMouseEnter={() => {
-              if (!disabled) setActive(index);
-            }}
-          >
-            {item.label}
-          </li>
-        ))}
-      </ul>
+      {open && createPortal(
+        <ul
+          ref={menuRef}
+          id={menuId}
+          className="ui-select-menu"
+          style={menuStyle}
+          data-placement={placement}
+          role="listbox"
+        >
+          {items.map((item, index) => (
+            <li
+              key={`${item.value}-${index}`}
+              id={`${menuId}-option-${index}`}
+              className={`ui-select-option${active === index ? ' ui-select-option-active' : ''}`}
+              role="option"
+              aria-selected={active === index}
+              data-value={item.value}
+              tabIndex={-1}
+              onMouseDown={(event) => onOptionMouseDown(event, index)}
+              onMouseEnter={() => {
+                if (!disabled) setActive(index);
+              }}
+            >
+              {item.label}
+            </li>
+          ))}
+        </ul>,
+        document.body,
+      )}
     </div>
   );
 }
