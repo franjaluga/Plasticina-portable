@@ -145,7 +145,7 @@ export function JournalEditPage() {
         onLinesChange={setLines}
         onSubmit={submit}
         flash={flash}
-        showTemplates={false}
+        showQuickJournalsLink={false}
       />
     </div>
   );

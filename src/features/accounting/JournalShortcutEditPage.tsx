@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AccountPicker, Card, CardBody, CardHeader, Field, PageHeader, Select, inputClass } from '../../components';
+import { builtinTemplateByKey } from '../../lib/journalTemplates';
 import { accountsFor, activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import type { JournalShortcutScope, JournalShortcutSide } from '../../types/api';
@@ -37,6 +38,10 @@ export function JournalShortcutEditPage() {
   const { snapshot, run, busy, flash } = useApp();
   const { id: idParam } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const cloneState = (location.state as { cloneTemplate?: string } | null) ?? null;
+  const cloneKey = typeof cloneState?.cloneTemplate === 'string' ? cloneState.cloneTemplate : null;
+  const appliedCloneRef = useRef<string | null>(null);
   const editingId = idParam ? Number(idParam) : null;
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -61,6 +66,22 @@ export function JournalShortcutEditPage() {
       : [emptyLine(), emptyLine()]);
     setLoadedId(editingId);
   }, [snapshot, editingId, loadedId]);
+
+  useEffect(() => {
+    if (!cloneKey || appliedCloneRef.current === cloneKey) return;
+    const template = builtinTemplateByKey(cloneKey);
+    if (!template) return;
+    appliedCloneRef.current = cloneKey;
+    setName(template.label);
+    setDescription(template.description);
+    setGlosa(template.glosa);
+    setScope('company');
+    setLines(template.items.map((item) => ({
+      key: nextShortcutLineKey(),
+      accountCode: item.accountCode,
+      side: item.side,
+    })));
+  }, [cloneKey]);
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { today } from '../../lib/format';
+import { builtinTemplateByKey, missingTemplateAccounts } from '../../lib/journalTemplates';
 import { accountsFor, activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import { ManualJournalForm, manualDateParts, nextManualLineKey } from './ManualJournalForm';
@@ -12,8 +13,13 @@ export function ManualJournalCreatePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const shortcutState = (location.state as { shortcutId?: number; amount?: number } | null) ?? null;
+  const shortcutState = (location.state as {
+    shortcutId?: number;
+    builtinTemplate?: string;
+    amount?: number;
+  } | null) ?? null;
   const shortcutId = typeof shortcutState?.shortcutId === 'number' ? shortcutState.shortcutId : null;
+  const builtinKey = typeof shortcutState?.builtinTemplate === 'string' ? shortcutState.builtinTemplate : null;
   const shortcutAmount = typeof shortcutState?.amount === 'number' ? shortcutState.amount : 0;
   const appliedShortcutRef = useRef<string | null>(null);
   const [dateValue, setDateValue] = useState(today());
@@ -52,6 +58,28 @@ export function ManualJournalCreatePage() {
       })
       .catch(() => {});
   }, [shortcutId, shortcutAmount]);
+
+  useEffect(() => {
+    if (builtinKey === null || !snapshot) return;
+    const token = `builtin:${builtinKey}:${shortcutAmount}`;
+    if (appliedShortcutRef.current === token) return;
+    appliedShortcutRef.current = token;
+    const template = builtinTemplateByKey(builtinKey);
+    if (!template) return;
+    const missing = missingTemplateAccounts(template, accountsFor(snapshot));
+    if (missing.length > 0) {
+      flash('error', `Te falta ${missing.length === 1 ? 'la cuenta' : 'las cuentas'} ${missing.join(', ')} en esta empresa.`);
+      return;
+    }
+    setDescription(template.glosa);
+    setLines(template.items.map((item) => ({
+      key: nextManualLineKey(),
+      accountCode: item.accountCode,
+      componentName: 'custom',
+      debit: item.side === 'debit' ? shortcutAmount : 0,
+      credit: item.side === 'credit' ? shortcutAmount : 0,
+    })));
+  }, [builtinKey, shortcutAmount, snapshot]);
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 

@@ -1,4 +1,3 @@
-import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { AccountPicker, Select } from '../../components';
@@ -30,36 +29,6 @@ export interface ManualJournalLine {
   fixed?: boolean;
 }
 
-type TemplateAmount = number | 'amount';
-
-interface JournalTemplate {
-  key: string;
-  label: string;
-  glosa: string;
-  entries: Array<{ accountCode: string; debit: TemplateAmount; credit: TemplateAmount }>;
-}
-
-const JOURNAL_TEMPLATES: JournalTemplate[] = [
-  {
-    key: 'deposito_banco',
-    label: 'Depósito a Banco (Caja → Banco)',
-    glosa: 'Depósito de efectivo en cuenta corriente',
-    entries: [
-      { accountCode: '1010102', debit: 'amount', credit: 0 },
-      { accountCode: '1010101', debit: 0, credit: 'amount' },
-    ],
-  },
-  {
-    key: 'pago_patentes',
-    label: 'Pago de Patentes',
-    glosa: 'Pago de patente municipal',
-    entries: [
-      { accountCode: '4010905', debit: 'amount', credit: 0 },
-      { accountCode: '1010102', debit: 0, credit: 'amount' },
-    ],
-  },
-];
-
 interface ManualJournalFormProps {
   title: string;
   subtitle: string;
@@ -75,7 +44,7 @@ interface ManualJournalFormProps {
   accounts: readonly AccountOption[];
   busy: boolean;
   submitLabel: string;
-  showTemplates?: boolean;
+  showQuickJournalsLink?: boolean;
   onDateChange: (value: string) => void;
   onMonthChange: (value: number) => void;
   onYearChange: (value: number) => void;
@@ -83,10 +52,6 @@ interface ManualJournalFormProps {
   onLinesChange: (lines: ManualJournalLine[]) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   flash: (type: string, text: string) => void;
-}
-
-function resolveAmount(value: TemplateAmount, amount: number): number {
-  return value === 'amount' ? amount : value;
 }
 
 export function ManualJournalForm({
@@ -104,7 +69,7 @@ export function ManualJournalForm({
   accounts,
   busy,
   submitLabel,
-  showTemplates = true,
+  showQuickJournalsLink = true,
   onDateChange,
   onMonthChange,
   onYearChange,
@@ -113,10 +78,6 @@ export function ManualJournalForm({
   onSubmit,
   flash,
 }: ManualJournalFormProps) {
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [templateAmount, setTemplateAmount] = useState('1');
-  const templateAmountRef = useRef<HTMLInputElement>(null);
-
   const emptyLine = (): ManualJournalLine => ({
     key: nextManualLineKey(),
     accountCode: '',
@@ -198,29 +159,6 @@ export function ManualJournalForm({
   const updateDatePart = (nextYear: number, nextMonth: number) => {
     const day = Math.min(Number(date.slice(8, 10)) || 1, Number(monthEnd(nextYear, nextMonth).slice(8, 10)));
     onDateChange(`${nextYear}-${String(nextMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
-  };
-
-  const toggleTemplates = () => {
-    setTemplatesOpen((open) => {
-      if (!open) window.setTimeout(() => templateAmountRef.current?.focus(), 0);
-      return !open;
-    });
-  };
-
-  const loadTemplate = (template: JournalTemplate) => {
-    const amount = Number(templateAmount.trim());
-    if (!Number.isInteger(amount) || amount <= 0) {
-      flash('error', 'Por favor, ingrese un monto entero mayor a 0.');
-      return;
-    }
-    onDescriptionChange(template.glosa);
-    onLinesChange(template.entries.map((entry) => ({
-      key: nextManualLineKey(),
-      accountCode: entry.accountCode,
-      componentName: 'custom',
-      debit: resolveAmount(entry.debit, amount),
-      credit: resolveAmount(entry.credit, amount),
-    })));
   };
 
   const totalDebit = Math.round(lines.reduce((sum, line) => sum + line.debit, 0));
@@ -464,53 +402,23 @@ export function ManualJournalForm({
         </div>
       </form>
 
-      {showTemplates && (
-      <div className="mt-6 border border-indigo-100 rounded">
-        <button
-          type="button"
-          id="templates-toggle"
-          aria-expanded={templatesOpen}
-          aria-controls="templates-panel"
-          onClick={toggleTemplates}
-          className="w-full flex items-center justify-between p-4 text-left bg-indigo-50/50 hover:bg-indigo-50 transition"
-        >
-          <span id="templates-toggle-label" className="text-xs font-bold uppercase tracking-wider text-indigo-900">
-            {templatesOpen ? '[−] ocultar asientos prefabricados' : '[+] ver asientos prefabricados'}
-          </span>
-        </button>
-        <div
-          id="templates-panel"
-          className={`p-4 bg-indigo-50/50 border-t border-indigo-100${templatesOpen ? '' : ' hidden'}`}
-        >
-          <label htmlFor="template-amount-input" className="block text-xs font-bold uppercase text-gray-700 mb-1">
-            Monto del asiento
-          </label>
-          <input
-            ref={templateAmountRef}
-            type="number"
-            id="template-amount-input"
-            min="1"
-            step="1"
-            value={templateAmount}
-            onChange={(event) => setTemplateAmount(event.currentTarget.value)}
-            className="w-32 text-xs p-1.5 border border-gray-300 bg-white font-mono mb-2"
-            placeholder="Monto"
-          />
-          <div className="flex flex-wrap gap-2">
-            {JOURNAL_TEMPLATES.map((template) => (
-              <button
-                key={template.key}
-                type="button"
-                data-template={template.key}
-                onClick={() => loadTemplate(template)}
-                className="text-xs bg-white border border-indigo-300 text-indigo-700 px-3 py-1.5 rounded font-semibold hover:bg-indigo-600 hover:text-white transition shadow-sm"
-              >
-                + {template.label}
-              </button>
-            ))}
+      {showQuickJournalsLink && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-100 bg-indigo-50/50 px-4 py-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+              Asientos prefabricados
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              Las plantillas de asientos ahora viven en Asientos Rápidos.
+            </p>
           </div>
+          <Link
+            to="/accounting/quick-journals"
+            className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+          >
+            Ver asientos rápidos →
+          </Link>
         </div>
-      </div>
       )}
     </div>
   );

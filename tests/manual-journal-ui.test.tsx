@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/app/routes';
@@ -77,6 +77,9 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
     expect(container.querySelector('input[aria-label="Debe línea 1"]')?.getAttribute('step')).toBe('1');
     expect(container.querySelector('input[aria-label="Haber línea 1"]')?.getAttribute('min')).toBe('0');
     expect(container.textContent).not.toContain('Líneas del Asiento Contable');
+    expect(container.querySelector('#template-amount-input')).toBeNull();
+    expect(screen.getByRole('link', { name: /ver asientos rápidos/i }).getAttribute('href'))
+      .toBe('/accounting/quick-journals');
 
     fireEvent.click(screen.getByRole('button', { name: '+ Agregar línea' }));
     expect(container.querySelectorAll('#entries-body tr')).toHaveLength(3);
@@ -103,29 +106,28 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
     expect(container.textContent).toContain('VENTAS Y SERVICIOS AFECTOS');
   });
 
-  it('aplica plantillas con montos enteros y bloquea el guardado si no cuadra', async () => {
-    const { container } = renderizar('/accounting/manual-journals/create');
+  it('usa una plantilla base desde Asientos Rápidos en el asiento manual', async () => {
+    const { container } = renderizar('/accounting/quick-journals');
+
+    await waitFor(() => expect(container.textContent).toContain('Depósito a Banco'));
+    const card = screen.getByText('Depósito a Banco').closest('section')!;
+    const monto = within(card).getByRole('spinbutton', { name: 'Monto de Depósito a Banco' });
+
+    fireEvent.change(monto, { target: { value: '10.5' } });
+    expect((within(card).getByRole('button', { name: 'Usar plantilla' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(card.textContent).toContain('El monto debe ser un entero mayor a 0.');
+
+    fireEvent.change(monto, { target: { value: '1500' } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Usar plantilla' }));
 
     await waitFor(() => expect(container.textContent).toContain('Nuevo Asiento Contable Manual'));
-    const guardar = screen.getByRole('button', { name: 'Guardar Asiento' }) as HTMLButtonElement;
-    expect(guardar.disabled).toBe(true);
-
-    fireEvent.click(screen.getByRole('button', { name: /ver asientos prefabricados/i }));
-    const montoPlantilla = container.querySelector('#template-amount-input') as HTMLInputElement;
-    await waitFor(() => expect(document.activeElement).toBe(montoPlantilla));
-    fireEvent.change(montoPlantilla, { target: { value: '1500' } });
-    fireEvent.click(screen.getByRole('button', { name: /Depósito a Banco/i }));
-
-    expect((container.querySelector('#glosa-input') as HTMLInputElement).value).toBe(
-      'Depósito de efectivo en cuenta corriente',
-    );
+    expect((container.querySelector('#glosa-input') as HTMLInputElement).value)
+      .toBe('Depósito de efectivo en cuenta corriente');
     const debe = container.querySelector('input[aria-label="Debe línea 1"]') as HTMLInputElement;
     const haber = container.querySelector('input[aria-label="Haber línea 2"]') as HTMLInputElement;
     expect(debe.value).toBe('1500');
     expect(haber.value).toBe('1500');
-    expect(container.querySelector('#total-debit')?.textContent).toContain('1.500');
     expect(container.querySelector('#balance-indicator-text')?.textContent).toContain('Cuadrado');
-    expect(guardar.disabled).toBe(false);
 
     fireEvent.change(debe, { target: { value: '1500.5' } });
     expect(await screen.findByText(/Solo se permiten números enteros/)).toBeTruthy();
@@ -133,7 +135,37 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
 
     fireEvent.change(debe, { target: { value: '1600' } });
     expect(container.querySelector('#balance-indicator-text')?.textContent).toContain('Descuadrado');
-    expect(guardar.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Guardar Asiento' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('clona una plantilla base como plantilla propia editable', async () => {
+    const { container } = renderizar('/accounting/quick-journals');
+
+    await waitFor(() => expect(container.textContent).toContain('Pago de Patentes'));
+    const card = screen.getByText('Pago de Patentes').closest('section')!;
+    fireEvent.click(within(card).getByRole('button', { name: 'Clonar como plantilla' }));
+
+    await waitFor(() => expect(container.textContent).toContain('Nueva plantilla de asiento rápido'));
+    expect((container.querySelector('#shortcut-name') as HTMLInputElement).value).toBe('Pago de Patentes');
+    expect((container.querySelector('#shortcut-glosa') as HTMLInputElement).value).toBe('Pago de patente municipal');
+    const cuentas = [...container.querySelectorAll('[data-account-search]')] as HTMLInputElement[];
+    expect(cuentas.map((input) => input.value)).toEqual(['4010905', '1010102']);
+  });
+
+  it('bloquea las plantillas base si a la empresa le falta una cuenta', async () => {
+    const snapshot = servicio.getSnapshot() as Snapshot;
+    const cuenta = snapshot.accounts.find(
+      (account) => account.ownerId === snapshot.settings.activeOwnerId && account.code === '1010102',
+    )!;
+    servicio.deleteAccount({ id: cuenta.id });
+
+    const { container } = renderizar('/accounting/quick-journals');
+
+    await waitFor(() => expect(container.textContent).toContain('Depósito a Banco'));
+    expect(container.textContent).toContain('Te falta la cuenta 1010102');
+    const card = screen.getByText('Depósito a Banco').closest('section')!;
+    expect((within(card).getByRole('button', { name: 'Usar plantilla' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(card).getByRole('button', { name: 'Clonar como plantilla' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('usa el mismo editor al editar un asiento manual', async () => {
@@ -144,7 +176,7 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
     expect(container.querySelector('#entries-table')).toBeTruthy();
     expect(container.querySelector('#entry-number-preview')?.textContent).toContain('Asiento N°');
     await waitFor(() => expect(container.querySelectorAll('#entries-body tr')).toHaveLength(2));
-    expect(screen.getByRole('button', { name: /ver asientos prefabricados/i })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /ver asientos rápidos/i })).toBeTruthy();
     expect(container.textContent).not.toContain('Líneas del Asiento Contable');
 
     const debe = container.querySelector('input[aria-label="Debe línea 1"]') as HTMLInputElement;
@@ -195,7 +227,7 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
     await waitFor(() => expect(container.textContent).toContain(`Editar Asiento Contable N° ${asiento.entryNumber}`));
     expect(container.querySelector('#entries-table')).toBeTruthy();
     expect(container.querySelector('#entry-number-preview')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /ver asientos prefabricados/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /ver asientos rápidos/i })).toBeNull();
     await waitFor(() => expect(container.querySelectorAll('#entries-body tr')).toHaveLength(3));
     expect(container.textContent).toContain('Devengo fijo y no modificable');
     const guardar = screen.getByRole('button', { name: 'Actualizar Asiento' }) as HTMLButtonElement;
