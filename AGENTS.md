@@ -23,7 +23,7 @@
 - Desarrollo UI: `npm run dev`; app completa: `npm start` (rebuild Electron + build + Electron).
 - Verificación: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - Empaquetar: `./build.sh linux` (AppImage), `./build.sh windows` (EXE portable x64) o `./build.sh all` (ambos y limpia `packages/`). Los artefactos van a `packages/`: `Plasticina-<version>-linux-x86_64.AppImage` y `Plasticina-<version>-win-x64.exe`.
-- Generador: `node scripts/generate-builds.cjs --platform all|linux|windows [--clean] [--dry-run]`; recompila Electron por plataforma, genera el renderer, empaqueta y valida artefactos. Windows usa el target `portable`; no genera instalador ni ZIP.
+- Generador: `node scripts/generate-builds.cjs --platform all|linux|windows [--clean] [--dry-run] [--max-compression]`; recompila Electron por plataforma, genera el renderer, empaqueta y valida artefactos. Windows usa el target `portable`; no genera instalador ni ZIP. La compresión por defecto es `normal`; `--max-compression` la sube a `maximum`. Los binarios nativos para Electron se cachean por plataforma en `builds/native/`.
 - Un test: `npx vitest run tests/database.test.ts`; un spec de UI se filtra por ruta con `npx vitest run tests/app-smoke.test.tsx`.
 
 ## Convenciones y trampas

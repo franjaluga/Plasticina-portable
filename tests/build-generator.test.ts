@@ -62,6 +62,23 @@ describe('generador de builds', () => {
     expect(result.stdout).toContain('--x64');
   });
 
+  it('no planifica el artefacto windows81', () => {
+    const result = invoke(['--platform', 'all', '--dry-run']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain('win81');
+    expect(result.stdout).not.toContain('Windows 8.1');
+  });
+
+  it('aplica compresión máxima solo cuando se pide', () => {
+    const normal = invoke(['--platform', 'linux', '--dry-run']);
+    expect(normal.status).toBe(0);
+    expect(normal.stdout).not.toContain('-c.compression=maximum');
+
+    const maxima = invoke(['--platform', 'linux', '--max-compression', '--dry-run']);
+    expect(maxima.status).toBe(0);
+    expect(maxima.stdout).toContain('-c.compression=maximum');
+  });
+
   it('rechaza una plataforma inválida', () => {
     const result = invoke(['--platform', 'mac']);
     expect(result.status).toBe(1);

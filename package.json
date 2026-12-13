@@ -49,17 +49,29 @@
     "productName": "Plasticina",
     "asar": true,
     "asarUnpack": [
-      "node_modules/better-sqlite3/**"
+      "node_modules/better-sqlite3/build/Release/*.node"
     ],
     "npmRebuild": false,
-    "compression": "maximum",
+    "compression": "normal",
+    "electronLanguages": [
+      "es",
+      "en-US"
+    ],
     "directories": {
       "output": "packages"
     },
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/react/**",
+      "!node_modules/react-dom/**",
+      "!node_modules/react-router/**",
+      "!node_modules/react-router-dom/**",
+      "!node_modules/scheduler/**",
+      "!node_modules/better-sqlite3/deps/**",
+      "!node_modules/better-sqlite3/src/**",
+      "!node_modules/better-sqlite3/build/node_gyp_bins/**"
     ],
     "linux": {
       "target": [
@@ -82,7 +94,7 @@
         }
       ],
       "signAndEditExecutable": false,
-      "artifactName": "Plasticina-${version}-win-${arch}.${ext}"
+      "artifactName": "Plasticina-${version}-win-${arch}-portable.${ext}"
     }
   }
 }

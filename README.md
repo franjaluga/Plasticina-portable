@@ -66,7 +66,7 @@ Salidas:
 node scripts/generate-builds.cjs --platform all --clean --dry-run
 ```
 
-`--clean` borra `dist/` y `packages/` antes de empezar; `--dry-run` solo muestra los comandos.
+`--clean` borra `dist/` y `packages/` antes de empezar; `--dry-run` solo muestra los comandos. Por defecto se usa compresión `normal`; `--max-compression` genera artefactos más chicos a costa de builds más lentas.
 
 `better-sqlite3` es un módulo nativo: las pruebas usan la ABI de Node y Electron usa la suya. Los scripts `npm test` y `npm start` hacen el rebuild correspondiente; empaquetar con `npm run dist` fuerza el rebuild de Electron para Linux y Windows antes de copiar cada `.node`.
 

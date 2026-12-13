@@ -3,18 +3,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { rebuild } = require('@electron/rebuild');
+const { nativeCacheKey, restoreNativeModule, storeNativeModule } = require('./native-cache.cjs');
 
 const root = path.resolve(__dirname, '..');
 const packageJson = require('../package.json');
 const builderCli = require.resolve('electron-builder/cli.js');
 const electronVersion = packageJson.devDependencies.electron;
+const betterSqlite3Version = packageJson.dependencies['better-sqlite3'];
 const nativeReleaseDir = path.join(root, 'node_modules', 'better-sqlite3', 'build', 'Release');
 
 const expectedArtifactName = (key) => {
   const { productName } = packageJson.build;
   const { version } = packageJson;
   if (key === 'linux') return `${productName}-${version}-linux-x86_64.AppImage`;
-  if (key === 'windows81') return `${productName}-${version}-win81-x64-portable.exe`;
   return `${productName}-${version}-win-x64-portable.exe`;
 };
 
@@ -32,15 +33,6 @@ const platforms = {
     label: 'Windows (Portable)', 
     artifact: /win-x64-portable\.exe$/i, 
     rebuildPlatform: 'win32',
-    artifactName: '${productName}-${version}-win-x64-portable.${ext}'
-  },
-  windows81: { 
-    flag: '--win', 
-    target: 'portable', 
-    label: 'Windows 8.1 (Portable)', 
-    artifact: /win81-x64-portable\.exe$/i, 
-    rebuildPlatform: 'win32',
-    artifactName: '${productName}-${version}-win81-x64-portable.${ext}'
   },
 };
 
@@ -54,6 +46,7 @@ function parseArgs(argv) {
     arch: 'x64',
     clean: false,
     dryRun: false,
+    maxCompression: false,
     help: false,
   };
 
@@ -67,6 +60,11 @@ function parseArgs(argv) {
 
     if (arg === '--dry-run') {
       options.dryRun = true;
+      continue;
+    }
+
+    if (arg === '--max-compression') {
+      options.maxCompression = true;
       continue;
     }
 
@@ -86,7 +84,7 @@ function parseArgs(argv) {
     throw new Error(`Opción desconocida: ${arg}`);
   }
 
-  if (!['all', 'linux', 'windows', 'windows81'].includes(options.platform)) {
+  if (!['all', 'linux', 'windows'].includes(options.platform)) {
     throw new Error(`Plataforma no soportada: ${options.platform}`);
   }
 
@@ -98,8 +96,7 @@ function parseArgs(argv) {
 }
 
 function selectedPlatforms(platform) {
-  // Si es 'all', genera los 3 portables
-  return platform === 'all' ? ['linux', 'windows', 'windows81'] : [platform];
+  return platform === 'all' ? ['linux', 'windows'] : [platform];
 }
 
 function plan(options) {
@@ -132,9 +129,8 @@ function plan(options) {
       '--publish', 'never'
     ];
 
-    // Si tiene un nombre de artefacto personalizado (para evitar choques entre windows y windows81), se lo pasamos
-    if (currentPlatform.artifactName) {
-      builderArgs.push(`-c.win.artifactName=${currentPlatform.artifactName}`);
+    if (options.maxCompression) {
+      builderArgs.push('-c.compression=maximum');
     }
     
     steps.push({
@@ -166,6 +162,18 @@ function clean() {
 }
 
 async function rebuildBetterSqlite3(platform) {
+  const key = nativeCacheKey({
+    moduleVersion: betterSqlite3Version,
+    electronVersion,
+    platform: platforms[platform].rebuildPlatform,
+    arch: 'x64',
+  });
+
+  if (restoreNativeModule({ root, releaseDir: nativeReleaseDir, key })) {
+    console.log(`better-sqlite3 restaurado desde caché (${key})`);
+    return;
+  }
+
   fs.rmSync(nativeReleaseDir, { recursive: true, force: true });
   await rebuild({
     buildPath: root,
@@ -176,6 +184,10 @@ async function rebuildBetterSqlite3(platform) {
     onlyModules: ['better-sqlite3'],
     mode: 'sequential',
   });
+
+  if (storeNativeModule({ root, releaseDir: nativeReleaseDir, key })) {
+    console.log(`better-sqlite3 guardado en caché (${key})`);
+  }
 }
 
 async function runStep(step, dryRun) {
@@ -246,9 +258,10 @@ function printHelp() {
   console.log('Uso: node scripts/generate-builds.cjs [opciones]');
   console.log('');
   console.log('Opciones:');
-  console.log('  --platform all|linux|windows|windows81  Plataforma a generar (por defecto all)');
+  console.log('  --platform all|linux|windows  Plataforma a generar (por defecto all)');
   console.log('  --arch x64                    Arquitectura (por defecto x64)');
   console.log('  --clean                       Elimina dist/ y packages/ antes de empezar');
+  console.log('  --max-compression             Empaqueta con compresión máxima (más lento, artefactos más chicos)');
   console.log('  --dry-run                     Muestra los comandos sin ejecutarlos');
   console.log('  --help, -h                    Muestra esta ayuda');
 }
