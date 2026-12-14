@@ -393,6 +393,13 @@ const NIIF_LABELS: Record<string, string> = {
   pasivos_financieros: 'Pasivos financieros',
   impuestos_corrientes: 'Pasivos y activos por impuestos corrientes',
   provisiones: 'Provisiones',
+  capital: 'Capital',
+  resultado_acumulado: 'Resultado Acumulado',
+  resultado_ejercicio: 'Resultado del ejercicio',
+  distribuciones: 'Distribuciones',
+  reservas: 'Reservas',
+  participaciones_no_controladoras: 'Participaciones no controladoras',
+  otros_patrimonio: 'Otros patrimonio',
   patrimonio: 'Patrimonio',
 };
 
