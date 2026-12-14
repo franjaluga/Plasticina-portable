@@ -1,5 +1,5 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Card, CardBody, CardHeader, Field, PageHeader, Select } from '../../components';
+import { Card, CardBody, Field, PageHeader, Select } from '../../components';
 import { currentYear, monthEnd, monthOptions, number, today, yearOptions } from '../../lib/format';
 import { activeOwner, financialPositionNiif } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -81,59 +81,52 @@ export function NiifFinancialPositionPage() {
         labels.set(line.classificationId, line.label);
       });
     });
-    return [...ids].map((id) => ({
-      classificationId: id,
-      label: labels.get(id) ?? id,
-      amounts: reports.map((item) => item.sections.find((entry) => entry.key === key)?.lines.find((line) => line.classificationId === id)?.amount ?? 0),
-    })).sort((a, b) => a.label.localeCompare(b.label));
-  };
-
-  const renderSection = (key: SectionKey) => {
-    const lines = linesFor(key);
-    const totals = reports.map((item) => item.sections.find((entry) => entry.key === key)?.total ?? 0);
-    return (
-      <div className="mb-4" key={key}>
-        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 border-b border-slate-200 pb-1 mb-2">{sectionLabel(key)}</h3>
-        <div className="overflow-auto">
-          <table className="w-full text-sm">
-            <tbody>
-              {lines.length === 0 && (
-                <tr>
-                  <td className="py-1 text-xs text-slate-400">Sin movimientos</td>
-                  {reports.map((_, index) => <td key={index} className="py-1 text-right font-mono text-slate-400">-</td>)}
-                </tr>
-              )}
-              {lines.map((line) => (
-                <tr key={line.classificationId}>
-                  <td className="py-1 pr-4 text-slate-700">{line.label}</td>
-                  {line.amounts.map((amount, index) => (
-                    <td key={index} className="py-1 text-right font-mono text-slate-900 whitespace-nowrap">{formatAmount(amount)}</td>
-                  ))}
-                </tr>
-              ))}
-              <tr className="border-t border-slate-200 font-semibold">
-                <td className="pt-2 pr-4 text-slate-800">Total {sectionLabel(key).toLowerCase()}</td>
-                {totals.map((total, index) => (
-                  <td key={index} className="pt-2 text-right font-mono text-slate-900 whitespace-nowrap">{number(total)}</td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
+    return [...ids]
+      .map((id) => ({
+        classificationId: id,
+        label: labels.get(id) ?? id,
+        amounts: reports.map((item) => item.sections.find((entry) => entry.key === key)?.lines.find((line) => line.classificationId === id)?.amount ?? 0),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
   };
 
   const yearHeaders = years.map((reportYear) => `${monthEnd(reportYear, month).slice(8, 10)}/${String(month).padStart(2, '0')}/${reportYear}`);
 
-  const amountRow = (label: string, values: number[], bold = false) => (
-    <tr className={bold ? 'border-t-2 border-slate-300 font-bold' : 'border-t border-slate-200 font-semibold'}>
-      <td className={`py-2 pr-4 ${bold ? 'text-slate-900' : 'text-slate-800'}`}>{label}</td>
-      {values.map((value, index) => (
-        <td key={index} className="py-2 text-right font-mono text-slate-900 whitespace-nowrap">{number(value)}</td>
-      ))}
-    </tr>
-  );
+  const renderSectionRows = (key: SectionKey) => {
+    const lines = linesFor(key);
+    const totals = reports.map((item) => item.sections.find((entry) => entry.key === key)?.total ?? 0);
+    return (
+      <>
+        <tr className="bg-slate-50/80">
+          <td className="py-2 pr-4 pl-2 text-xs font-semibold uppercase tracking-wide text-slate-600" colSpan={1 + years.length}>
+            {sectionLabel(key)}
+          </td>
+        </tr>
+        {lines.length === 0 && (
+          <tr>
+            <td className="py-1.5 pr-4 pl-4 text-xs italic text-slate-400">Sin movimientos</td>
+            {reports.map((_, index) => (
+              <td key={index} className="py-1.5 text-right font-mono text-xs text-slate-400 whitespace-nowrap">-</td>
+            ))}
+          </tr>
+        )}
+        {lines.map((line) => (
+          <tr key={line.classificationId} className="border-t border-slate-100">
+            <td className="py-1.5 pr-4 pl-4 text-sm text-slate-700">{line.label}</td>
+            {line.amounts.map((amount, index) => (
+              <td key={index} className="py-1.5 text-right font-mono text-sm text-slate-900 whitespace-nowrap tabular-nums">{formatAmount(amount)}</td>
+            ))}
+          </tr>
+        ))}
+        <tr className="border-t border-slate-200 bg-slate-50/40">
+          <td className="py-2 pr-4 pl-4 text-sm font-semibold text-slate-800">Total {sectionLabel(key).toLowerCase()}</td>
+          {totals.map((total, index) => (
+            <td key={index} className="py-2 text-right font-mono text-sm font-semibold text-slate-900 whitespace-nowrap tabular-nums">{number(total)}</td>
+          ))}
+        </tr>
+      </>
+    );
+  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
@@ -204,85 +197,74 @@ export function NiifFinancialPositionPage() {
         </CardBody>
       </Card>
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardHeader title="Activos" />
-          <CardBody>
-            <div className="overflow-auto mb-2">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="text-slate-500">
-                    <th className="text-left font-medium py-1 pr-4">Clasificación</th>
-                    {yearHeaders.map((label) => <th key={label} className="text-right font-medium py-1 whitespace-nowrap">{label}</th>)}
-                  </tr>
-                </thead>
-              </table>
-            </div>
-            {renderSection('activo_corriente')}
-            {renderSection('activo_no_corriente')}
-            <div className="overflow-auto">
-              <table className="w-full text-sm">
-                <tbody>
-                  {amountRow('TOTAL ACTIVOS', reports.map((item) => item.totalActivos), true)}
-                </tbody>
-              </table>
-            </div>
-          </CardBody>
-        </Card>
+      <Card>
+        <CardBody>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs text-slate-600">
+                  <th className="py-2 pr-4 text-left font-medium">Clasificación</th>
+                  {yearHeaders.map((label) => (
+                    <th key={label} className="py-2 pl-4 text-right font-medium whitespace-nowrap tabular-nums">{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {renderSectionRows('activo_corriente')}
+                {renderSectionRows('activo_no_corriente')}
+                <tr className="border-t-2 border-slate-300 bg-slate-100/70">
+                  <td className="py-2.5 pr-4 pl-2 text-sm font-bold text-slate-900">TOTAL ACTIVOS</td>
+                  {reports.map((item, index) => (
+                    <td key={index} className="py-2.5 pl-4 text-right font-mono text-sm font-bold text-slate-900 whitespace-nowrap tabular-nums">{number(item.totalActivos)}</td>
+                  ))}
+                </tr>
 
-        <div className="space-y-6">
-          <Card>
-            <CardHeader title="Pasivos" />
-            <CardBody>
-              <div className="overflow-auto mb-2">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-slate-500">
-                      <th className="text-left font-medium py-1 pr-4">Clasificación</th>
-                      {yearHeaders.map((label) => <th key={label} className="text-right font-medium py-1 whitespace-nowrap">{label}</th>)}
-                    </tr>
-                  </thead>
-                </table>
-              </div>
-              {renderSection('pasivo_corriente')}
-              {renderSection('pasivo_no_corriente')}
-              <div className="overflow-auto">
-                <table className="w-full text-sm">
-                  <tbody>
-                    {amountRow('TOTAL PASIVOS', reports.map((item) => item.totalPasivos), true)}
-                  </tbody>
-                </table>
-              </div>
-            </CardBody>
-          </Card>
+                <tr>
+                  <td className="py-3" colSpan={1 + years.length} />
+                </tr>
 
-          <Card>
-            <CardHeader title="Patrimonio" />
-            <CardBody>
-              {renderSection('patrimonio')}
-              <div className="overflow-auto">
-                <table className="w-full text-sm">
-                  <tbody>
-                    <tr>
-                      <td className="py-1 pr-4 text-slate-700">Resultado del ejercicio</td>
-                      {reports.map((item, index) => (
-                        <td key={index} className="py-1 text-right font-mono text-slate-900 whitespace-nowrap">{formatAmount(item.resultadoEjercicio)}</td>
-                      ))}
-                    </tr>
-                    {amountRow('Total patrimonio', reports.map((item) => item.totalPatrimonio))}
-                    {amountRow('TOTAL PASIVOS Y PATRIMONIO', reports.map((item) => item.totalPasivoPatrimonio), true)}
-                  </tbody>
-                </table>
-              </div>
-            </CardBody>
-          </Card>
-        </div>
-      </div>
+                {renderSectionRows('pasivo_corriente')}
+                {renderSectionRows('pasivo_no_corriente')}
+                <tr className="border-t-2 border-slate-300 bg-slate-100/70">
+                  <td className="py-2.5 pr-4 pl-2 text-sm font-bold text-slate-900">TOTAL PASIVOS</td>
+                  {reports.map((item, index) => (
+                    <td key={index} className="py-2.5 pl-4 text-right font-mono text-sm font-bold text-slate-900 whitespace-nowrap tabular-nums">{number(item.totalPasivos)}</td>
+                  ))}
+                </tr>
+
+                <tr>
+                  <td className="py-3" colSpan={1 + years.length} />
+                </tr>
+
+                {renderSectionRows('patrimonio')}
+                <tr className="border-t border-slate-200">
+                  <td className="py-1.5 pr-4 pl-4 text-sm text-slate-700">Resultado del ejercicio</td>
+                  {reports.map((item, index) => (
+                    <td key={index} className="py-1.5 pl-4 text-right font-mono text-sm text-slate-900 whitespace-nowrap tabular-nums">{formatAmount(item.resultadoEjercicio)}</td>
+                  ))}
+                </tr>
+                <tr className="border-t border-slate-200 bg-slate-50/40">
+                  <td className="py-2 pr-4 pl-4 text-sm font-semibold text-slate-800">Total patrimonio</td>
+                  {reports.map((item, index) => (
+                    <td key={index} className="py-2 pl-4 text-right font-mono text-sm font-semibold text-slate-900 whitespace-nowrap tabular-nums">{number(item.totalPatrimonio)}</td>
+                  ))}
+                </tr>
+                <tr className="border-t-2 border-slate-300 bg-slate-100/70">
+                  <td className="py-2.5 pr-4 pl-2 text-sm font-bold text-slate-900">TOTAL PASIVOS Y PATRIMONIO</td>
+                  {reports.map((item, index) => (
+                    <td key={index} className="py-2.5 pl-4 text-right font-mono text-sm font-bold text-slate-900 whitespace-nowrap tabular-nums">{number(item.totalPasivoPatrimonio)}</td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </CardBody>
+      </Card>
 
       {reports.some((item) => item.unclassified.length > 0) && (
         <Card className="mt-6">
-          <CardHeader title="Cuentas sin clasificar" />
           <CardBody>
+            <p className="mb-2 text-sm font-semibold text-slate-800">Cuentas sin clasificar</p>
             <p className="mb-3 text-xs text-amber-700">
               Estas cuentas tienen saldo en el periodo pero no tienen una clasificación ESF asignada. Configura sus equivalencias para incluirlas en el estado.
             </p>
