@@ -794,6 +794,24 @@ describe('servicio de base de datos', () => {
     }))).toThrow(/anterior al inicio de actividades/);
   });
 
+  it('cierra y reabre periodos por año de forma secuencial', () => {
+    const anio = inicial.settings.workingYear;
+    expect(() => servicio.closePeriod({ year: anio + 1 })).toThrow(/Primero debes cerrar el año/);
+
+    const cerrado = servicio.closePeriod({ year: anio }) as Snapshot;
+    const periodo = cerrado.periods.find((item) => item.ownerId === cerrado.settings.activeOwnerId && item.year === anio);
+    expect(periodo).toMatchObject({ year: anio, reopenedAt: null });
+    expect('month' in (periodo as unknown as Record<string, unknown>)).toBe(false);
+    expect(() => servicio.createDocument(documento({ date: `${anio}-05-10`, monthRegister: 5 }))).toThrow(/año .* está cerrado/i);
+
+    const reabierto = servicio.reopenPeriod({ year: anio }) as Snapshot;
+    const periodoAbierto = reabierto.periods.find((item) => item.ownerId === reabierto.settings.activeOwnerId && item.year === anio);
+    expect(periodoAbierto?.reopenedAt).not.toBeNull();
+
+    const creado = servicio.createDocument(documento({ date: `${anio}-05-10`, monthRegister: 5, folio: 99 })) as Snapshot;
+    expect(creado.documents.some((doc) => doc.folio === 99)).toBe(true);
+  });
+
   it('bloquea centralizaciones anteriores al inicio de actividades', () => {
     const anio = inicial.settings.workingYear;
     const conEmpresa = servicio.createOwner({

@@ -116,14 +116,22 @@ function createDatabase(filePath) {
       return db;
     };
 
+    if (version === 7) {
+      return finishMigration([migrateWithBackup(7, () => migration.migrateV7ToV8(db))]);
+    }
+
     if (version === 6) {
-      return finishMigration([migrateWithBackup(6, () => migration.migrateV6ToV7(db))]);
+      return finishMigration([
+        migrateWithBackup(6, () => migration.migrateV6ToV7(db)),
+        migrateWithBackup(7, () => migration.migrateV7ToV8(db)),
+      ]);
     }
 
     if (version === 5) {
       return finishMigration([
         migrateWithBackup(5, () => migration.migrateV5ToV6(db)),
         migrateWithBackup(6, () => migration.migrateV6ToV7(db)),
+        migrateWithBackup(7, () => migration.migrateV7ToV8(db)),
       ]);
     }
 
@@ -132,6 +140,7 @@ function createDatabase(filePath) {
         migrateWithBackup(4, () => migration.migrateV4ToV5(db)),
         migrateWithBackup(5, () => migration.migrateV5ToV6(db)),
         migrateWithBackup(6, () => migration.migrateV6ToV7(db)),
+        migrateWithBackup(7, () => migration.migrateV7ToV8(db)),
       ]);
     }
 
@@ -141,6 +150,7 @@ function createDatabase(filePath) {
         migrateWithBackup(4, () => migration.migrateV4ToV5(db)),
         migrateWithBackup(5, () => migration.migrateV5ToV6(db)),
         migrateWithBackup(6, () => migration.migrateV6ToV7(db)),
+        migrateWithBackup(7, () => migration.migrateV7ToV8(db)),
       ]);
     }
 
@@ -155,6 +165,7 @@ function createDatabase(filePath) {
         migrateWithBackup(4, () => migration.migrateV4ToV5(db)),
         migrateWithBackup(5, () => migration.migrateV5ToV6(db)),
         migrateWithBackup(6, () => migration.migrateV6ToV7(db)),
+        migrateWithBackup(7, () => migration.migrateV7ToV8(db)),
       ]);
     }
 

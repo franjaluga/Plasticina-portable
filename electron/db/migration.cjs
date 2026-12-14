@@ -129,6 +129,15 @@ const V6_TABLES = [
   'CREATE INDEX IF NOT EXISTS idx_journal_shortcut_items_shortcut ON journal_shortcut_items(shortcut_id)',
 ];
 
+const V8_PERIODS_TABLE = `CREATE TABLE periods (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+  year INTEGER NOT NULL,
+  closed_at TEXT NOT NULL,
+  reopened_at TEXT,
+  UNIQUE (owner_id, year)
+)`;
+
 const V5_PATTERNS_TABLE = `CREATE TABLE tax_patterns_v5 (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
@@ -308,6 +317,34 @@ function migrateV6ToV7(db) {
   return db;
 }
 
+function migrateV7ToV8(db) {
+  db.transaction(() => {
+    db.exec('ALTER TABLE periods RENAME TO periods_old_v7');
+    db.exec(V8_PERIODS_TABLE);
+    db.exec(`INSERT INTO periods (owner_id, year, closed_at, reopened_at)
+      SELECT
+        p.owner_id,
+        p.year,
+        MAX(CASE WHEN p.reopened_at IS NULL THEN p.closed_at END) AS closed_at,
+        CASE
+          WHEN SUM(CASE WHEN p.reopened_at IS NULL THEN 1 ELSE 0 END) = COUNT(*)
+            AND COUNT(*) = (12 - MIN(CASE WHEN o.start_year = p.year THEN o.start_month ELSE 1 END) + 1)
+          THEN NULL
+          ELSE MAX(COALESCE(p.reopened_at, p.closed_at))
+        END AS reopened_at
+      FROM periods_old_v7 p
+      LEFT JOIN owners o ON o.id = p.owner_id
+      GROUP BY p.owner_id, p.year`);
+    db.exec('DROP TABLE periods_old_v7');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_periods_owner ON periods(owner_id, year)');
+    const updated = db.prepare('UPDATE schema_meta SET version = 8').run();
+    if (updated.changes !== 1) throw new Error('No se pudo actualizar la versión del esquema (schema_meta).');
+    const fkRows = db.prepare('PRAGMA foreign_key_check').all();
+    if (fkRows.length > 0) throw new Error('La migración dejó referencias inconsistentes; se revierte.');
+  })();
+  return db;
+}
+
 function migrateV2ToV3(db) {
   const before = tableState(db);
   db.pragma('foreign_keys = OFF');
@@ -362,7 +399,9 @@ module.exports = {
   migrateV4ToV5,
   migrateV5ToV6,
   migrateV6ToV7,
+  migrateV7ToV8,
   V4_TABLES,
   V5_PATTERNS_TABLE,
   V6_TABLES,
+  V8_PERIODS_TABLE,
 };

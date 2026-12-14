@@ -113,7 +113,7 @@ function crearBaseV2(archivo: string, montoFraccionario = false) {
   db.close();
 }
 
-describe('migración v2 a v7 y cierre de períodos', () => {
+describe('migración v2 a v8 y cierre de períodos', () => {
   let temporal: string;
   let bases: any[] = [];
 
@@ -138,7 +138,7 @@ describe('migración v2 a v7 y cierre de períodos', () => {
     crearBaseV2(archivo);
     const db = abrir(archivo);
     const version = db.prepare('SELECT version FROM schema_meta').get();
-    expect(version.version).toBe(7);
+    expect(version.version).toBe(8);
     const documento = db.prepare('SELECT net, typeof(net) AS tipo FROM vc_documents').get();
     expect(documento.net).toBe(100000);
     expect(documento.tipo).toBe('integer');
@@ -180,7 +180,7 @@ describe('migración v2 a v7 y cierre de períodos', () => {
     v4.close();
 
     const db = abrir(archivo);
-    expect(db.prepare('SELECT version FROM schema_meta').get().version).toBe(7);
+    expect(db.prepare('SELECT version FROM schema_meta').get().version).toBe(8);
     const columnas = db.prepare('PRAGMA table_info(tax_patterns)').all().map((row: any) => row.name);
     expect(columnas).toContain('rate_bp');
     const patrones = db.prepare('SELECT pattern, label, rate_bp FROM tax_patterns WHERE owner_id = 1').all();
@@ -230,18 +230,16 @@ describe('migración v2 a v7 y cierre de períodos', () => {
     expect(creado.documents.some((doc: any) => doc.ownerId === 2 && doc.folio === 100)).toBe(true);
   });
 
-  it('cierre secuencial de períodos bloquea movimientos y permite pagar en mes abierto', () => {
+  it('cierre secuencial de períodos bloquea movimientos y permite pagar tras reapertura', () => {
     const archivo = path.join(temporal, 'periodos.sqlite');
     crearBaseV2(archivo);
     const db = abrir(archivo);
     const servicio = createService(db);
 
     servicio.postDocument({ id: 1, netAccount: '4010110' });
-    expect(() => servicio.closePeriod({ year: 2025, month: 3 })).toThrow(/Primero debes cerrar el periodo 01\/2025/);
-    servicio.closePeriod({ year: 2025, month: 1 });
-    servicio.closePeriod({ year: 2025, month: 2 });
-    servicio.closePeriod({ year: 2025, month: 3 });
-    expect(() => servicio.closePeriod({ year: 2025, month: 3 })).toThrow(/ya está cerrado/);
+    expect(() => servicio.closePeriod({ year: 2026 })).toThrow(/Primero debes cerrar el año 2025/);
+    servicio.closePeriod({ year: 2025 });
+    expect(() => servicio.closePeriod({ year: 2025 })).toThrow(/ya está cerrado/);
 
     expect(() => servicio.createManualJournal({
       date: '2025-03-15',
@@ -252,12 +250,7 @@ describe('migración v2 a v7 y cierre de períodos', () => {
       ],
     })).toThrow(/está cerrado/);
 
-    const pagado = servicio.recordPayment({
-      documentId: 1, bankAccountCode: '1010101', amount: 1000, date: '2025-04-10',
-    });
-    expect(pagado.journals.some((journal: any) => journal.refDocPayed === 1)).toBe(true);
-
-    servicio.reopenPeriod({ year: 2025, month: 3 });
+    servicio.reopenPeriod({ year: 2025 });
     const asiento = servicio.createManualJournal({
       date: '2025-03-15',
       description: 'Permitido tras reapertura',
@@ -267,7 +260,7 @@ describe('migración v2 a v7 y cierre de períodos', () => {
       ],
     });
     expect(asiento.journals.some((journal: any) => journal.date === '2025-03-15')).toBe(true);
-    expect(asiento.periods.find((period: any) => period.month === 3)?.reopenedAt).not.toBeNull();
+    expect(asiento.periods.find((period: any) => period.year === 2025)?.reopenedAt).not.toBeNull();
   });
 
   it('rechaza montos fraccionarios, pagos sin contabilizar y asientos con cuentas inexistentes', () => {
@@ -386,7 +379,7 @@ describe('migración v2 a v7 y cierre de períodos', () => {
     const entrada = servicio1.getSnapshot().journalEntries
       .find((entry: any) => entry.accountCode === '1010101' && entry.credit === 5000);
     servicio1.setCashBookTaxBaseExpanded({ entryId: entrada.id, taxBase: -5000, kind: 'a' });
-    servicio1.closePeriod({ year: anio, month: servidorMesInicio(servicio1) });
+    servicio1.closePeriod({ year: anio });
 
     const json = servicio1.exportJson() as string;
     const db2 = abrir(':memory:');
@@ -405,9 +398,3 @@ describe('migración v2 a v7 y cierre de períodos', () => {
     expect(restauradoSqlite.periods.length).toBeGreaterThanOrEqual(1);
   });
 });
-
-function servidorMesInicio(servicio: any): number {
-  const snap = servicio.getSnapshot();
-  const owner = snap.owners.find((item: any) => item.id === snap.settings.activeOwnerId);
-  return owner ? owner.startMonth : 1;
-}

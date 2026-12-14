@@ -736,7 +736,6 @@ function normalizeSnapshot(raw) {
     id: Number(pick(row, ['id'], 0)),
     ownerId: Number(pick(row, ['ownerId', 'owner_id'], 0)),
     year: Number(pick(row, ['year'], 0)),
-    month: Number(pick(row, ['month'], 0)),
     closedAt: String(pick(row, ['closedAt', 'closed_at'], '')),
     reopenedAt: pick(row, ['reopenedAt', 'reopened_at'], null) === null
       ? null
@@ -924,7 +923,6 @@ function validateNormalized(snapshot) {
   });
   snapshot.periods.forEach((period) => {
     if (!ownerIds.has(period.ownerId)) fail('Existe un período sin empresa asociada.');
-    if (!Number.isInteger(period.month) || period.month < 1 || period.month > 12) fail('Existe un período con mes inválido.');
     if (!Number.isInteger(period.year) || period.year < 2000) fail('Existe un período con año inválido.');
   });
   checkUniqueIds(snapshot.taxPatterns || [], 'Los patrones de impuestos');
@@ -1040,9 +1038,9 @@ function replace(db, rawSnapshot) {
     (snapshot.quickJournalRuns || []).forEach((row) => quickJournalsRepo.insertWithId(db, row, timestamp));
     snapshot.closingAdjustments.forEach((row) => closingAdjustmentsRepo.insertWithId(db, row, timestamp));
     snapshot.periods.forEach((row) => {
-      db.prepare(`INSERT INTO periods (id, owner_id, year, month, closed_at, reopened_at)
-        VALUES (?, ?, ?, ?, ?, ?)`).run(
-        row.id, row.ownerId, row.year, row.month, row.closedAt || timestamp, row.reopenedAt,
+      db.prepare(`INSERT INTO periods (id, owner_id, year, closed_at, reopened_at)
+        VALUES (?, ?, ?, ?, ?)`).run(
+        row.id, row.ownerId, row.year, row.closedAt || timestamp, row.reopenedAt,
       );
     });
     const active = snapshot.owners.find((owner) => owner.id === snapshot.settings.activeOwnerId);

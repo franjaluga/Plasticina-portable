@@ -116,7 +116,6 @@ export interface Period {
   id: number;
   ownerId: number;
   year: number;
-  month: number;
   closedAt: string;
   reopenedAt: string | null;
 }
@@ -595,8 +594,8 @@ export interface PlasticinaApi {
     amount: number;
   }): Promise<Snapshot>;
   deleteClosingAdjustment(payload: { id: number }): Promise<Snapshot>;
-  closePeriod(payload: { year: number; month: number }): Promise<Snapshot>;
-  reopenPeriod(payload: { year: number; month: number }): Promise<Snapshot>;
+  closePeriod(payload: { year: number }): Promise<Snapshot>;
+  reopenPeriod(payload: { year: number }): Promise<Snapshot>;
   exportCsv(payload: { kind: CsvKind; params?: Record<string, unknown> }): Promise<string>;
   exportJson(): Promise<string>;
   importJson(payload: { text: string }): Promise<Snapshot>;

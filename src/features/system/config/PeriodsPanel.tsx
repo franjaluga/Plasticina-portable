@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { Card, CardBody, CardHeader, Modal, inputClass } from '../../../components';
-import { monthName, yearOptions } from '../../../lib/format';
+import { yearOptions } from '../../../lib/format';
 import { activeOwner } from '../../../lib/selectors';
 import { useApp } from '../../../state/AppContext';
 
 export function PeriodsPanel() {
   const { snapshot, run, busy, flash } = useApp();
   const [periodYear, setPeriodYear] = useState<number | null>(null);
-  const [periodMonth, setPeriodMonth] = useState(1);
-  const [reopenTarget, setReopenTarget] = useState<{ year: number; month: number } | null>(null);
+  const [reopenTarget, setReopenTarget] = useState<{ year: number } | null>(null);
 
   if (!snapshot) return null;
 
@@ -17,13 +16,13 @@ export function PeriodsPanel() {
   const closedPeriods = owner
     ? (snapshot.periods ?? [])
       .filter((period) => period.ownerId === owner.id && period.reopenedAt === null)
-      .sort((left, right) => right.year - left.year || right.month - left.month)
+      .sort((left, right) => right.year - left.year)
     : [];
-  const selectedClosed = closedPeriods.some((period) => period.year === selectedYear && period.month === periodMonth);
+  const selectedClosed = closedPeriods.some((period) => period.year === selectedYear);
 
   const handleClosePeriod = () => {
-    void run('closePeriod', { year: selectedYear, month: periodMonth })
-      .then(() => flash('success', `Periodo ${String(periodMonth).padStart(2, '0')}/${selectedYear} cerrado correctamente.`))
+    void run('closePeriod', { year: selectedYear })
+      .then(() => flash('success', `Año ${selectedYear} cerrado correctamente.`))
       .catch(() => {});
   };
 
@@ -31,7 +30,7 @@ export function PeriodsPanel() {
     if (!reopenTarget) return;
     void run('reopenPeriod', reopenTarget)
       .then(() => {
-        flash('success', `Periodo ${String(reopenTarget.month).padStart(2, '0')}/${reopenTarget.year} reabierto.`);
+        flash('success', `Año ${reopenTarget.year} reabierto.`);
         setReopenTarget(null);
       })
       .catch(() => {});
@@ -45,8 +44,8 @@ export function PeriodsPanel() {
         <CardHeader title="Cierre de períodos" />
         <CardBody>
           <p className="mb-3 text-xs text-slate-500">
-            Un período cerrado no admite nuevos movimientos ni ediciones. El cierre es secuencial:
-            debes cerrar primero los meses anteriores.
+            Un año cerrado no admite nuevos movimientos ni ediciones. El cierre es secuencial:
+            debes cerrar primero los años anteriores.
           </p>
           <div className="mb-4 flex flex-wrap gap-2">
             <select
@@ -59,38 +58,28 @@ export function PeriodsPanel() {
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
-            <select
-              aria-label="Mes del periodo"
-              className={`${inputClass} w-40 capitalize`}
-              value={periodMonth}
-              onChange={(event) => setPeriodMonth(Number(event.currentTarget.value))}
-            >
-              {Array.from({ length: 12 }, (_, index) => index + 1).map((month) => (
-                <option key={month} value={month}>{monthName(month)}</option>
-              ))}
-            </select>
             <button
               type="button"
               disabled={busy || selectedClosed || !owner}
               onClick={handleClosePeriod}
               className="px-3 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-60"
             >
-              Cerrar periodo
+              Cerrar año
             </button>
           </div>
           {closedPeriods.length === 0 ? (
-            <p className="text-xs text-slate-500">No hay periodos cerrados para la empresa activa.</p>
+            <p className="text-xs text-slate-500">No hay períodos cerrados para la empresa activa.</p>
           ) : (
             <ul className="space-y-1 text-xs text-slate-700">
               {closedPeriods.map((period) => (
                 <li key={period.id} className="flex items-center justify-between gap-3 rounded border border-slate-200 px-2 py-1">
                   <span>
-                    {String(period.month).padStart(2, '0')}/{period.year} · Cerrado el {period.closedAt.slice(0, 10)}
+                    {period.year} · Cerrado el {period.closedAt.slice(0, 10)}
                   </span>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => setReopenTarget({ year: period.year, month: period.month })}
+                    onClick={() => setReopenTarget({ year: period.year })}
                     className="font-semibold text-indigo-600 hover:underline disabled:opacity-60"
                   >
                     Reabrir
@@ -104,7 +93,7 @@ export function PeriodsPanel() {
 
       <Modal
         open={reopenTarget !== null}
-        title="Reabrir periodo"
+        title="Reabrir período"
         onClose={() => setReopenTarget(null)}
         footer={
           <>
@@ -123,7 +112,7 @@ export function PeriodsPanel() {
         }
       >
         <p className="text-sm text-slate-700">
-          Al reabrir el periodo se permitirán nuevos movimientos y ediciones con fecha en ese mes.
+          Al reabrir el año se permitirán nuevos movimientos y ediciones con fecha en ese año.
           Los reportes emitidos con anterioridad podrían variar. ¿Deseas continuar?
         </p>
       </Modal>

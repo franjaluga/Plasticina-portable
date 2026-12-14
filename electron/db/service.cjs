@@ -149,7 +149,7 @@ function createService(db) {
     return utils.requireActiveOwner({ active: () => ownersRepo.active(db) });
   }
 
-  function periodKey(year, month) {
+  function monthPeriodKey(year, month) {
     return Number(year) * 12 + Number(month);
   }
 
@@ -176,13 +176,22 @@ function createService(db) {
   function assertPeriodOpen(ownerId, year, month) {
     const owner = ownersRepo.find(db, ownerId);
     utils.assert(owner, 'La empresa asociada al movimiento no existe.');
+    const startYear = Number(owner.startYear);
     utils.assert(
-      periodKey(year, month) >= periodKey(owner.startYear, owner.startMonth),
-      `El periodo ${periodLabel(month, year)} es anterior al inicio de actividades (${periodLabel(owner.startMonth, owner.startYear)}).`,
+      Number(year) >= startYear,
+      month === undefined || month === null
+        ? `El año ${year} es anterior al inicio de actividades (${owner.startYear}).`
+        : `El periodo ${periodLabel(month, year)} es anterior al inicio de actividades (${periodLabel(owner.startMonth, owner.startYear)}).`,
     );
+    if (Number(year) === startYear && month !== undefined && month !== null) {
+      utils.assert(
+        Number(month) >= Number(owner.startMonth),
+        `El periodo ${periodLabel(month, year)} es anterior al inicio de actividades (${periodLabel(owner.startMonth, owner.startYear)}).`,
+      );
+    }
     utils.assert(
-      !periodsRepo.isClosed(db, ownerId, year, month),
-      `El periodo ${periodLabel(month, year)} está cerrado. Reabre el periodo antes de registrar movimientos.`,
+      !periodsRepo.isClosed(db, ownerId, year),
+      `El año ${year} está cerrado. Reabre el período antes de registrar movimientos.`,
     );
   }
 
@@ -748,21 +757,16 @@ function createService(db) {
     const owner = requireActiveOwner();
     const errors = [];
     const year = readInteger(source.year, 'Año', 2000, maxWorkingYear(), errors);
-    const month = readInteger(source.month, 'Mes', 1, 12, errors);
     if (errors.length) throw new Error(errors[0]);
-    utils.assert(periodKey(year, month) >= periodKey(owner.startYear, owner.startMonth),
-      `El periodo ${periodLabel(month, year)} es anterior al inicio de actividades (${periodLabel(owner.startMonth, owner.startYear)}).`);
-    utils.assert(!periodsRepo.isClosed(db, owner.id, year, month),
-      `El periodo ${periodLabel(month, year)} ya está cerrado.`);
-    let cursorYear = owner.startYear;
-    let cursorMonth = owner.startMonth;
-    while (periodKey(cursorYear, cursorMonth) < periodKey(year, month)) {
-      utils.assert(periodsRepo.isClosed(db, owner.id, cursorYear, cursorMonth),
-        `Primero debes cerrar el periodo ${periodLabel(cursorMonth, cursorYear)}.`);
-      cursorMonth += 1;
-      if (cursorMonth > 12) { cursorMonth = 1; cursorYear += 1; }
+    utils.assert(year >= owner.startYear,
+      `El año ${year} es anterior al inicio de actividades (${owner.startYear}).`);
+    utils.assert(!periodsRepo.isClosed(db, owner.id, year),
+      `El año ${year} ya está cerrado.`);
+    for (let cursorYear = owner.startYear; cursorYear < year; cursorYear += 1) {
+      utils.assert(periodsRepo.isClosed(db, owner.id, cursorYear),
+        `Primero debes cerrar el año ${cursorYear}.`);
     }
-    run(() => periodsRepo.close(db, owner.id, year, month, new Date().toISOString()));
+    run(() => periodsRepo.close(db, owner.id, year, new Date().toISOString()));
     return snapshot();
   }
 
@@ -771,12 +775,11 @@ function createService(db) {
     const owner = requireActiveOwner();
     const errors = [];
     const year = readInteger(source.year, 'Año', 2000, undefined, errors);
-    const month = readInteger(source.month, 'Mes', 1, 12, errors);
     if (errors.length) throw new Error(errors[0]);
-    const period = periodsRepo.byPeriod(db, owner.id, year, month);
+    const period = periodsRepo.byPeriod(db, owner.id, year);
     utils.assert(period && period.reopenedAt === null,
-      `El periodo ${periodLabel(month, year)} no está cerrado.`);
-    run(() => periodsRepo.reopen(db, owner.id, year, month, new Date().toISOString()));
+      `El año ${year} no está cerrado.`);
+    run(() => periodsRepo.reopen(db, owner.id, year, new Date().toISOString()));
     return snapshot();
   }
 
@@ -1466,8 +1469,9 @@ function createService(db) {
   }
 
   function quickPeriodOpen(owner, year, month) {
-    if (periodKey(year, month) < periodKey(owner.startYear, owner.startMonth)) return false;
-    return !periodsRepo.isClosed(db, owner.id, year, month);
+    if (Number(year) < Number(owner.startYear)) return false;
+    if (Number(year) === Number(owner.startYear) && Number(month) < Number(owner.startMonth)) return false;
+    return !periodsRepo.isClosed(db, owner.id, year);
   }
 
   function ivaSourceAmount(value) {
@@ -1574,10 +1578,10 @@ function createService(db) {
   }
 
   function latestQuickRunBefore(ownerId, slug, year, month) {
-    const limit = periodKey(year, month);
+    const limit = monthPeriodKey(year, month);
     return quickJournalsRepo.list(db, ownerId, slug)
-      .filter((run) => periodKey(run.year, run.month) < limit)
-      .sort((left, right) => periodKey(right.year, right.month) - periodKey(left.year, left.month))[0] || null;
+      .filter((run) => monthPeriodKey(run.year, run.month) < limit)
+      .sort((left, right) => monthPeriodKey(right.year, right.month) - monthPeriodKey(left.year, left.month))[0] || null;
   }
 
   function quickPreviousContext(owner, slug, year, month, options) {
@@ -1615,7 +1619,7 @@ function createService(db) {
       context.blockedReason = `El asiento de IVA de ${monthLabel(latest.year, latest.month)} está desincronizado. Regenéralo antes de continuar.`;
     }
     for (let cursor = shiftPeriod(latest.year, latest.month, 1);
-      periodKey(cursor.year, cursor.month) <= periodKey(previous.year, previous.month);
+      monthPeriodKey(cursor.year, cursor.month) <= monthPeriodKey(previous.year, previous.month);
       cursor = shiftPeriod(cursor.year, cursor.month, 1)) {
       const existing = quickJournalsRepo.byPeriod(db, owner.id, slug, cursor.year, cursor.month);
       if (existing) continue;
@@ -2328,6 +2332,7 @@ function createService(db) {
       ['centralización', 'dateCentralize'],
       ['inicio de actividades', 'period'],
       ['está cerrado', 'period'],
+      ['año', 'period'],
       ['mes de registro', 'monthRegister'],
       ['año de registro', 'yearRegister'],
       ['rut de referencia', 'rutRef'],
@@ -2435,6 +2440,9 @@ function createService(db) {
     } else if (selectedKey < startKey) {
       addIssue(issues, `El periodo ${periodLabel(month, year)} es anterior al inicio de actividades (${startLabel}).`);
       periodInvalid = true;
+    } else if (periodsRepo.isClosed(db, owner.id, year)) {
+      addIssue(issues, `El año ${year} está cerrado. Reabre el período antes de importar.`);
+      periodInvalid = true;
     }
     const entries = rows.map((row, index) => {
       const source = Object.assign({}, row);
@@ -2458,10 +2466,9 @@ function createService(db) {
         errors.push(message);
       }
       if (owner
-        && Number.isInteger(rowMonth) && rowMonth >= 1 && rowMonth <= 12
         && Number.isInteger(rowYear) && rowYear >= 2000
-        && periodsRepo.isClosed(db, owner.id, rowYear, rowMonth)) {
-        errors.push(`El periodo ${periodLabel(rowMonth, rowYear)} de la fila está cerrado.`);
+        && periodsRepo.isClosed(db, owner.id, rowYear)) {
+        errors.push(`El año ${rowYear} está cerrado. Reabre el período antes de importar.`);
       }
       return {
         index,
@@ -3115,8 +3122,8 @@ function createService(db) {
             journalEntryError(member, 'date', `La fecha ${utils.formatDate(member.date)} no pertenece al año de trabajo ${year}.`, fieldHeaders);
           } else if (startKey !== null && dateYear * 12 + dateMonth < startKey) {
             journalEntryError(member, 'date', `La fecha ${utils.formatDate(member.date)} es anterior al inicio de actividades (${startLabel}).`, fieldHeaders);
-          } else if (owner && periodsRepo.isClosed(db, owner.id, dateYear, dateMonth)) {
-            journalEntryError(member, 'date', `El periodo ${periodLabel(dateMonth, dateYear)} está cerrado. Reabre el periodo antes de importar.`, fieldHeaders);
+          } else if (owner && periodsRepo.isClosed(db, owner.id, dateYear)) {
+            journalEntryError(member, 'date', `El año ${dateYear} está cerrado. Reabre el período antes de importar.`, fieldHeaders);
           }
           group.year = dateYear;
           group.month = dateMonth;
@@ -5011,7 +5018,7 @@ function createService(db) {
         journal_entries: ['id', 'journal_id', 'account_code', 'component_name', 'debit', 'credit', 'tax_base_override', 'created_at', 'updated_at'],
         quick_journal_runs: ['id', 'owner_id', 'slug', 'year', 'month', 'journal_id', 'iva_debito', 'iva_credito', 'result_kind', 'result_amount', 'previous_run_id', 'previous_remanente', 'remanente_applied', 'reajuste', 'utm_previous_key', 'utm_previous', 'utm_current_key', 'utm_current', 'sources_json', 'created_at', 'updated_at'],
         closing_adjustments: ['id', 'owner_id', 'source_entry_id', 'year', 'date', 'kind', 'amount', 'created_at', 'updated_at'],
-        periods: ['id', 'owner_id', 'year', 'month', 'closed_at', 'reopened_at'],
+        periods: ['id', 'owner_id', 'year', 'closed_at', 'reopened_at'],
         settings: ['key', 'value'],
       };
       const deleteOrder = [

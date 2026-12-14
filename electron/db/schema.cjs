@@ -115,10 +115,9 @@ const STATEMENTS = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_id INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
     year INTEGER NOT NULL,
-    month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
     closed_at TEXT NOT NULL,
     reopened_at TEXT,
-    UNIQUE (owner_id, year, month)
+    UNIQUE (owner_id, year)
   )`,
   `CREATE TABLE IF NOT EXISTS tax_patterns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -199,13 +198,13 @@ const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_journal_entries_journal ON journal_entries(journal_id)',
   'CREATE INDEX IF NOT EXISTS idx_journal_entries_code ON journal_entries(account_code)',
   'CREATE INDEX IF NOT EXISTS idx_closing_adjustments_owner_year ON closing_adjustments(owner_id, year)',
-  'CREATE INDEX IF NOT EXISTS idx_periods_owner ON periods(owner_id, year, month)',
+  'CREATE INDEX IF NOT EXISTS idx_periods_owner ON periods(owner_id, year)',
   'CREATE INDEX IF NOT EXISTS idx_quick_journal_runs_owner ON quick_journal_runs(owner_id, slug, year, month)',
   'CREATE INDEX IF NOT EXISTS idx_tax_patterns_owner ON tax_patterns(owner_id, applies_to)',
   'CREATE INDEX IF NOT EXISTS idx_document_taxes_document ON vc_document_taxes(document_id)',
 ];
 
-const EXPECTED_VERSION = 7;
+const EXPECTED_VERSION = 8;
 
 const MONEY_COLUMNS = {
   vc_documents: ['net', 'exempt', 'vat_rec', 'vat_no_rec', 'plus_oth_tax', 'minus_oth_tax', 'total'],
@@ -243,7 +242,7 @@ const REQUIRED_COLUMNS = {
     'id', 'owner_id', 'source_entry_id', 'year', 'date', 'kind', 'amount',
     'created_at', 'updated_at',
   ],
-  periods: ['id', 'owner_id', 'year', 'month', 'closed_at', 'reopened_at'],
+  periods: ['id', 'owner_id', 'year', 'closed_at', 'reopened_at'],
   tax_patterns: [
     'id', 'owner_id', 'pattern', 'label', 'account_code', 'applies_to',
     'rate_bp', 'is_active', 'created_at', 'updated_at',
