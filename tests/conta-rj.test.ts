@@ -11,7 +11,12 @@ const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as 
 const { createService } = requireDesdeAqui('../electron/db/service.cjs') as {
   createService: (db: unknown) => {
     convertContaRj: (payload: { bytes: ArrayBuffer }) => { text: string; count: number };
-    previewJournalImport: (payload: { text: string }) => { headers: string[]; rows: unknown[] };
+    previewJournalImport: (payload: { text: string; imported?: boolean }) => {
+      headers: string[];
+      rows: unknown[];
+      valid: boolean;
+      notices: string[];
+    };
     confirmJournalImport: (payload: {
       rows: unknown[];
       createMissingAccounts?: boolean;
@@ -58,6 +63,25 @@ describe('convertidor ContaRJ', () => {
       .toThrow(/No se encontraron asientos/);
   });
 
+  it('omite las líneas con Debe y Haber en cero al pasar por la previsualización', () => {
+    const anio = new Date().getFullYear();
+    const muestra = [
+      `COMPROBANTES INGRESADOS EL;01-03-${anio}`,
+      '1;ASIENTOS DE DIARIO;000123;Apertura de ejercicio',
+      '1;1010101;;;Caja;0;1.000;0',
+      '1;1010101;;;Caja;0;0;0',
+      '2;4010110;;;Ingresos;0;0;1.000',
+      '',
+    ].join('\r\n');
+    const servicio = createService(createDatabase(':memory:'));
+    const convertido = servicio.convertContaRj({ bytes: new TextEncoder().encode(muestra).buffer });
+    expect(convertido.count).toBe(3);
+    const preview = servicio.previewJournalImport({ text: convertido.text });
+    expect(preview.valid).toBe(true);
+    expect(preview.rows).toHaveLength(3);
+    expect((preview.rows[1] as any).__ignored).toBe(true);
+  });
+
   it('marca como importado el asiento confirmado desde ContaRJ', () => {
     const anio = new Date().getFullYear();
     const muestra = [
@@ -78,5 +102,31 @@ describe('convertidor ContaRJ', () => {
     });
     expect(confirmado.journals).toHaveLength(1);
     expect(confirmado.journals[0].imported).toBe(true);
+  });
+
+  it('avisa sin error los asientos de ContaRJ con contenido idéntico', () => {
+    const anio = new Date().getFullYear();
+    const muestra = [
+      `COMPROBANTES INGRESADOS EL;01-03-${anio}`,
+      '1;ASIENTOS DE DIARIO;000037;Pago',
+      '1;1010101;;;Caja;0;500;0',
+      '2;4010110;;;Ingresos;0;0;500',
+      '1;ASIENTOS DE DIARIO;000038;Pago',
+      '1;1010101;;;Caja;0;500;0',
+      '2;4010110;;;Ingresos;0;0;500',
+      '',
+    ].join('\r\n');
+    const servicio = createService(createDatabase(':memory:'));
+    const convertido = servicio.convertContaRj({ bytes: new TextEncoder().encode(muestra).buffer });
+    const preview = servicio.previewJournalImport({ text: convertido.text, imported: true });
+    expect(preview.valid).toBe(true);
+    expect(preview.notices.join(' ')).toContain('No es un error: se importará igualmente');
+
+    const confirmado = servicio.confirmJournalImport({
+      rows: preview.rows,
+      createMissingAccounts: true,
+      imported: true,
+    });
+    expect(confirmado.journals).toHaveLength(2);
   });
 });

@@ -97,6 +97,12 @@ function nextEntryNumber(db, ownerId, year) {
   return Number(row.next);
 }
 
+function entryNumbers(db, ownerId, year) {
+  return db.prepare('SELECT entry_number FROM journals WHERE owner_id = ? AND year = ? ORDER BY entry_number')
+    .all(Number(ownerId), Number(year))
+    .map((row) => Number(row.entry_number));
+}
+
 function insert(db, data, timestamp) {
   const result = db.prepare(`INSERT INTO journals
     (owner_id, vc_document_id, ref_doc_payed, year, entry_number, date, description,
@@ -263,6 +269,7 @@ module.exports = {
   hasForDocument,
   relatedIds,
   nextEntryNumber,
+  entryNumbers,
   insert,
   insertWithId,
   update,

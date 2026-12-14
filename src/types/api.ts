@@ -393,7 +393,7 @@ export interface ImportValidation {
 }
 
 export interface JournalImportRow {
-  [key: string]: ImportCell | undefined;
+  [key: string]: ImportCell | boolean | undefined;
 }
 
 export interface MissingJournalAccount {
@@ -578,8 +578,8 @@ export interface PlasticinaApi {
     month: number;
     year: number;
   }): Promise<Snapshot>;
-  previewJournalImport(payload: { text: string }): Promise<JournalImportPreview>;
-  validateJournalImport(payload: { rows: Array<Record<string, string | number | null>>; createMissingAccounts?: boolean }): Promise<JournalImportValidation>;
+  previewJournalImport(payload: { text: string; imported?: boolean }): Promise<JournalImportPreview>;
+  validateJournalImport(payload: { rows: Array<Record<string, string | number | null>>; createMissingAccounts?: boolean; imported?: boolean }): Promise<JournalImportValidation>;
   confirmJournalImport(payload: { rows: Array<Record<string, string | number | null>>; createMissingAccounts?: boolean; imported?: boolean }): Promise<Snapshot>;
   importGenericCsv(payload: { text: string }): Promise<Snapshot>;
   setCashAccounts(payload: { codes: string[] }): Promise<Snapshot>;

@@ -35,7 +35,7 @@ export function canonical(value: string): string {
 }
 
 function displayValue(value: JournalImportRow[string]): string {
-  if (value === undefined || value === null || Array.isArray(value) || typeof value === 'object') {
+  if (value === undefined || value === null || Array.isArray(value) || typeof value === 'object' || typeof value === 'boolean') {
     return '';
   }
   return String(value);
@@ -62,6 +62,7 @@ export function cleanRows(rows: JournalImportRow[]): Array<Record<string, string
     const clean: Record<string, string | number | null> = {};
     Object.entries(row).forEach(([key, value]) => {
       if (key.startsWith('__') || value === undefined) return;
+      if (typeof value === 'boolean') return;
       if (value !== null && (Array.isArray(value) || typeof value === 'object')) return;
       clean[key] = value as string | number | null;
     });
@@ -112,6 +113,7 @@ export function useJournalImportValidation(
   rows: JournalImportRow[],
   initial: JournalImportPreview,
   createMissingAccounts: boolean,
+  imported: boolean,
   onError: (message: string) => void,
 ) {
   const [validation, setValidation] = useState<JournalImportValidation>({
@@ -153,7 +155,7 @@ export function useJournalImportValidation(
     }
     setValidating(true);
     const timer = setTimeout(() => {
-      api.validateJournalImport({ rows: cleanRows(rows), createMissingAccounts })
+      api.validateJournalImport({ rows: cleanRows(rows), createMissingAccounts, imported })
         .then((result) => {
           if (sequence.current !== id) return;
           setValidation(result);
@@ -166,7 +168,7 @@ export function useJournalImportValidation(
         });
     }, 250);
     return () => clearTimeout(timer);
-  }, [rows, initial, tick, createMissingAccounts]);
+  }, [rows, initial, tick, createMissingAccounts, imported]);
 
   return {
     validation,

@@ -1056,4 +1056,203 @@ describe('servicio de base de datos', () => {
     expect(restaurado.journals).toHaveLength(1);
     expect(restaurado.journals[0].imported).toBe(true);
   });
+
+  describe('numeración de asientos importados', () => {
+    function asientoExistente(anio: number): void {
+      servicio.createManualJournal({
+        date: `${anio}-01-15`,
+        description: 'Asiento existente',
+        entries: [
+          { accountCode: '1010101', debit: 1000, credit: 0 },
+          { accountCode: '4010110', debit: 0, credit: 1000 },
+        ],
+      });
+    }
+
+    function csvAsientos(anio: number, numeros: number[]): string {
+      return [
+        'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+        ...numeros.flatMap((numero) => [
+          `${numero},01/03/${anio},Asiento ${numero},1010101,Caja,500,0`,
+          `${numero},01/03/${anio},Asiento ${numero},4010110,Ingresos,0,500`,
+        ]),
+      ].join('\n');
+    }
+
+    it('propone el menor número libre y lo guarda tal como se muestra en la grilla', () => {
+      const anio = inicial.settings.workingYear;
+      asientoExistente(anio);
+      asientoExistente(anio);
+      const preview = servicio.previewJournalImport({ text: csvAsientos(anio, [1, 2]) }) as any;
+      expect(preview.valid).toBe(true);
+      expect(preview.rows.map((row: any) => row.nasiento)).toEqual(['3', '3', '4', '4']);
+      expect(preview.notices.join(' ')).toContain(`Año ${anio}: se propusieron los asientos N° 3 a 4`);
+
+      const confirmado = servicio.confirmJournalImport({ rows: preview.rows }) as Snapshot;
+      const numeros = confirmado.journals.map((journal) => journal.entryNumber).sort((a, b) => a - b);
+      expect(numeros).toEqual([1, 2, 3, 4]);
+    });
+
+    it('rellena los huecos existentes antes de continuar al final', () => {
+      const anio = inicial.settings.workingYear;
+      asientoExistente(anio);
+      asientoExistente(anio);
+      asientoExistente(anio);
+      const conHueco = servicio.deleteJournal({ id: (servicio.getSnapshot() as Snapshot).journals.find((journal) => journal.entryNumber === 2)!.id }) as Snapshot;
+      expect(conHueco.journals.map((journal) => journal.entryNumber).sort((a, b) => a - b)).toEqual([1, 3]);
+
+      const preview = servicio.previewJournalImport({ text: csvAsientos(anio, [1]) }) as any;
+      expect(preview.rows.map((row: any) => row.nasiento)).toEqual(['2', '2']);
+      const confirmado = servicio.confirmJournalImport({ rows: preview.rows }) as Snapshot;
+      expect(confirmado.journals.map((journal) => journal.entryNumber).sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    });
+
+    it('numera de forma independiente por empresa y por año', () => {
+      const anio = inicial.settings.workingYear;
+      asientoExistente(anio);
+      const otra = servicio.createOwner({
+        rut: '22222222-2',
+        name: 'Otra Empresa',
+        startMonth: 1,
+        startYear: anio,
+      }) as Snapshot;
+      const empresa = otra.owners.find((owner) => owner.rut === '22222222-2')!;
+      servicio.activateOwner({ id: empresa.id });
+
+      const preview = servicio.previewJournalImport({ text: csvAsientos(anio, [5]) }) as any;
+      expect(preview.rows.map((row: any) => row.nasiento)).toEqual(['1', '1']);
+    });
+
+    it('omite las filas con Debe y Haber en cero sin marcarlas como error', () => {
+      const anio = inicial.settings.workingYear;
+      const csv = [
+        'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+        `1,01/03/${anio},Asiento con línea vacía,1010101,Caja,500,0`,
+        `1,01/03/${anio},Asiento con línea vacía,4010110,Ingresos,0,500`,
+        `1,01/03/${anio},Asiento con línea vacía,1010101,Caja,0,0`,
+      ].join('\n');
+      const preview = servicio.previewJournalImport({ text: csv }) as any;
+      expect(preview.valid).toBe(true);
+      expect(preview.issues).toEqual({});
+      expect(preview.rows[2].__ignored).toBe(true);
+      expect(preview.totalDebit).toBe(500);
+
+      const confirmado = servicio.confirmJournalImport({ rows: preview.rows }) as Snapshot;
+      expect(confirmado.journals).toHaveLength(1);
+      expect(confirmado.journalEntries).toHaveLength(2);
+    });
+
+    it('rechaza un N° Asiento editado que ya existe en el año', () => {
+      const anio = inicial.settings.workingYear;
+      asientoExistente(anio);
+      const preview = servicio.previewJournalImport({ text: csvAsientos(anio, [1]) }) as any;
+      expect(preview.rows.map((row: any) => row.nasiento)).toEqual(['2', '2']);
+
+      preview.rows.forEach((row: any) => {
+        row.nasiento = '1';
+      });
+      const validada = servicio.validateJournalImport({ rows: preview.rows }) as any;
+      expect(validada.valid).toBe(false);
+      expect(validada.issues.general.join(' ')).toContain(`El asiento N° 1 del año ${anio} ya existe para la empresa activa.`);
+      expect(() => servicio.confirmJournalImport({ rows: preview.rows })).toThrow(/ya existe/);
+    });
+
+    it('permite repetir el N° 1 en años distintos del mismo archivo', () => {
+      const anio = inicial.settings.workingYear;
+      servicio.setWorkingYear({ year: anio + 1 });
+      const csv = [
+        'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+        `1,01/03/${anio},Asiento año anterior,1010101,Caja,500,0`,
+        `1,01/03/${anio},Asiento año anterior,4010110,Ingresos,0,500`,
+        `1,01/03/${anio + 1},Asiento año actual,1010101,Caja,700,0`,
+        `1,01/03/${anio + 1},Asiento año actual,4010110,Ingresos,0,700`,
+      ].join('\n');
+      const preview = servicio.previewJournalImport({ text: csv }) as any;
+      expect(preview.groupCount).toBe(2);
+      expect(preview.rows[0].__groupLabel).toBe('Asiento N° 1');
+      expect(preview.rows[2].__groupLabel).toBe('Asiento N° 1');
+    });
+
+    it('marca como error los asientos con contenido idéntico en el importador CSV genérico', () => {
+      const anio = inicial.settings.workingYear;
+      const csv = [
+        'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+        `37,01/03/${anio},Pago,1010101,Caja,500,0`,
+        `37,01/03/${anio},Pago,4010110,Ingresos,0,500`,
+        `38,01/03/${anio},Pago,1010101,Caja,500,0`,
+        `38,01/03/${anio},Pago,4010110,Ingresos,0,500`,
+      ].join('\n');
+      const preview = servicio.previewJournalImport({ text: csv }) as any;
+      expect(preview.valid).toBe(false);
+      expect(preview.issues.general.join(' ')).toContain('está duplicado en el archivo');
+    });
+
+    it('avisa sin error los asientos con contenido idéntico al importar desde ContaRJ', () => {
+      const anio = inicial.settings.workingYear;
+      const csv = [
+        'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+        `37,01/03/${anio},Pago,1010101,Caja,500,0`,
+        `37,01/03/${anio},Pago,4010110,Ingresos,0,500`,
+        `38,01/03/${anio},Pago,1010101,Caja,500,0`,
+        `38,01/03/${anio},Pago,4010110,Ingresos,0,500`,
+      ].join('\n');
+      const preview = servicio.previewJournalImport({ text: csv, imported: true }) as any;
+      expect(preview.valid).toBe(true);
+      expect(preview.groupCount).toBe(2);
+      expect(preview.issues).toEqual({});
+      expect(preview.notices.join(' ')).toContain('No es un error: se importará igualmente');
+
+      const confirmado = servicio.confirmJournalImport({ rows: preview.rows, imported: true }) as Snapshot;
+      expect(confirmado.journals).toHaveLength(2);
+    });
+
+    it('separa asientos con el mismo N° y fechas distintas al importar desde ContaRJ', () => {
+      const anio = inicial.settings.workingYear;
+      const csv = [
+        'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+        `56,01/03/${anio},Pago,1010101,Caja,500,0`,
+        `56,01/03/${anio},Pago,4010110,Ingresos,0,500`,
+        `56,02/03/${anio},Cobro,1010101,Caja,700,0`,
+        `56,02/03/${anio},Cobro,4010110,Ingresos,0,700`,
+      ].join('\n');
+      const preview = servicio.previewJournalImport({ text: csv, imported: true }) as any;
+      expect(preview.valid).toBe(true);
+      expect(preview.groupCount).toBe(2);
+      expect(preview.issues).toEqual({});
+      expect(preview.notices.join(' ')).not.toContain('no coinciden');
+      expect(preview.notices.join(' ')).toContain('El asiento N° 56 aparece 2 veces');
+      expect(preview.rows.map((row: any) => row.nasiento)).toEqual(['1', '1', '2', '2']);
+
+      const confirmado = servicio.confirmJournalImport({ rows: preview.rows, imported: true }) as Snapshot;
+      expect(confirmado.journals).toHaveLength(2);
+    });
+
+    it('mantiene el error de fechas distintas en el importador CSV genérico', () => {
+      const anio = inicial.settings.workingYear;
+      const csv = [
+        'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+        `56,01/03/${anio},Pago,1010101,Caja,500,0`,
+        `56,01/03/${anio},Pago,4010110,Ingresos,0,500`,
+        `56,02/03/${anio},Cobro,1010101,Caja,700,0`,
+        `56,02/03/${anio},Cobro,4010110,Ingresos,0,700`,
+      ].join('\n');
+      const preview = servicio.previewJournalImport({ text: csv }) as any;
+      expect(preview.valid).toBe(false);
+      expect(preview.issues.general.join(' ')).toContain('Las fechas del asiento N° 56 no coinciden.');
+    });
+
+    it('no conserva el N° original en las filas omitidas por estar en cero', () => {
+      const anio = inicial.settings.workingYear;
+      const csv = [
+        'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+        `56,01/03/${anio},Pago,1010101,Caja,500,0`,
+        `56,01/03/${anio},Pago,4010110,Ingresos,0,500`,
+        `56,01/03/${anio},Pago,1010101,Caja,0,0`,
+      ].join('\n');
+      const preview = servicio.previewJournalImport({ text: csv }) as any;
+      expect(preview.valid).toBe(true);
+      expect(preview.rows[2].__ignored).toBe(true);
+      expect(preview.rows[2].nasiento).toBe('');
+    });
+  });
 });

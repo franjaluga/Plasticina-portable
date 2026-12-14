@@ -47,7 +47,7 @@ export function ImportJournalsPreviewPage() {
   const ownerMismatch = Boolean(stored && (stored.ownerId ?? null) !== activeOwnerId);
   const initial = stored?.preview ?? EMPTY_JOURNAL_PREVIEW;
   const headers = initial.headers;
-  const { validation, validating, revalidate } = useJournalImportValidation(rows, initial, createMissingAccounts, (message) => {
+  const { validation, validating, revalidate } = useJournalImportValidation(rows, initial, createMissingAccounts, stored?.imported === true, (message) => {
     flash('error', message);
   });
 
@@ -82,9 +82,11 @@ export function ImportJournalsPreviewPage() {
     );
   }
 
-  const validRows = Math.max(0, rows.length - (validation.issues.rows?.length ?? 0));
+  const validRows = validation.rows.filter((row) => !row.__ignored && rowErrorMessages(row).length === 0).length;
+  const ignoredCount = validation.rows.filter((row) => Boolean(row.__ignored)).length;
   const issueCount = Object.values(validation.issues).reduce((sum, list) => sum + list.length, 0);
   const canConfirm = !ownerMismatch && !validating && validation.valid && rows.length > 0;
+  const notices = validation.notices;
 
   const setRowCell = (rowIndex: number, header: string, value: string) => {
     setConfirmError('');
@@ -202,6 +204,15 @@ export function ImportJournalsPreviewPage() {
         </div>
       ) : null}
 
+      {notices.length > 0 ? (
+        <div className="mb-6 p-4 bg-sky-50 border border-sky-200 rounded-xl">
+          <p className="text-xs font-bold text-sky-800">Avisos de la previsualización</p>
+          <ul className="mt-2 space-y-1 text-xs text-sky-800 list-disc pl-5">
+            {notices.map((message, index) => <li key={index}>{message}</li>)}
+          </ul>
+        </div>
+      ) : null}
+
       {Object.keys(validation.issues).length > 0 ? (
         <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl">
           <p className="text-xs font-bold text-amber-800">Problemas detectados</p>
@@ -255,27 +266,31 @@ export function ImportJournalsPreviewPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((row, rowIndex) => {
-                const errors = rowErrorMessages(validation.rows[rowIndex] ?? row);
+                const validationRow = validation.rows[rowIndex] ?? row;
+                const ignored = Boolean(validationRow.__ignored);
+                const errors = ignored ? [] : rowErrorMessages(validationRow);
                 const hasError = errors.length > 0;
                 return (
-                  <tr key={rowIndex} className={hasError ? 'bg-rose-50/40 align-top' : 'align-top hover:bg-slate-50/60'}>
-                    <td className="px-3 py-2 font-mono text-slate-400">{rowIndex + 1}</td>
+                  <tr key={rowIndex} className={ignored ? 'align-top opacity-60' : hasError ? 'bg-rose-50/40 align-top' : 'align-top hover:bg-slate-50/60'}>
+                    <td className={`px-3 py-2 font-mono text-slate-400 ${ignored ? 'line-through' : ''}`}>{rowIndex + 1}</td>
                     <td className="px-3 py-2">
-                      {hasError ? (
+                      {ignored ? (
+                        <span className="inline-flex items-center rounded bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600" title="Fila con Debe y Haber en cero: no se importa.">Omitida</span>
+                      ) : hasError ? (
                         <span className="inline-flex items-center rounded bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700" title={errors.join('\n')}>Error</span>
                       ) : (
                         <span className="inline-flex items-center rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">OK</span>
                       )}
                     </td>
                     {headers.map((header) => {
-                      const cellErrors = cellErrorMessages(validation.rows[rowIndex] ?? row, header);
+                      const cellErrors = ignored ? [] : cellErrorMessages(validationRow, header);
                       const invalid = cellErrors.length > 0;
                       return (
                         <td key={header} className="px-2 py-1.5 min-w-[140px]">
                           <input
                             value={cellValue(row, header)}
                             onChange={(event) => setRowCell(rowIndex, header, event.target.value)}
-                            className={`w-full rounded border px-2 py-1.5 font-mono text-[11px] text-slate-700 outline-none transition-colors ${invalid ? 'border-rose-300 bg-rose-50 focus:border-rose-400' : 'border-slate-200 bg-white focus:border-blue-400'}`}
+                            className={`w-full rounded border px-2 py-1.5 font-mono text-[11px] outline-none transition-colors ${ignored ? 'line-through text-slate-400 border-slate-200 bg-slate-50' : invalid ? 'border-rose-300 bg-rose-50 text-slate-700 focus:border-rose-400' : 'border-slate-200 bg-white text-slate-700 focus:border-blue-400'}`}
                             title={cellErrors.join('\n') || undefined}
                           />
                           {invalid ? <p className="mt-1 text-[10px] leading-snug text-rose-600">{cellErrors[0]}</p> : null}
@@ -294,12 +309,25 @@ export function ImportJournalsPreviewPage() {
           </table>
         </div>
 
-        {rows.some((row, index) => rowErrorMessages(validation.rows[index] ?? row).length > 0) ? (
+        {ignoredCount > 0 ? (
+          <div className="border-t border-slate-200 px-5 py-3 bg-slate-50">
+            <p className="text-[11px] text-slate-500">
+              {ignoredCount} fila{ignoredCount === 1 ? '' : 's'} con Debe y Haber en cero se muestra{ignoredCount === 1 ? '' : 'n'} tachada{ignoredCount === 1 ? '' : 's'} y no se importará{ignoredCount === 1 ? '' : 'n'}.
+            </p>
+          </div>
+        ) : null}
+
+        {rows.some((row, index) => {
+          const validationRow = validation.rows[index] ?? row;
+          return !validationRow.__ignored && rowErrorMessages(validationRow).length > 0;
+        }) ? (
           <div className="border-t border-slate-200 px-5 py-4 bg-rose-50/30">
             <p className="text-xs font-bold text-rose-800 mb-2">Detalle por fila</p>
             <ul className="space-y-1 text-[11px] text-rose-700 max-h-40 overflow-auto">
               {rows.map((row, index) => {
-                const errors = rowErrorMessages(validation.rows[index] ?? row);
+                const validationRow = validation.rows[index] ?? row;
+                if (validationRow.__ignored) return null;
+                const errors = rowErrorMessages(validationRow);
                 if (errors.length === 0) return null;
                 return <li key={index}><span className="font-mono font-bold">Fila {index + 1}:</span> {errors.join(' · ')}</li>;
               })}

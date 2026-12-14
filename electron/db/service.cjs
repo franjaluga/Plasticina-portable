@@ -2893,6 +2893,8 @@ function createService(db) {
   function validateJournalImportRows(rows, missingHeaders, fieldHeaders, options) {
     const settings = options || {};
     const createMissingAccounts = settings.createMissingAccounts === true;
+    const assignNumbers = settings.assignNumbers === true;
+    const allowDuplicates = settings.allowDuplicates === true;
     const issues = {};
     const notices = [];
     const owner = ownersRepo.active(db);
@@ -2925,6 +2927,8 @@ function createService(db) {
         groupValue: String(values.entryGroup === undefined || values.entryGroup === null ? '' : values.entryGroup).trim(),
         groupKey: '',
         groupLabel: '',
+        entryNumber: null,
+        ignored: false,
         account: null,
         debit: 0,
         credit: 0,
@@ -2934,11 +2938,29 @@ function createService(db) {
       };
     });
 
+    entries.forEach((entry) => {
+      const debit = journalAmount(entry.values.debit);
+      const credit = journalAmount(entry.values.credit);
+      entry.ignored = debit === 0 && credit === 0;
+      if (!entry.ignored) return;
+      entry.debit = 0;
+      entry.credit = 0;
+      entry.groupKey = 'ignored';
+      entry.values.entryGroup = '';
+      if (fieldHeaders && fieldHeaders.entryGroup) entry.source[fieldHeaders.entryGroup] = '';
+    });
+
     let fallbackId = 0;
     let previousSignature = '';
-    entries.forEach((entry) => {
+    const lastSuffixByGroupValue = new Map();
+    entries.filter((entry) => !entry.ignored).forEach((entry) => {
       if (entry.groupValue) {
-        entry.groupKey = `g:${entry.groupValue}`;
+        const suffixFor = (dated) => (allowDuplicates ? dated : dated.slice(0, 4));
+        const suffix = entry.date
+          ? suffixFor(entry.date)
+          : (lastSuffixByGroupValue.get(entry.groupValue) || '');
+        if (entry.date) lastSuffixByGroupValue.set(entry.groupValue, suffixFor(entry.date));
+        entry.groupKey = `g:${entry.groupValue}#${suffix}`;
         previousSignature = '';
         return;
       }
@@ -2952,20 +2974,47 @@ function createService(db) {
 
     const groups = new Map();
     entries.forEach((entry) => {
+      if (entry.ignored) return;
       if (!groups.has(entry.groupKey)) groups.set(entry.groupKey, []);
       groups.get(entry.groupKey).push(entry);
     });
-    if (entries.length === 0) addJournalIssue(issues, 'El archivo no contiene líneas de asientos para importar.');
+    if (entries.length === 0 || entries.every((entry) => entry.ignored)) {
+      addJournalIssue(issues, 'El archivo no contiene líneas de asientos para importar.');
+    }
+
+    const numberState = new Map();
+    const assignments = new Map();
+    function numberStateFor(groupYear) {
+      if (!numberState.has(groupYear)) {
+        numberState.set(groupYear, {
+          db: new Set(owner ? journalsRepo.entryNumbers(db, owner.id, groupYear) : []),
+          file: new Set(),
+        });
+      }
+      return numberState.get(groupYear);
+    }
+    function lowestFree(groupYear) {
+      const state = numberStateFor(groupYear);
+      let candidate = 1;
+      while (state.db.has(candidate) || state.file.has(candidate)) candidate += 1;
+      state.file.add(candidate);
+      return candidate;
+    }
+    function recordAssignment(groupYear, assigned, original) {
+      if (!assignments.has(groupYear)) assignments.set(groupYear, []);
+      assignments.get(groupYear).push({ assigned, original });
+    }
 
     let groupNumber = 0;
     let totalDebit = 0;
     let totalCredit = 0;
     const groupSignatures = new Map();
+    const occurrences = new Map();
     const preparedGroups = [];
     groups.forEach((members, key) => {
       groupNumber += 1;
       const explicit = key.startsWith('g:');
-      const rawLabel = explicit ? key.slice(2) : '';
+      const rawLabel = explicit ? key.slice(2).split('#')[0] : '';
       const label = explicit ? `N° ${rawLabel}` : String(groupNumber);
       const displayLabel = explicit ? `Asiento N° ${rawLabel}` : `Asiento ${groupNumber}`;
       const group = {
@@ -2973,6 +3022,7 @@ function createService(db) {
         label,
         displayLabel,
         explicit,
+        entryNumber: null,
         members,
         date: null,
         year: null,
@@ -2999,6 +3049,45 @@ function createService(db) {
         }
       });
 
+      const groupYear = group.date ? Number(group.date.slice(0, 4)) : null;
+      if (groupYear !== null) {
+        const state = numberStateFor(groupYear);
+        const numericLabel = explicit && /^[0-9]+$/.test(rawLabel) ? Number(rawLabel) : null;
+        if (!assignNumbers && numericLabel !== null && numericLabel > 0) {
+          if (state.db.has(numericLabel)) {
+            group.errors.push(`El asiento N° ${numericLabel} del año ${groupYear} ya existe para la empresa activa. Usa otro número en la grilla.`);
+          } else if (state.file.has(numericLabel)) {
+            group.errors.push(`El asiento N° ${numericLabel} del año ${groupYear} está repetido en el archivo.`);
+          }
+          state.file.add(numericLabel);
+          group.entryNumber = numericLabel;
+        } else {
+          group.entryNumber = lowestFree(groupYear);
+        }
+        if (assignNumbers) recordAssignment(groupYear, group.entryNumber, explicit ? rawLabel : '');
+        group.label = String(group.entryNumber);
+        group.displayLabel = `Asiento N° ${group.entryNumber}`;
+        members.forEach((member) => {
+          member.entryNumber = group.entryNumber;
+          member.values.entryGroup = String(group.entryNumber);
+          if (fieldHeaders && fieldHeaders.entryGroup) {
+            member.source[fieldHeaders.entryGroup] = String(group.entryNumber);
+          }
+        });
+        if (explicit) {
+          const occurrenceKey = `${groupYear}#${rawLabel}`;
+          if (!occurrences.has(occurrenceKey)) {
+            occurrences.set(occurrenceKey, { year: groupYear, rawLabel, numbers: [] });
+          }
+          occurrences.get(occurrenceKey).numbers.push(group.entryNumber);
+        }
+      } else {
+        members.forEach((member) => {
+          member.values.entryGroup = '';
+          if (fieldHeaders && fieldHeaders.entryGroup) member.source[fieldHeaders.entryGroup] = '';
+        });
+      }
+
       const descriptions = members
         .map((member) => String(member.values.description === undefined || member.values.description === null ? '' : member.values.description).trim())
         .filter(Boolean);
@@ -3013,6 +3102,7 @@ function createService(db) {
           member.values.description = group.description;
           if (fieldHeaders.description) member.source[fieldHeaders.description] = group.description;
         }
+        if (member.ignored) return;
         if (!member.date) {
           const message = member.dateRaw
             ? `La fecha ${member.dateRaw} no es válida.`
@@ -3031,7 +3121,6 @@ function createService(db) {
           group.year = dateYear;
           group.month = dateMonth;
         }
-
         if (lookup) {
           const resolved = resolveJournalAccount(lookup, member.values.accountCode, member.values.accountName);
           if (resolved.error) {
@@ -3108,8 +3197,8 @@ function createService(db) {
         }
       });
 
-      group.totalDebit = members.reduce((sum, member) => sum + (Number.isInteger(member.debit) ? member.debit : 0), 0);
-      group.totalCredit = members.reduce((sum, member) => sum + (Number.isInteger(member.credit) ? member.credit : 0), 0);
+      group.totalDebit = members.reduce((sum, member) => sum + (member.ignored ? 0 : Number.isInteger(member.debit) ? member.debit : 0), 0);
+      group.totalCredit = members.reduce((sum, member) => sum + (member.ignored ? 0 : Number.isInteger(member.credit) ? member.credit : 0), 0);
       totalDebit += group.totalDebit;
       totalCredit += group.totalCredit;
       if (members.length > MAX_JOURNAL_LINES) {
@@ -3135,16 +3224,27 @@ function createService(db) {
         utils.normalizeText(group.description),
         ...members.map((member) => `${member.account.code}|${member.debit}|${member.credit}`).sort(),
       ].join('~');
-      if (groupSignatures.has(signature)) {
-        const message = `El asiento ${label} está duplicado en el archivo (coincide con ${groupSignatures.get(signature)}).`;
-        members.forEach((member) => {
-          if (!member.errors.includes(message)) member.errors.push(message);
-        });
-        return;
+      if (allowDuplicates) {
+        const previous = groupSignatures.get(signature);
+        if (previous === undefined) {
+          groupSignatures.set(signature, group.label);
+        } else {
+          const notice = `El asiento N° ${group.label} coincide con el asiento N° ${previous} (misma fecha, glosa, cuentas y montos). No es un error: se importará igualmente.`;
+          if (!notices.includes(notice)) notices.push(notice);
+        }
+      } else {
+        if (groupSignatures.has(signature)) {
+          const message = `El asiento ${label} está duplicado en el archivo (coincide con ${groupSignatures.get(signature)}).`;
+          members.forEach((member) => {
+            if (!member.errors.includes(message)) member.errors.push(message);
+          });
+          return;
+        }
+        groupSignatures.set(signature, label);
       }
-      groupSignatures.set(signature, label);
       preparedGroups.push({
         label,
+        entryNumber: group.entryNumber,
         date: group.date,
         year: group.year,
         month: group.month,
@@ -3181,6 +3281,26 @@ function createService(db) {
       }
     });
 
+    assignments.forEach((items, assignedYear) => {
+      const changed = items.filter((item) => item.original !== '' && item.original !== String(item.assigned));
+      if (changed.length === 0) return;
+      const numbers = items.map((item) => item.assigned);
+      const min = Math.min(...numbers);
+      const max = Math.max(...numbers);
+      const range = min === max ? `N° ${min}` : `N° ${min} a ${max}`;
+      notices.push(`Año ${assignedYear}: se propusieron los asientos ${range} porque algunos números del archivo ya existen o no son correlativos.`);
+    });
+
+    if (allowDuplicates) {
+      occurrences.forEach(({ year: occurrenceYear, rawLabel: occurrenceLabel, numbers }) => {
+        if (numbers.length < 2) return;
+        const displayOriginal = /^[0-9]+$/.test(occurrenceLabel) ? String(Number(occurrenceLabel)) : occurrenceLabel;
+        const list = numbers.map((number) => `N° ${number}`).join(' e ');
+        const notice = `El asiento N° ${displayOriginal} aparece ${numbers.length} veces en ${occurrenceYear}; se importará como asientos separados ${list}. No es un error.`;
+        if (!notices.includes(notice)) notices.push(notice);
+      });
+    }
+
     entries.forEach((entry) => {
       const unique = Array.from(new Set(entry.errors));
       entry.errors = unique;
@@ -3188,6 +3308,7 @@ function createService(db) {
       entry.source.__errors = unique;
       entry.source.__errorFields = entry.errorFields;
       entry.source.__groupLabel = entry.groupLabel;
+      entry.source.__ignored = entry.ignored;
       unique.forEach((message) => addJournalIssue(issues, message));
     });
 
@@ -3220,7 +3341,10 @@ function createService(db) {
       const normalized = journalCellsToRow(parsedFile.headers, cells);
       return Object.assign(normalized, { line: parsedFile.headerIndex + index + 2 });
     });
-    const validation = validateJournalImportRows(rows, missingHeaders, parsedFile.info.fields);
+    const validation = validateJournalImportRows(rows, missingHeaders, parsedFile.info.fields, {
+      assignNumbers: true,
+      allowDuplicates: source.imported === true,
+    });
     if (parsedFile.skippedHeaders > 0) {
       validation.notices.unshift(`Se omitieron ${parsedFile.skippedHeaders} fila(s) de cabecera repetida.`);
     }
@@ -3248,7 +3372,10 @@ function createService(db) {
       rows,
       journalMissingHeaders(first ? first.index : {}),
       first ? first.fields : {},
-      { createMissingAccounts: source.createMissingAccounts === true },
+      {
+        createMissingAccounts: source.createMissingAccounts === true,
+        allowDuplicates: source.imported === true,
+      },
     );
     return {
       rows: validation.rows,
@@ -3273,7 +3400,10 @@ function createService(db) {
       rows,
       journalMissingHeaders(first ? first.index : {}),
       first ? first.fields : {},
-      { createMissingAccounts: source.createMissingAccounts === true },
+      {
+        createMissingAccounts: source.createMissingAccounts === true,
+        allowDuplicates: source.imported === true,
+      },
     );
     if (!validation.valid) {
       const failing = validation.rows
@@ -3306,12 +3436,16 @@ function createService(db) {
       validation.groups.forEach((group) => {
         const normalized = normalizeEntries(group.entries, 'manual', owner.id);
         assertPeriodOpen(owner.id, group.year, group.month);
+        utils.assert(
+          !journalsRepo.entryNumbers(db, owner.id, group.year).includes(group.entryNumber),
+          `El asiento N° ${group.entryNumber} del año ${group.year} ya existe para la empresa activa. Cambia el número en la grilla.`,
+        );
         insertJournalInternal({
           ownerId: owner.id,
           vcDocumentId: null,
           refDocPayed: null,
           year: group.year,
-          entryNumber: journalsRepo.nextEntryNumber(db, owner.id, group.year),
+          entryNumber: group.entryNumber,
           date: group.date,
           description: group.description,
           totalDebit: normalized.totalDebit,

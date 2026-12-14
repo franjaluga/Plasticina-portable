@@ -29,7 +29,7 @@ export function ContaRjPanel() {
     void file
       .arrayBuffer()
       .then((bytes) => run('convertContaRj', { bytes }))
-      .then((converted) => run('previewJournalImport', { text: converted.text })
+      .then((converted) => run('previewJournalImport', { text: converted.text, imported: true })
         .then((preview: JournalImportPreview) => {
           try {
             sessionStorage.setItem(
