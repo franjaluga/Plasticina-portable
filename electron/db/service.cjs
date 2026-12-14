@@ -906,6 +906,13 @@ function createService(db) {
       'pasivos_financieros',
       'impuestos_corrientes',
       'provisiones',
+      'capital',
+      'resultado_acumulado',
+      'resultado_ejercicio',
+      'distribuciones',
+      'reservas',
+      'participaciones_no_controladoras',
+      'otros_patrimonio',
       'patrimonio',
     ]);
     const ownerAccounts = accountsRepo.list(db, owner.id);
@@ -3983,6 +3990,13 @@ function createService(db) {
       pasivos_financieros: 'Pasivos financieros',
       impuestos_corrientes: 'Pasivos y activos por impuestos corrientes',
       provisiones: 'Provisiones',
+      capital: 'Capital',
+      resultado_acumulado: 'Resultado Acumulado',
+      resultado_ejercicio: 'Resultado del ejercicio',
+      distribuciones: 'Distribuciones',
+      reservas: 'Reservas',
+      participaciones_no_controladoras: 'Participaciones no controladoras',
+      otros_patrimonio: 'Otros patrimonio',
       patrimonio: 'Patrimonio',
     };
     return labels[id] || id;

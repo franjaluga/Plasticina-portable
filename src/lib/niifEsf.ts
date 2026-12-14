@@ -24,6 +24,13 @@ export const NIIF_ESF_CLASSIFICATIONS: NiifEsfClassification[] = [
   { id: 'pasivos_financieros', label: 'Pasivos financieros', natures: ['pasivo'] },
   { id: 'impuestos_corrientes', label: 'Pasivos y activos por impuestos corrientes', natures: ['activo', 'pasivo'] },
   { id: 'provisiones', label: 'Provisiones', natures: ['pasivo'] },
+  { id: 'capital', label: 'Capital', natures: ['patrimonio'] },
+  { id: 'resultado_acumulado', label: 'Resultado Acumulado', natures: ['patrimonio'] },
+  { id: 'resultado_ejercicio', label: 'Resultado del ejercicio', natures: ['patrimonio'] },
+  { id: 'distribuciones', label: 'Distribuciones', natures: ['patrimonio'] },
+  { id: 'reservas', label: 'Reservas', natures: ['patrimonio'] },
+  { id: 'participaciones_no_controladoras', label: 'Participaciones no controladoras', natures: ['patrimonio'] },
+  { id: 'otros_patrimonio', label: 'Otros patrimonio', natures: ['patrimonio'] },
   { id: 'patrimonio', label: 'Patrimonio', natures: ['patrimonio'] },
 ];
 
@@ -75,7 +82,17 @@ export function defaultNiifEsfClassificationId(account: Pick<Account, 'code' | '
   const code = String(account.code || '');
   const first = code.charAt(0);
   if (first === '4' || first === '5' || first === '6') return null;
-  if (first === '3') return 'patrimonio';
+  if (first === '3') {
+    if (/^301/.test(code)) return 'capital';
+    if (/^3020[12]/.test(code)) return 'resultado_acumulado';
+    if (/^30203/.test(code)) return 'resultado_ejercicio';
+    if (/^302/.test(code)) return 'resultado_acumulado';
+    if (/^303/.test(code)) return 'distribuciones';
+    if (/^306/.test(code)) return 'reservas';
+    if (/^308/.test(code)) return 'participaciones_no_controladoras';
+    if (/^304|^305|^307/.test(code)) return 'otros_patrimonio';
+    return 'otros_patrimonio';
+  }
 
   if (code.startsWith('101')) {
     if (/^10101/.test(code)) return 'efectivo_equivalentes';

@@ -83,6 +83,13 @@ const NIIF_ESF_CLASSIFICATION_IDS = new Set([
   'pasivos_financieros',
   'impuestos_corrientes',
   'provisiones',
+  'capital',
+  'resultado_acumulado',
+  'resultado_ejercicio',
+  'distribuciones',
+  'reservas',
+  'participaciones_no_controladoras',
+  'otros_patrimonio',
   'patrimonio',
 ]);
 
@@ -144,7 +151,17 @@ function defaultNiifClassification(code) {
   const value = String(code || '');
   const first = value.charAt(0);
   if (first === '4' || first === '5' || first === '6') return null;
-  if (first === '3') return 'patrimonio';
+  if (first === '3') {
+    if (/^301/.test(value)) return 'capital';
+    if (/^3020[12]/.test(value)) return 'resultado_acumulado';
+    if (/^30203/.test(value)) return 'resultado_ejercicio';
+    if (/^302/.test(value)) return 'resultado_acumulado';
+    if (/^303/.test(value)) return 'distribuciones';
+    if (/^306/.test(value)) return 'reservas';
+    if (/^308/.test(value)) return 'participaciones_no_controladoras';
+    if (/^304|^305|^307/.test(value)) return 'otros_patrimonio';
+    return 'otros_patrimonio';
+  }
   if (value.startsWith('101')) {
     if (/^10101/.test(value)) return 'efectivo_equivalentes';
     if (/^10102(10|20)/.test(value)) return 'activos_financieros';
