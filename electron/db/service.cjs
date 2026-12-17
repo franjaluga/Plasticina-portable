@@ -1404,26 +1404,17 @@ function createService(db) {
     return snapshot();
   }
 
-  function recordPayment(payload) {
-    const source = payload || {};
-    const owner = requireActiveOwner();
+  function recordPaymentInternal(owner, source, bankCode, date) {
     const document = documentsRepo.find(db, source.documentId);
     utils.assert(document, 'Documento no encontrado.');
     utils.assert(document.ownerId === owner.id, 'El documento no pertenece a la empresa activa.');
     utils.assert(!isCreditNoteDocument(document), 'No se puede registrar un pago o cobro sobre una nota de crédito.');
     utils.assert(journalsRepo.hasForDocument(db, document.id),
       'El documento aún no ha sido contabilizado. Contabilízalo antes de registrar un pago.');
-    const bankCode = String(source.bankAccountCode || '').trim();
-    utils.assert(bankCode !== '', 'Debe indicar una cuenta bancaria.');
-    utils.assert(accountsRepo.byCode(db, owner.id, bankCode), `La cuenta bancaria ${bankCode} no existe para la empresa activa.`);
     const amountErrors = [];
     const amount = readNumber(source.amount, 'Monto', amountErrors, true);
     if (amountErrors.length) throw new Error(amountErrors[0]);
     if (!Number.isFinite(amount) || amount <= 0) throw new Error('El monto del pago debe ser mayor que cero.');
-    const errors = [];
-    const date = readDate(source.date, 'Fecha', errors);
-    if (errors.length) throw new Error(errors[0]);
-    assertPeriodOpen(owner.id, Number(date.slice(0, 4)), Number(date.slice(5, 7)));
     const sale = document.typeVc === 'V';
     const clientAccount = sale ? '1010401' : '2010201';
     utils.assert(accountsRepo.byCode(db, owner.id, clientAccount),
@@ -1457,7 +1448,48 @@ function createService(db) {
         isBalanced: true,
       }, entries);
     });
+  }
+
+  function readPaymentCommon(owner, source) {
+    const bankCode = String(source.bankAccountCode || '').trim();
+    utils.assert(bankCode !== '', 'Debe indicar una cuenta bancaria.');
+    utils.assert(accountsRepo.byCode(db, owner.id, bankCode), `La cuenta bancaria ${bankCode} no existe para la empresa activa.`);
+    const errors = [];
+    const date = readDate(source.date, 'Fecha', errors);
+    if (errors.length) throw new Error(errors[0]);
+    assertPeriodOpen(owner.id, Number(date.slice(0, 4)), Number(date.slice(5, 7)));
+    return { bankCode, date };
+  }
+
+  function recordPayment(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const { bankCode, date } = readPaymentCommon(owner, source);
+    recordPaymentInternal(owner, source, bankCode, date);
     return snapshot();
+  }
+
+  function batchRecordPayments(payload) {
+    const source = payload || {};
+    const owner = requireActiveOwner();
+    const payments = Array.isArray(source.payments) ? source.payments : [];
+    utils.assert(payments.length > 0, 'Debe seleccionar al menos un documento para registrar el lote.');
+    utils.assert(payments.length <= MAX_IMPORT_ROWS, `La selección supera el límite de ${MAX_IMPORT_ROWS} documentos.`);
+    const { bankCode, date } = readPaymentCommon(owner, source);
+    const result = { processed: [], errors: [], warnings: [] };
+    run(() => {
+      payments.forEach((item) => {
+        const payment = item && typeof item === 'object' ? item : {};
+        const id = Number(payment.documentId);
+        try {
+          recordPaymentInternal(owner, payment, bankCode, date);
+          result.processed.push(id);
+        } catch (error) {
+          result.errors.push({ id, error: error.message });
+        }
+      });
+    });
+    return { snapshot: snapshot(), result };
   }
 
   function requireQuickSlug(value) {
@@ -5104,6 +5136,7 @@ function createService(db) {
     updateManualJournal,
     deleteJournal,
     recordPayment,
+    batchRecordPayments,
     setUtmYear,
     previewQuickJournal,
     quickJournalOverview,

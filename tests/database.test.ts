@@ -391,6 +391,83 @@ describe('servicio de base de datos', () => {
     })).toThrow(/nota de crédito/);
   });
 
+  it('registra cobros y pagos por lote con fecha y cuenta comunes conservando cada monto', () => {
+    const anio = inicial.settings.workingYear;
+    servicio.createDocument(documento({ folio: 1 }));
+    servicio.createDocument(documento({
+      folio: 2, typeVc: 'C', net: 50000, vatRec: 9500, total: 59500,
+    }));
+    const documentos = (servicio.getSnapshot() as Snapshot).documents;
+    const ventaId = documentos.find((doc) => doc.folio === 1)!.id;
+    const compraId = documentos.find((doc) => doc.folio === 2)!.id;
+    servicio.postDocument({ id: ventaId, netAccount: '4010110' });
+    servicio.postDocument({ id: compraId, netAccount: '4010210' });
+
+    const { snapshot, result } = servicio.batchRecordPayments({
+      payments: [
+        { documentId: ventaId, amount: 119000 },
+        { documentId: compraId, amount: 20000 },
+      ],
+      bankAccountCode: '1010101',
+      date: `${anio}-12-10`,
+    });
+
+    expect(result.processed).toEqual([ventaId, compraId]);
+    expect(result.errors).toEqual([]);
+    const pagos = snapshot.journals.filter((journal: any) => journal.refDocPayed !== null);
+    expect(pagos).toHaveLength(2);
+    expect(pagos.every((journal: any) => journal.date === `${anio}-12-10`)).toBe(true);
+    const cobro = pagos.find((journal: any) => journal.refDocPayed === ventaId)!;
+    expect(snapshot.journalEntries.filter((entry: any) => entry.journalId === cobro.id))
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ accountCode: '1010101', componentName: 'bank', debit: 119000, credit: 0 }),
+        expect.objectContaining({ accountCode: '1010401', componentName: 'total', debit: 0, credit: 119000 }),
+      ]));
+    const pago = pagos.find((journal: any) => journal.refDocPayed === compraId)!;
+    expect(snapshot.journalEntries.filter((entry: any) => entry.journalId === pago.id))
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ accountCode: '2010201', componentName: 'total', debit: 20000, credit: 0 }),
+        expect.objectContaining({ accountCode: '1010101', componentName: 'bank', debit: 0, credit: 20000 }),
+      ]));
+  });
+
+  it('en el lote registra los documentos válidos y deja los fallidos pendientes con su error', () => {
+    const anio = inicial.settings.workingYear;
+    servicio.createDocument(documento({ folio: 1 }));
+    servicio.createDocument(documento({ folio: 2 }));
+    const documentos = (servicio.getSnapshot() as Snapshot).documents;
+    const id1 = documentos.find((doc: any) => doc.folio === 1)!.id;
+    const id2 = documentos.find((doc: any) => doc.folio === 2)!.id;
+    servicio.postDocument({ id: id1, netAccount: '4010110' });
+    servicio.postDocument({ id: id2, netAccount: '4010110' });
+
+    const { result } = servicio.batchRecordPayments({
+      payments: [
+        { documentId: id1, amount: 119000 },
+        { documentId: id2, amount: 999999 },
+      ],
+      bankAccountCode: '1010101',
+      date: `${anio}-12-10`,
+    });
+
+    expect(result.processed).toEqual([id1]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({ id: id2 });
+    expect(result.errors[0].error).toMatch(/excede el saldo pendiente/);
+    const actual = servicio.getSnapshot() as Snapshot;
+    expect(actual.journals.filter((journal) => journal.refDocPayed === id1)).toHaveLength(1);
+    expect(actual.journals.filter((journal) => journal.refDocPayed === id2)).toHaveLength(0);
+
+    expect(() => servicio.batchRecordPayments({
+      payments: [], bankAccountCode: '1010101', date: `${anio}-12-10`,
+    })).toThrow(/al menos un documento/);
+    expect(() => servicio.batchRecordPayments({
+      payments: [{ documentId: id1, amount: 1 }], bankAccountCode: '9999999', date: `${anio}-12-10`,
+    })).toThrow(/no existe para la empresa activa/);
+    expect((servicio.getSnapshot() as Snapshot).journals
+      .filter((journal) => journal.refDocPayed === id2)).toHaveLength(0);
+  });
+
   it('no permite mover un asiento de documento a otro periodo', () => {
     const anio = inicial.settings.workingYear;
     servicio.createDocument(documento({ folio: 3 }));

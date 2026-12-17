@@ -542,6 +542,11 @@ export interface PlasticinaApi {
     amount: number;
     date: string;
   }): Promise<Snapshot>;
+  batchRecordPayments(payload: {
+    payments: Array<{ documentId: number; amount: number }>;
+    bankAccountCode: string;
+    date: string;
+  }): Promise<{ snapshot: Snapshot; result: BatchResult }>;
   createTemplate(payload: {
     slug: string;
     name: string;

@@ -187,6 +187,72 @@ describe('recorrido de vistas de la aplicación', () => {
     });
   });
 
+  it('registra cobros por lote con fecha y cuenta comunes desde pendientes', async () => {
+    const anio = (servicio.getSnapshot() as Snapshot).settings.workingYear;
+    const id1 = crearDocumentoPendiente(1);
+    const id2 = crearDocumentoPendiente(2);
+    servicio.postDocument({ id: id1, netAccount: '4010110' });
+    servicio.postDocument({ id: id2, netAccount: '4010110' });
+    const { container } = renderizar('/accounting/payments');
+
+    await waitFor(() => expect(container.textContent).toContain('Gestión de Cobros y Pagos (Pendientes)'));
+    expect(screen.getByRole('link', { name: 'Ver cobros y pagos registrados' }).getAttribute('href'))
+      .toBe('/accounting/payments/registered');
+    expect(container.textContent).not.toContain('Asientos de pagos y cobros registrados');
+    expect(screen.queryByRole('button', { name: 'Registrar pagos/cobros en lote' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar documento 1' }));
+    expect(await screen.findByRole('button', { name: 'Registrar pagos/cobros en lote' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Seleccionar documento 1' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Quitar documento 1 del lote' })).toBeTruthy();
+    expect(screen.getByLabelText('Valor de cobro del folio 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar documento 1 del lote' }));
+    expect(await screen.findByRole('checkbox', { name: 'Seleccionar documento 1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Registrar pagos/cobros en lote' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar documento 1' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar documento 2' }));
+    const botonLote = await screen.findByRole('button', { name: 'Registrar pagos/cobros en lote' });
+    fireEvent.change(screen.getByLabelText('Fecha común del lote'), { target: { value: `${anio}-12-10` } });
+    fireEvent.click(botonLote);
+
+    await waitFor(() => {
+      const snapshot = servicio.getSnapshot() as Snapshot;
+      const pagos = snapshot.journals.filter((journal) => journal.refDocPayed !== null);
+      expect(pagos).toHaveLength(2);
+      expect(pagos.every((journal) => journal.date === `${anio}-12-10`)).toBe(true);
+      expect(pagos.every((journal) => journal.totalDebit === 119000)).toBe(true);
+      expect(snapshot.journalEntries
+        .filter((entry) => pagos.some((journal) => journal.id === entry.journalId))
+        .every((entry) => entry.accountCode !== '1010101' || entry.debit === 119000)).toBe(true);
+    });
+  });
+
+  it('pagina los cobros y pagos registrados de 25 en 25', async () => {
+    const anio = (servicio.getSnapshot() as Snapshot).settings.workingYear;
+    for (let folio = 1; folio <= 30; folio += 1) {
+      const id = crearDocumentoPendiente(folio);
+      servicio.postDocument({ id, netAccount: '4010110' });
+      servicio.recordPayment({
+        documentId: id, bankAccountCode: '1010101', amount: 119000, date: `${anio}-12-10`,
+      });
+    }
+    const { container } = renderizar('/accounting/payments/registered');
+
+    await waitFor(() => expect(container.textContent).toContain('Cobros y pagos registrados'));
+    await waitFor(() => expect(container.textContent).toContain('Página 1 de 2'));
+    expect(container.textContent).toContain('Mostrando 1–25 de 30');
+    expect(container.querySelectorAll('a[href^="/accounting/journals/"]')).toHaveLength(25);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+
+    await waitFor(() => expect(container.textContent).toContain('Página 2 de 2'));
+    expect(container.textContent).toContain('Mostrando 26–30 de 30');
+    expect(container.querySelectorAll('a[href^="/accounting/journals/"]')).toHaveLength(5);
+    expect(screen.getByRole('link', { name: '← Volver' }).getAttribute('href')).toBe('/accounting/payments');
+  });
+
   it('muestra el index con la estética histórica y la versión general de la aplicación', async () => {
     const { container } = renderizar('/');
 
