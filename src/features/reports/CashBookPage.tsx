@@ -585,9 +585,6 @@ export function CashBookPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold tracking-tight">Libro de Caja 14D</h1>
-            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700">
-              Prototipo (en desarrollo)
-            </span>
           </div>
           <div className="mt-1 space-y-0.5 text-xs text-slate-600">
             <p><span className="font-bold text-slate-900">Empresa:</span> {owner?.name ?? 'Sin Empresa'}</p>

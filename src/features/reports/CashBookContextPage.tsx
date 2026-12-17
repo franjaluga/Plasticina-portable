@@ -61,14 +61,7 @@ export function CashBookContextPage() {
         backLabel="Volver"
       />
       <Card>
-        <CardHeader
-          title="Periodo"
-          actions={
-            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700">
-              Prototipo (en desarrollo)
-            </span>
-          }
-        />
+        <CardHeader title="Periodo" />
         <CardBody>
           <form onSubmit={handleSubmit}>
             <div className="grid gap-4 sm:grid-cols-2">

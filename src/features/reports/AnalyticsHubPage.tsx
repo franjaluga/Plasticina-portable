@@ -18,7 +18,6 @@ interface HubLink {
   description: string;
   href: string;
   icon: IconName;
-  badge?: string;
   meta?: string;
   kpiKey?: HubKpiKey;
 }
@@ -106,7 +105,6 @@ const sections: HubSection[] = [
         description: 'Estado de situación financiera según modelo NIIF Pyme, con clasificación por equivalencias de cuentas.',
         href: '/reports/financial-position-niif/context',
         icon: 'presentation-chart-line',
-        badge: 'Prototipo (en desarrollo)',
         meta: 'Periodo de cierre · Equivalencias',
       },
       {
@@ -114,7 +112,6 @@ const sections: HubSection[] = [
         description: 'Estado de resultados por función o por naturaleza según modelo NIIF Pyme, con equivalencias de cuentas.',
         href: '/reports/income-statement/context',
         icon: 'calculator',
-        badge: 'Prototipo (en desarrollo)',
         meta: 'Función o naturaleza · Equivalencias',
       },
     ],
@@ -163,7 +160,6 @@ const sections: HubSection[] = [
         description: 'Libro de caja con base percibida y control de documentos por mes y año.',
         href: '/reports/cash-book/context',
         icon: 'wallet',
-        badge: 'Prototipo (en desarrollo)',
         meta: 'Mes/año · Base percibida',
         kpiKey: 'ajustesCierre',
       },
@@ -196,11 +192,6 @@ function HubCard({ link, featured, kpi }: { link: HubLink; featured?: boolean; k
       >
         {link.title}
       </h3>
-      {link.badge !== undefined && (
-        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
-          {link.badge}
-        </span>
-      )}
     </div>
   );
 
