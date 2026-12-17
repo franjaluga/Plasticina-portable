@@ -62,6 +62,7 @@ describe('registro de módulos', () => {
     expect(moduleForPath('/accounting/journals/12/detail')).toBeNull();
     expect(moduleForPath('/accounting/quick-journals')).toBeNull();
     expect(moduleForPath('/accounting/quick-journals/iva')).toBe('quick-journals');
+    expect(moduleForPath('/accounting/quick-journals/opening')).toBe('quick-journals');
     expect(moduleForPath('/system/config')).toBeNull();
     expect(moduleForPath('/reports/analytics')).toBeNull();
   });

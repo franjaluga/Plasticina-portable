@@ -30,11 +30,42 @@ function SourceBadge({ source }: { source: 'system' | 'custom' }) {
   return (
     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
       system
-        ? 'border-slate-300 bg-slate-100 text-slate-600'
-        : 'border-violet-200 bg-violet-50 text-violet-700'
+        ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+        : 'border-slate-300 bg-slate-100 text-slate-700'
     }`}>
       {system ? 'Sistema' : 'Personalizado'}
     </span>
+  );
+}
+
+function SectionHeading({
+  title,
+  count,
+  description,
+  tone,
+}: {
+  title: string;
+  count: number;
+  description: string;
+  tone: 'system' | 'custom';
+}) {
+  return (
+    <div className={`mb-4 border-l-4 px-3 py-2 ${
+      tone === 'system' ? 'border-indigo-500 bg-indigo-50' : 'border-slate-300 bg-slate-50'
+    }`}>
+      <h2 className="text-sm font-bold text-slate-800">
+        {title} <span className="text-[11px] font-semibold text-slate-400">({count})</span>
+      </h2>
+      <p className="mt-1 text-[11px] text-slate-500">{description}</p>
+    </div>
+  );
+}
+
+function SubgroupHeading({ title, count }: { title: string; count: number }) {
+  return (
+    <h3 className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-600">
+      {title} <span className="font-semibold text-slate-400">({count})</span>
+    </h3>
   );
 }
 
@@ -100,7 +131,7 @@ function BuiltinTemplateRow({ template, accounts, hasOwner, onUse, onClone }: Bu
   const canUse = canClone && amountValid;
 
   return (
-    <article className="px-4 py-3">
+    <article className="px-4 py-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 lg:flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -198,7 +229,7 @@ function CustomShortcutRow({
   });
 
   return (
-    <article className="px-4 py-3">
+    <article className="px-4 py-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 lg:flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -339,7 +370,16 @@ export function QuickJournalsIndexPage() {
   const ownerNames = new Map(snapshot.owners.map((item) => [item.id, item.name]));
 
   const needle = normalizeSearch(search);
-  const ivaMatches = matchesSearch(['IVA mensual', 'Centralización IVA', 'impuestos', 'F29'], needle);
+  const currentCalendarYear = new Date().getFullYear();
+  const aperturaMatches = matchesSearch([
+    'Asiento de apertura',
+    'apertura',
+    'saldo inicial',
+    'resultados acumulados',
+    'pérdidas y ganancias',
+    String(currentCalendarYear),
+    String(currentCalendarYear - 1),
+  ], needle);
   const builtinMatches = BUILTIN_JOURNAL_TEMPLATES.filter((template) => matchesSearch([
     template.label,
     template.description,
@@ -353,7 +393,8 @@ export function QuickJournalsIndexPage() {
     shortcut.glosa,
     ...(itemsByShortcut.get(shortcut.id) ?? []).flatMap((item) => [item.accountCode, item.accountName]),
   ], needle));
-  const systemCount = (ivaMatches ? 1 : 0) + builtinMatches.length;
+  const centralCount = aperturaMatches ? 1 : 0;
+  const systemCount = centralCount + builtinMatches.length;
   const customCount = shortcutMatches.length;
   const noResults = needle !== '' && systemCount === 0 && customCount === 0;
 
@@ -434,54 +475,79 @@ export function QuickJournalsIndexPage() {
           ) : (
             <div className="space-y-6">
               <section>
-                <h2 className="mb-2 text-sm font-bold text-slate-800">
-                  Sistema <span className="text-[11px] font-semibold text-slate-400">({systemCount})</span>
-                </h2>
-                <Card>
-                  <CardBody className="divide-y divide-slate-200 p-0">
-                    {ivaMatches && (
-                      <article className="flex flex-wrap items-center gap-2 px-4 py-3">
-                        <h3 className="text-sm font-semibold text-slate-800">IVA mensual</h3>
-                        <SourceBadge source="system" />
-                        <p className="w-full text-[11px] text-slate-500 sm:w-auto sm:flex-1">
-                          Centraliza IVA débito y crédito por mes, con remanente reajustado por UTM.
-                        </p>
-                        <Link
-                          to="/accounting/quick-journals/iva"
-                          className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
-                        >
-                          Abrir centralización IVA
-                        </Link>
-                      </article>
-                    )}
-                    {builtinMatches.map((template) => (
-                      <BuiltinTemplateRow
-                        key={template.key}
-                        template={template}
-                        accounts={accounts}
-                        hasOwner={owner !== null}
-                        onUse={(amount) => useBuiltin(template, amount)}
-                        onClone={() => cloneBuiltin(template)}
-                      />
-                    ))}
-                    {systemCount === 0 && (
-                      <p className="px-4 py-6 text-center text-xs text-slate-500">Sin coincidencias en el sistema.</p>
-                    )}
-                  </CardBody>
-                </Card>
+                <SectionHeading
+                  title="Sistema"
+                  count={systemCount}
+                  description="Asientos generados por el sistema y plantillas incorporadas."
+                  tone="system"
+                />
+                {centralCount > 0 && (
+                  <div>
+                    <SubgroupHeading title="Centralizaciones del sistema" count={centralCount} />
+                    <div className="space-y-3">
+                      {aperturaMatches && (
+                        <Card>
+                          <CardBody className="p-0">
+                            <article className="flex flex-wrap items-center gap-2 px-4 py-4">
+                              <h3 className="text-sm font-semibold text-slate-800">Asiento de apertura</h3>
+                              <SourceBadge source="system" />
+                              <p className="w-full text-[11px] text-slate-500 sm:w-auto sm:flex-1">
+                                Arrastra los saldos al cierre del {currentCalendarYear - 1} al 01/01/{currentCalendarYear}, con el resultado por pérdidas y ganancias y luego a resultados acumulados.
+                              </p>
+                              <Link
+                                to="/accounting/quick-journals/opening"
+                                className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                              >
+                                Abrir asiento de apertura
+                              </Link>
+                            </article>
+                          </CardBody>
+                        </Card>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {builtinMatches.length > 0 && (
+                  <div className="mt-6">
+                    <SubgroupHeading title="Plantillas rápidas del sistema" count={builtinMatches.length} />
+                    <div className="space-y-3">
+                      {builtinMatches.map((template) => (
+                        <Card key={template.key}>
+                          <CardBody className="p-0">
+                            <BuiltinTemplateRow
+                              template={template}
+                              accounts={accounts}
+                              hasOwner={owner !== null}
+                              onUse={(amount) => useBuiltin(template, amount)}
+                              onClone={() => cloneBuiltin(template)}
+                            />
+                          </CardBody>
+                        </Card>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {systemCount === 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-xs text-slate-500">
+                    Sin coincidencias en el sistema.
+                  </div>
+                )}
               </section>
 
               <section>
-                <h2 className="mb-2 text-sm font-bold text-slate-800">
-                  Personalizados <span className="text-[11px] font-semibold text-slate-400">({customCount})</span>
-                </h2>
-                <Card>
-                  <CardBody className="divide-y divide-slate-200 p-0">
-                    {!owner ? (
-                      <p className="px-4 py-6 text-center text-xs text-slate-500">
-                        Selecciona una empresa activa para ver tus plantillas.
-                      </p>
-                    ) : shortcuts.length === 0 ? (
+                <SectionHeading
+                  title="Personalizados"
+                  count={customCount}
+                  description="Plantillas creadas por tu empresa para reutilizar asientos frecuentes."
+                  tone="custom"
+                />
+                {!owner ? (
+                  <div className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-xs text-slate-500">
+                    Selecciona una empresa activa para ver tus plantillas.
+                  </div>
+                ) : shortcuts.length === 0 ? (
+                  <Card>
+                    <CardBody className="p-0">
                       <div className="px-4 py-8 text-center">
                         <p className="text-sm font-semibold text-slate-700">Aún no hay plantillas personalizadas</p>
                         <p className="mt-1 text-xs text-slate-500">
@@ -494,25 +560,33 @@ export function QuickJournalsIndexPage() {
                           Crear la primera
                         </Link>
                       </div>
-                    ) : customCount === 0 ? (
-                      <p className="px-4 py-6 text-center text-xs text-slate-500">Sin coincidencias en tus plantillas.</p>
-                    ) : null}
+                    </CardBody>
+                  </Card>
+                ) : customCount === 0 ? (
+                  <div className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-xs text-slate-500">
+                    Sin coincidencias en tus plantillas.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
                     {shortcutMatches.map((shortcut) => (
-                      <CustomShortcutRow
-                        key={shortcut.id}
-                        shortcut={shortcut}
-                        items={itemsByShortcut.get(shortcut.id) ?? []}
-                        accountNames={accountNames}
-                        validation={validationById.get(shortcut.id)}
-                        isMine={owner !== null && shortcut.ownerId === owner.id}
-                        creatorName={ownerNames.get(shortcut.ownerId)}
-                        busy={busy}
-                        onUse={(amount) => useShortcut(shortcut, amount)}
-                        onRemove={() => removeShortcut(shortcut)}
-                      />
+                      <Card key={shortcut.id}>
+                        <CardBody className="p-0">
+                          <CustomShortcutRow
+                            shortcut={shortcut}
+                            items={itemsByShortcut.get(shortcut.id) ?? []}
+                            accountNames={accountNames}
+                            validation={validationById.get(shortcut.id)}
+                            isMine={owner !== null && shortcut.ownerId === owner.id}
+                            creatorName={ownerNames.get(shortcut.ownerId)}
+                            busy={busy}
+                            onUse={(amount) => useShortcut(shortcut, amount)}
+                            onRemove={() => removeShortcut(shortcut)}
+                          />
+                        </CardBody>
+                      </Card>
                     ))}
-                  </CardBody>
-                </Card>
+                  </div>
+                )}
               </section>
             </div>
           )}

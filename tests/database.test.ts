@@ -52,6 +52,31 @@ describe('servicio de base de datos', () => {
     };
   }
 
+  function empresaApertura(anioInicio: number, svc: Servicio = servicio): Snapshot['owners'][number] {
+    const conEmpresa = svc.createOwner({
+      rut: '66666666-6',
+      name: 'Empresa Apertura',
+      startMonth: 1,
+      startYear: anioInicio,
+    }) as Snapshot;
+    const empresa = conEmpresa.owners.find((owner) => owner.rut === '66666666-6')!;
+    svc.activateOwner({ id: empresa.id });
+    return empresa;
+  }
+
+  function cerrarAnios(svc: Servicio, desde: number, hasta: number) {
+    for (let year = desde; year <= hasta; year += 1) {
+      svc.closePeriod({ year });
+    }
+  }
+
+  function lineasDe(snapshot: Snapshot, journalId: number): Array<[string, number, number]> {
+    return snapshot.journalEntries
+      .filter((entry) => entry.journalId === journalId)
+      .map((entry) => [entry.accountCode, entry.debit, entry.credit] as [string, number, number])
+      .sort((a, b) => a[0].localeCompare(b[0]));
+  }
+
   it('siembra 130 cuentas base, una empresa activa y las UTM 2026', () => {
     expect(inicial.accounts).toHaveLength(130);
     expect(inicial.templateItems).toHaveLength(309);
@@ -351,6 +376,200 @@ describe('servicio de base de datos', () => {
       kind: 'tax-balance', params: { month: 3, year: anio, withArt100: '1' },
     }) as string;
     expect(conGlosa).toContain('Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.');
+  });
+
+  it('genera la apertura con utilidad: saldos al cierre, pérdidas y ganancias y traspaso a acumuladas', () => {
+    const anioActual = new Date().getFullYear();
+    const origen = anioActual - 1;
+    empresaApertura(origen);
+    servicio.createManualJournal({
+      date: `${origen}-03-31`,
+      description: 'Movimientos del ejercicio anterior',
+      entries: [
+        { accountCode: '1010101', debit: 1200, credit: 0 },
+        { accountCode: '4010210', debit: 300, credit: 0 },
+        { accountCode: '2010201', debit: 0, credit: 300 },
+        { accountCode: '3010100', debit: 0, credit: 500 },
+        { accountCode: '4010110', debit: 0, credit: 700 },
+      ],
+    });
+
+    const bloqueada = servicio.previewOpeningJournal();
+    expect(bloqueada.openingYear).toBe(anioActual);
+    expect(bloqueada.originYear).toBe(origen);
+    expect(bloqueada.canGenerate).toBe(false);
+    expect(bloqueada.blockedReason).toMatch(/cerrar primero el año/);
+
+    cerrarAnios(servicio, origen, origen);
+    const preview = servicio.previewOpeningJournal();
+    expect(preview.canGenerate).toBe(true);
+    expect(preview.resultKind).toBe('utilidad');
+    expect(preview.resultAmount).toBe(400);
+    expect(preview.destinationCode).toBe('3020200');
+    expect(preview.openingEntries.map((entry: any) => entry.accountCode))
+      .not.toEqual(expect.arrayContaining(['4010110', '4010210']));
+    expect([preview.openingTotalDebit, preview.openingTotalCredit]).toEqual([1200, 1200]);
+
+    const creado = servicio.createOpeningJournal() as Snapshot;
+    const apertura = creado.journals.find((journal) => journal.description === `Asiento de apertura ${anioActual}`)!;
+    const traspaso = creado.journals.find((journal) => journal.description === `Traspaso resultado ejercicio ${origen} a resultados acumulados`)!;
+    expect(apertura).toMatchObject({ date: `${anioActual}-01-01`, entryNumber: 1, totalDebit: 1200, totalCredit: 1200 });
+    expect(traspaso).toMatchObject({ date: `${anioActual}-01-01`, entryNumber: 2, totalDebit: 400, totalCredit: 400 });
+    expect(lineasDe(creado, apertura.id)).toEqual([
+      ['1010101', 1200, 0],
+      ['2010201', 0, 300],
+      ['3010100', 0, 500],
+      ['3020300', 0, 400],
+    ]);
+    expect(lineasDe(creado, traspaso.id)).toEqual([
+      ['3020200', 0, 400],
+      ['3020300', 400, 0],
+    ]);
+
+    const texto = servicio.exportCsv({ kind: 'tax-balance', params: { month: 1, year: anioActual, withArt100: false } }) as string;
+    const lineas = texto.replace(/^\uFEFF/, '').split('\r\n').map((linea) => linea.split(';'));
+    const filaPorEtiqueta = (etiqueta: string) => lineas.find((linea) => linea[0] === etiqueta)!;
+    expect(filaPorEtiqueta('3020300').slice(2).map(Number)).toEqual([400, 400, 0, 0, 0, 0, 0, 0]);
+    expect(filaPorEtiqueta('Sumas Iguales').slice(2).map(Number)).toEqual([1600, 1600, 1200, 1200, 1200, 1200, 0, 0]);
+
+    const repetida = servicio.previewOpeningJournal();
+    expect(repetida.canGenerate).toBe(false);
+    expect(repetida.existingJournal).toEqual({ id: apertura.id, entryNumber: 1 });
+    expect(() => servicio.createOpeningJournal()).toThrow(/Ya existe el asiento de apertura/);
+  });
+
+  it('genera la apertura con pérdida hacia pérdidas acumuladas', () => {
+    const anioActual = new Date().getFullYear();
+    const origen = anioActual - 1;
+    empresaApertura(origen);
+    servicio.createManualJournal({
+      date: `${origen}-06-30`,
+      description: 'Ejercicio con pérdida',
+      entries: [
+        { accountCode: '1010101', debit: 600, credit: 0 },
+        { accountCode: '4010210', debit: 500, credit: 0 },
+        { accountCode: '2010201', debit: 0, credit: 300 },
+        { accountCode: '3010100', debit: 0, credit: 800 },
+      ],
+    });
+    cerrarAnios(servicio, origen, origen);
+
+    const preview = servicio.previewOpeningJournal();
+    expect(preview.resultKind).toBe('perdida');
+    expect(preview.resultAmount).toBe(-500);
+    expect(preview.destinationCode).toBe('3020100');
+
+    const creado = servicio.createOpeningJournal() as Snapshot;
+    const apertura = creado.journals.find((journal) => journal.description === `Asiento de apertura ${anioActual}`)!;
+    const traspaso = creado.journals.find((journal) => journal.description === `Traspaso resultado ejercicio ${origen} a resultados acumulados`)!;
+    expect(lineasDe(creado, apertura.id)).toEqual([
+      ['1010101', 600, 0],
+      ['2010201', 0, 300],
+      ['3010100', 0, 800],
+      ['3020300', 500, 0],
+    ]);
+    expect(lineasDe(creado, traspaso.id)).toEqual([
+      ['3020100', 500, 0],
+      ['3020300', 0, 500],
+    ]);
+  });
+
+  it('calcula la apertura con el acumulado de todos los años e incluye el saldo previo de pérdidas y ganancias', () => {
+    const anioActual = new Date().getFullYear();
+    const origen = anioActual - 1;
+    const inicio = anioActual - 2;
+    empresaApertura(inicio);
+    servicio.createManualJournal({
+      date: `${inicio}-02-28`,
+      description: 'Saldo previo en pérdidas y ganancias',
+      entries: [
+        { accountCode: '1010101', debit: 1000, credit: 0 },
+        { accountCode: '3010100', debit: 0, credit: 900 },
+        { accountCode: '3020300', debit: 0, credit: 100 },
+      ],
+    });
+    servicio.createManualJournal({
+      date: `${inicio}-05-31`,
+      description: 'Utilidad primer año',
+      entries: [
+        { accountCode: '1010101', debit: 200, credit: 0 },
+        { accountCode: '4010110', debit: 0, credit: 200 },
+      ],
+    });
+    servicio.createManualJournal({
+      date: `${origen}-09-30`,
+      description: 'Gasto segundo año',
+      entries: [
+        { accountCode: '4010210', debit: 50, credit: 0 },
+        { accountCode: '1010101', debit: 0, credit: 50 },
+      ],
+    });
+    cerrarAnios(servicio, inicio, origen);
+
+    const preview = servicio.previewOpeningJournal();
+    expect(preview.resultAccountsAmount).toBe(150);
+    expect(preview.previousPnlBalance).toBe(100);
+    expect(preview.resultAmount).toBe(250);
+    expect(preview.openingEntries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ accountCode: '1010101', debit: 1150, credit: 0 }),
+      expect.objectContaining({ accountCode: '3020300', debit: 0, credit: 250 }),
+    ]));
+
+    const creado = servicio.createOpeningJournal() as Snapshot;
+    const traspaso = creado.journals.find((journal) => journal.description === `Traspaso resultado ejercicio ${origen} a resultados acumulados`)!;
+    expect(lineasDe(creado, traspaso.id)).toEqual([
+      ['3020200', 0, 250],
+      ['3020300', 250, 0],
+    ]);
+  });
+
+  it('genera solo la apertura cuando el resultado es cero', () => {
+    const anioActual = new Date().getFullYear();
+    const origen = anioActual - 1;
+    empresaApertura(origen);
+    servicio.createManualJournal({
+      date: `${origen}-04-30`,
+      description: 'Solo cuentas de balance',
+      entries: [
+        { accountCode: '1010101', debit: 500, credit: 0 },
+        { accountCode: '3010100', debit: 0, credit: 500 },
+      ],
+    });
+    cerrarAnios(servicio, origen, origen);
+
+    const preview = servicio.previewOpeningJournal();
+    expect(preview.resultKind).toBe('cuadra');
+    expect(preview.resultAmount).toBe(0);
+    expect(preview.transferEntries).toEqual([]);
+
+    const antes = (servicio.getSnapshot() as Snapshot).journals.length;
+    const creado = servicio.createOpeningJournal() as Snapshot;
+    expect(creado.journals).toHaveLength(antes + 1);
+    expect(creado.journals.some((journal) => (journal.description ?? '').startsWith('Traspaso resultado'))).toBe(false);
+  });
+
+  it('bloquea la apertura si falta la cuenta de resultados acumulados de destino', () => {
+    const db = createDatabase(':memory:') as any;
+    const svc = createService(db);
+    const anioActual = new Date().getFullYear();
+    const origen = anioActual - 1;
+    empresaApertura(origen, svc);
+    db.prepare("DELETE FROM accounts WHERE code = '3020200'").run();
+    svc.createManualJournal({
+      date: `${origen}-03-31`,
+      description: 'Utilidad sin destino',
+      entries: [
+        { accountCode: '1010101', debit: 700, credit: 0 },
+        { accountCode: '4010110', debit: 0, credit: 700 },
+      ],
+    });
+    cerrarAnios(svc, origen, origen);
+
+    const preview = svc.previewOpeningJournal();
+    expect(preview.canGenerate).toBe(false);
+    expect(preview.missingAccounts).toContain('3020200');
+    expect(preview.blockedReason).toMatch(/3020200/);
+    expect(() => svc.createOpeningJournal()).toThrow(/3020200/);
   });
 
   it('reduce el saldo pendiente al registrar pagos', () => {

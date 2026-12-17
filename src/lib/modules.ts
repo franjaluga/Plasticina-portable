@@ -108,7 +108,7 @@ export const MODULES: AppModuleDefinition[] = [
     group: 'tributario',
     label: 'Centralización IVA',
     description: 'Asiento rápido mensual de IVA con remanente y reajuste por UTM.',
-    routes: ['/accounting/quick-journals/iva', '/accounting/quick-journals/custom'],
+    routes: ['/accounting/quick-journals/iva', '/accounting/quick-journals/opening', '/accounting/quick-journals/custom'],
     hub: false,
   },
   {

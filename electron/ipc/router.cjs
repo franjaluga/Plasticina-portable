@@ -16,6 +16,8 @@ const METHODS = [
   'createQuickJournal',
   'regenerateQuickJournal',
   'deleteQuickJournal',
+  'previewOpeningJournal',
+  'createOpeningJournal',
   'updateClosingAdjustment',
   'deleteClosingAdjustment',
   'closePeriod',

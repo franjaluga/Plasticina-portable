@@ -398,7 +398,9 @@ describe('recorrido de vistas de la aplicación', () => {
     servicio.setEnabledModules({ modules: ['quick-journals'] });
 
     const indice = renderizar('/accounting/quick-journals');
-    await waitFor(() => expect(indice.container.textContent).toContain('Abrir centralización IVA'));
+    await waitFor(() => expect(indice.container.textContent).toContain('Asiento de apertura'));
+    expect(indice.container.textContent).not.toContain('IVA mensual');
+    expect(indice.container.textContent).not.toContain('Abrir centralización IVA');
     expect(screen.queryByRole('link', { name: 'Configurar UTM' })).toBeNull();
   });
 
@@ -527,10 +529,16 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('Sistema');
     expect(container.textContent).toContain('Personalizado');
     expect(container.textContent).toContain('Depósito a Banco');
+    expect(container.textContent).toContain('Centralizaciones del sistema (1)');
+    expect(container.textContent).toContain('Plantillas rápidas del sistema (2)');
+    expect(container.textContent).not.toContain('IVA mensual');
+    expect(container.textContent).not.toContain('Abrir centralización IVA');
 
     const buscador = screen.getByRole('searchbox', { name: 'Buscar asientos rápidos' });
     fireEvent.change(buscador, { target: { value: 'deposito' } });
     expect(container.textContent).toContain('Depósito a Banco');
+    expect(container.textContent).toContain('Plantillas rápidas del sistema (1)');
+    expect(container.textContent).not.toContain('Centralizaciones del sistema (');
     expect(container.textContent).not.toContain('Pago de Patentes');
     expect(container.textContent).not.toContain('Pago de arriendo');
 
@@ -538,9 +546,59 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('Pago de arriendo');
     expect(container.textContent).not.toContain('Pago de Patentes');
     expect(container.textContent).not.toContain('Depósito a Banco');
+    expect(container.textContent).not.toContain('Plantillas rápidas del sistema (');
 
     fireEvent.change(buscador, { target: { value: 'zzzz' } });
     expect(container.textContent).toContain('Sin plantillas que coincidan');
+  });
+
+  it('muestra la vista previa del asiento de apertura y lo genera al confirmar', async () => {
+    const anioActual = new Date().getFullYear();
+    const origen = anioActual - 1;
+    const conEmpresa = servicio.createOwner({
+      rut: '66666666-6',
+      name: 'Empresa Apertura',
+      startMonth: 1,
+      startYear: origen,
+    }) as Snapshot;
+    const empresa = conEmpresa.owners.find((owner) => owner.rut === '66666666-6')!;
+    servicio.activateOwner({ id: empresa.id });
+    servicio.createManualJournal({
+      date: `${origen}-03-31`,
+      description: 'Movimientos del ejercicio anterior',
+      entries: [
+        { accountCode: '1010101', debit: 1200, credit: 0 },
+        { accountCode: '4010210', debit: 300, credit: 0 },
+        { accountCode: '2010201', debit: 0, credit: 300 },
+        { accountCode: '3010100', debit: 0, credit: 500 },
+        { accountCode: '4010110', debit: 0, credit: 700 },
+      ],
+    });
+
+    const indice = renderizar('/accounting/quick-journals');
+    await waitFor(() => expect(indice.container.textContent).toContain('Asiento de apertura'));
+    expect(indice.container.textContent).toContain('Centralizaciones del sistema (1)');
+    const enlace = screen.getByRole('link', { name: 'Abrir asiento de apertura' }) as HTMLAnchorElement;
+    expect(enlace.getAttribute('href')).toBe('/accounting/quick-journals/opening');
+    indice.unmount();
+
+    servicio.closePeriod({ year: origen });
+    const { container } = renderizar('/accounting/quick-journals/opening');
+    await waitFor(() => expect(container.textContent).toContain(`Asiento de apertura ${anioActual}`));
+    expect(container.textContent).toContain(`Traspaso resultado ejercicio ${origen} a resultados acumulados`);
+    expect(container.textContent).toContain('Utilidad $400');
+    expect(container.textContent).toContain('3020200');
+
+    const generar = screen.getByRole('button', { name: 'Generar asiento de apertura' }) as HTMLButtonElement;
+    await waitFor(() => expect(generar.disabled).toBe(false));
+    fireEvent.click(generar);
+    expect(await screen.findByText(/Se generarán el asiento de apertura/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Generar' }));
+
+    await waitFor(() => expect(container.textContent).toContain('Ya existe el asiento de apertura'));
+    const snapshot = servicio.getSnapshot() as Snapshot;
+    expect(snapshot.journals.some((journal) => journal.description === `Asiento de apertura ${anioActual}`)).toBe(true);
+    expect(snapshot.journals.some((journal) => journal.description === `Traspaso resultado ejercicio ${origen} a resultados acumulados`)).toBe(true);
   });
 
   it('mantiene solo compras y ventas en la vista de importadores', async () => {

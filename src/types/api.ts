@@ -225,6 +225,54 @@ export interface QuickJournalOverview {
   months: QuickJournalMonth[];
 }
 
+export interface OpeningJournalLine {
+  accountCode: string;
+  accountName: string;
+  category: Category;
+  componentName?: string;
+  debit: number;
+  credit: number;
+}
+
+export interface OpeningJournalResultDetail {
+  accountCode: string;
+  accountName: string;
+  category: Category;
+  debit: number;
+  credit: number;
+  netCredit: number;
+}
+
+export type OpeningJournalResultKind = 'utilidad' | 'perdida' | 'cuadra';
+
+export interface OpeningJournalPreview {
+  ownerId: number;
+  originYear: number;
+  openingYear: number;
+  cutoffDate: string;
+  openingDate: string;
+  openingDescription: string;
+  transferDescription: string;
+  resultAccountsAmount: number;
+  previousPnlBalance: number;
+  resultAmount: number;
+  resultKind: OpeningJournalResultKind;
+  destinationCode: string | null;
+  resultDetail: OpeningJournalResultDetail[];
+  openingEntries: OpeningJournalLine[];
+  openingTotalDebit: number;
+  openingTotalCredit: number;
+  transferEntries: OpeningJournalLine[];
+  transferTotalDebit: number;
+  transferTotalCredit: number;
+  missingAccounts: string[];
+  existingJournal: { id: number; entryNumber: number } | null;
+  originClosed: boolean;
+  destinationClosed: boolean;
+  canGenerate: boolean;
+  blockedReason: string;
+}
+
 export type JournalShortcutScope = 'company' | 'all';
 export type JournalShortcutSide = 'debit' | 'credit';
 
@@ -466,6 +514,8 @@ export interface PlasticinaApi {
   createQuickJournal(payload: { slug: string; year: number; month: number }): Promise<Snapshot>;
   regenerateQuickJournal(payload: { id: number }): Promise<Snapshot>;
   deleteQuickJournal(payload: { id: number }): Promise<Snapshot>;
+  previewOpeningJournal(): Promise<OpeningJournalPreview>;
+  createOpeningJournal(): Promise<Snapshot>;
   setNiifEsfMapping(payload: { mapping: NiifEsfMapping }): Promise<Snapshot>;
   setNiifErrMapping(payload: { kind: 'funcion' | 'naturaleza'; mapping: NiifErrMapping }): Promise<Snapshot>;
   createOwner(payload: {

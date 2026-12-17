@@ -111,6 +111,9 @@ const IVA_ACCOUNTS = {
   remanente: '1010803',
   reajuste: '4012501',
 };
+const OPENING_PNL_ACCOUNT = '3020300';
+const OPENING_ACCUMULATED_LOSS_ACCOUNT = '3020100';
+const OPENING_ACCUMULATED_PROFIT_ACCOUNT = '3020200';
 
 function createService(db) {
   function snapshot() {
@@ -2060,6 +2063,218 @@ function createService(db) {
       closingAdjustmentsRepo.removeBySourceEntryIds(db, entryIds);
       journalsRepo.entries.removeByJournal(db, journal.id);
       journalsRepo.remove(db, journal.id);
+    });
+    return snapshot();
+  }
+
+  function buildOpeningPlan(owner) {
+    const openingYear = new Date().getFullYear();
+    const originYear = openingYear - 1;
+    const cutoffDate = `${originYear}-12-31`;
+    const openingDate = `${openingYear}-01-01`;
+    const openingDescription = `Asiento de apertura ${openingYear}`;
+    const transferDescription = `Traspaso resultado ejercicio ${originYear} a resultados acumulados`;
+    const snap = snapshot();
+    const accountsByCode = new Map(
+      snap.accounts.filter((account) => account.ownerId === owner.id).map((account) => [account.code, account]),
+    );
+    const journalsById = new Map(snap.journals.map((journal) => [journal.id, journal]));
+    const totals = new Map();
+    snap.journalEntries.forEach((entry) => {
+      const journal = journalsById.get(entry.journalId);
+      if (!journal || journal.ownerId !== owner.id || journal.year > originYear) return;
+      const date = closingDate(journal, snap);
+      if (!date || date > cutoffDate) return;
+      const row = totals.get(entry.accountCode) || { debit: 0, credit: 0 };
+      row.debit += entry.debit;
+      row.credit += entry.credit;
+      totals.set(entry.accountCode, row);
+    });
+    const missingAccounts = new Set();
+    const resultDetail = [];
+    let resultAccountsAmount = 0;
+    const openingEntries = [];
+    [...totals.keys()].sort().forEach((code) => {
+      const account = accountsByCode.get(code);
+      const row = totals.get(code);
+      const netDebit = row.debit - row.credit;
+      if (!account) {
+        missingAccounts.add(code);
+        return;
+      }
+      if (code === OPENING_PNL_ACCOUNT) return;
+      if (account.category === 'ganancia' || account.category === 'perdida') {
+        resultAccountsAmount += -netDebit;
+        resultDetail.push({
+          accountCode: code,
+          accountName: account.name,
+          category: account.category,
+          debit: row.debit,
+          credit: row.credit,
+          netCredit: -netDebit,
+        });
+        return;
+      }
+      if (netDebit === 0) return;
+      openingEntries.push({
+        accountCode: code,
+        accountName: account.name,
+        category: account.category,
+        componentName: 'manual',
+        debit: netDebit > 0 ? netDebit : 0,
+        credit: netDebit < 0 ? -netDebit : 0,
+      });
+    });
+    const pnlRow = totals.get(OPENING_PNL_ACCOUNT);
+    const previousPnlBalance = pnlRow ? pnlRow.credit - pnlRow.debit : 0;
+    const resultAmount = resultAccountsAmount + previousPnlBalance;
+    const transferEntries = [];
+    if (resultAmount !== 0) {
+      const pnlAccount = accountsByCode.get(OPENING_PNL_ACCOUNT);
+      if (!pnlAccount) {
+        missingAccounts.add(OPENING_PNL_ACCOUNT);
+      } else {
+        openingEntries.push({
+          accountCode: OPENING_PNL_ACCOUNT,
+          accountName: pnlAccount.name,
+          category: pnlAccount.category,
+          componentName: 'manual',
+          debit: resultAmount < 0 ? -resultAmount : 0,
+          credit: resultAmount > 0 ? resultAmount : 0,
+        });
+      }
+      const destinationCode = resultAmount > 0
+        ? OPENING_ACCUMULATED_PROFIT_ACCOUNT
+        : OPENING_ACCUMULATED_LOSS_ACCOUNT;
+      const destinationAccount = accountsByCode.get(destinationCode);
+      if (!destinationAccount) {
+        missingAccounts.add(destinationCode);
+      } else {
+        transferEntries.push(
+          {
+            accountCode: OPENING_PNL_ACCOUNT,
+            accountName: pnlAccount ? pnlAccount.name : '',
+            category: pnlAccount ? pnlAccount.category : 'patrimonio',
+            componentName: 'manual',
+            debit: resultAmount > 0 ? resultAmount : 0,
+            credit: resultAmount < 0 ? -resultAmount : 0,
+          },
+          {
+            accountCode: destinationCode,
+            accountName: destinationAccount.name,
+            category: destinationAccount.category,
+            componentName: 'manual',
+            debit: resultAmount < 0 ? -resultAmount : 0,
+            credit: resultAmount > 0 ? resultAmount : 0,
+          },
+        );
+      }
+    }
+    openingEntries.sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+    const existingJournal = snap.journals.find((journal) => journal.ownerId === owner.id
+      && journal.date === openingDate
+      && journal.description === openingDescription) || null;
+    const destinationClosed = periodsRepo.isClosed(db, owner.id, openingYear);
+    const beforeStart = openingYear < Number(owner.startYear)
+      || (openingYear === Number(owner.startYear) && 1 < Number(owner.startMonth));
+    let blockedReason = '';
+    if (beforeStart) {
+      blockedReason = `El 01/01/${openingYear} es anterior al inicio de actividades (${periodLabel(owner.startMonth, owner.startYear)}).`;
+    } else if (originYear < Number(owner.startYear)) {
+      blockedReason = `El año ${originYear} es anterior al inicio de actividades (${owner.startYear}).`;
+    } else if (!periodsRepo.isClosed(db, owner.id, originYear)) {
+      blockedReason = `Debes cerrar primero el año ${originYear}.`;
+    } else if (destinationClosed) {
+      blockedReason = `El año ${openingYear} está cerrado.`;
+    } else if (existingJournal) {
+      blockedReason = `Ya existe el asiento de apertura ${openingYear} (N° ${existingJournal.entryNumber}).`;
+    } else if (missingAccounts.size) {
+      blockedReason = `Faltan cuentas contables para generar la apertura: ${[...missingAccounts].sort().join(', ')}.`;
+    } else if (!openingEntries.length) {
+      blockedReason = `No hay saldos al cierre del año ${originYear} para generar la apertura.`;
+    }
+    const sumEntries = (entries) => entries.reduce(
+      (acc, entry) => ({ debit: acc.debit + entry.debit, credit: acc.credit + entry.credit }),
+      { debit: 0, credit: 0 },
+    );
+    const openingTotals = sumEntries(openingEntries);
+    const transferTotals = sumEntries(transferEntries);
+    return {
+      ownerId: owner.id,
+      originYear,
+      openingYear,
+      cutoffDate,
+      openingDate,
+      openingDescription,
+      transferDescription,
+      resultAccountsAmount,
+      previousPnlBalance,
+      resultAmount,
+      resultKind: resultAmount > 0 ? 'utilidad' : resultAmount < 0 ? 'perdida' : 'cuadra',
+      destinationCode: resultAmount > 0
+        ? OPENING_ACCUMULATED_PROFIT_ACCOUNT
+        : resultAmount < 0
+          ? OPENING_ACCUMULATED_LOSS_ACCOUNT
+          : null,
+      resultDetail,
+      openingEntries,
+      openingTotalDebit: openingTotals.debit,
+      openingTotalCredit: openingTotals.credit,
+      transferEntries,
+      transferTotalDebit: transferTotals.debit,
+      transferTotalCredit: transferTotals.credit,
+      missingAccounts: [...missingAccounts].sort(),
+      existingJournal: existingJournal
+        ? { id: existingJournal.id, entryNumber: existingJournal.entryNumber }
+        : null,
+      originClosed: periodsRepo.isClosed(db, owner.id, originYear),
+      destinationClosed,
+      canGenerate: !blockedReason,
+      blockedReason,
+    };
+  }
+
+  function previewOpeningJournal() {
+    const owner = requireActiveOwner();
+    return buildOpeningPlan(owner);
+  }
+
+  function createOpeningJournal() {
+    const owner = requireActiveOwner();
+    const plan = buildOpeningPlan(owner);
+    utils.assert(plan.canGenerate, plan.blockedReason || 'No se puede generar el asiento de apertura.');
+    const opening = normalizeEntries(plan.openingEntries, 'manual', owner.id);
+    const transfer = plan.transferEntries.length
+      ? normalizeEntries(plan.transferEntries, 'manual', owner.id)
+      : null;
+    run(() => {
+      assertPeriodOpen(owner.id, plan.openingYear, 1);
+      insertJournalInternal({
+        ownerId: owner.id,
+        vcDocumentId: null,
+        refDocPayed: null,
+        year: plan.openingYear,
+        entryNumber: journalsRepo.nextEntryNumber(db, owner.id, plan.openingYear),
+        date: plan.openingDate,
+        description: plan.openingDescription,
+        totalDebit: opening.totalDebit,
+        totalCredit: opening.totalCredit,
+        isBalanced: true,
+      }, opening.entries);
+      if (transfer) {
+        insertJournalInternal({
+          ownerId: owner.id,
+          vcDocumentId: null,
+          refDocPayed: null,
+          year: plan.openingYear,
+          entryNumber: journalsRepo.nextEntryNumber(db, owner.id, plan.openingYear),
+          date: plan.openingDate,
+          description: plan.transferDescription,
+          totalDebit: transfer.totalDebit,
+          totalCredit: transfer.totalCredit,
+          isBalanced: true,
+        }, transfer.entries);
+      }
     });
     return snapshot();
   }
@@ -5143,6 +5358,8 @@ function createService(db) {
     createQuickJournal,
     regenerateQuickJournal,
     deleteQuickJournal,
+    previewOpeningJournal,
+    createOpeningJournal,
     createTemplate,
     updateTemplate,
     deleteTemplate,
