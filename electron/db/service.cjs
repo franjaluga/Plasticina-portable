@@ -3880,7 +3880,7 @@ function createService(db) {
     return account ? account.name : 'Sin nombre';
   }
 
-  function systemJournalRows(snap, params) {
+  function systemJournalRows(snap, params, usarEntryNumber = false) {
     const year = Number(param(params, ['year'], snap.settings.workingYear));
     const journals = filteredJournals(snap, params, year);
     const rows = [['Asiento ID', 'Fecha', 'Glosa', 'Doc V/C ID', 'Estado', 'Codigo Cuenta', 'Componente', 'Debe', 'Haber']];
@@ -3888,7 +3888,7 @@ function createService(db) {
       const entries = snap.journalEntries.filter((entry) => entry.journalId === journal.id);
       entries.forEach((entry) => {
         rows.push([
-          journal.id,
+          usarEntryNumber ? journal.entryNumber : journal.id,
           closingDate(journal, snap),
           journal.description || 'Sin descripción',
           journal.vcDocumentId || '',
@@ -5144,6 +5144,9 @@ function createService(db) {
     switch (source.kind) {
       case 'system-journals':
         rows = systemJournalRows(snap, source.params);
+        break;
+      case 'system-journals-pdf':
+        rows = systemJournalRows(snap, source.params, true);
         break;
       case 'journals':
         rows = journalRows(snap, source.params);

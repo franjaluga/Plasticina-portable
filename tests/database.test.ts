@@ -1431,6 +1431,28 @@ describe('servicio de base de datos', () => {
     expect(libro).not.toContain('imported');
   });
 
+  it('el kind PDF de asientos usa entryNumber y el CSV conserva el ID interno', () => {
+    const anio = inicial.settings.workingYear;
+    const entradas = [
+      { accountCode: '1010101', debit: 1000, credit: 0 },
+      { accountCode: '4010110', debit: 0, credit: 1000 },
+    ];
+    servicio.createManualJournal({ date: `${anio}-01-15`, description: 'Asiento año uno', entries: entradas });
+    servicio.setWorkingYear({ year: anio + 1 });
+    const conSegundo = servicio.createManualJournal({
+      date: `${anio + 1}-01-15`,
+      description: 'Asiento año dos',
+      entries: entradas,
+    }) as Snapshot;
+    const segundo = conSegundo.journals.find((journal) => journal.description === 'Asiento año dos')!;
+    expect(segundo.id).not.toBe(segundo.entryNumber);
+
+    const filasCsv = servicio.exportRows({ kind: 'system-journals', params: {} }) as Array<Array<string | number>>;
+    expect(filasCsv[1][0]).toBe(segundo.id);
+    const filasPdf = servicio.exportRows({ kind: 'system-journals-pdf', params: {} }) as Array<Array<string | number>>;
+    expect(filasPdf[1][0]).toBe(segundo.entryNumber);
+  });
+
   it('exportJson/importJson conserva el atributo imported', () => {
     const anio = inicial.settings.workingYear;
     const csv = [

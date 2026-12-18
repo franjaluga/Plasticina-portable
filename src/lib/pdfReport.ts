@@ -209,25 +209,29 @@ export function prepararFilasLibroDiarioPdf(
   rows: ReadonlyArray<ReadonlyArray<PdfCell>>,
 ): Array<Array<PdfCell>> {
   if (rows.length === 0) return [];
-  const sinEstado = (row: ReadonlyArray<PdfCell>): Array<PdfCell> => [
-    row[0] ?? '',
+  const filaDetalle = (row: ReadonlyArray<PdfCell>): Array<PdfCell> => [
     row[1] ?? '',
-    row[2] ?? '',
     row[3] ?? '',
     row[5] ?? '',
     row[6] ?? '',
     row[7] ?? '',
     row[8] ?? '',
   ];
+  const tituloAsiento = (row: ReadonlyArray<PdfCell>): string => {
+    const numero = cellText(row[0]).trim();
+    const glosa = cellText(row[2]);
+    if (numero !== '') return glosa !== '' ? `Asiento N°${numero} - ${glosa}` : `Asiento N°${numero}`;
+    return glosa;
+  };
   const resultado: Array<Array<PdfCell>> = [
-    ['N° Asiento', 'Fecha', 'Glosa', 'Doc Ref', 'Cód. Cta.', 'Cuenta contable', 'Debe', 'Haber'],
+    ['Fecha', 'Doc Ref', 'Cód. Cta.', 'Cuenta contable', 'Debe', 'Haber'],
   ];
   let debe = 0;
   let haber = 0;
   let enGrupo = false;
   const cerrarGrupo = () => {
     if (!enGrupo) return;
-    resultado.push(['', '', 'Subtotal', '', '', '', debe, haber]);
+    resultado.push(['', '', '', 'Subtotal', debe, haber]);
     debe = 0;
     haber = 0;
     enGrupo = false;
@@ -236,10 +240,11 @@ export function prepararFilasLibroDiarioPdf(
     const textos = row.map((cell) => cellText(cell));
     if (textos.length > 0 && textos.every((text) => text.trim() === '---')) {
       cerrarGrupo();
-      resultado.push(Array.from({ length: 8 }, () => '---'));
+      resultado.push(Array.from({ length: 6 }, () => '---'));
       continue;
     }
-    resultado.push(sinEstado(row));
+    if (!enGrupo) resultado.push([tituloAsiento(row), '', '', '', '', '']);
+    resultado.push(filaDetalle(row));
     enGrupo = true;
     debe += Number(row[7]) || 0;
     haber += Number(row[8]) || 0;
@@ -258,6 +263,9 @@ export interface BuildPdfOptions {
   groupBySeparator?: boolean;
   blockSpacingRows?: number;
   delimitedRowLabel?: string;
+  showGeneratedDate?: boolean;
+  spanGroupRows?: boolean;
+  groupRowFont?: string;
 }
 
 export function buildPdfReport(
@@ -273,6 +281,9 @@ export function buildPdfReport(
   const alignRight = options?.alignRight === true;
   const columnAlign = options?.columnAlign;
   const delimitedRowLabel = options?.delimitedRowLabel;
+  const showGeneratedDate = options?.showGeneratedDate !== false;
+  const spanGroupRows = options?.spanGroupRows === true;
+  const groupRowFont = options?.groupRowFont ?? 'F2';
   const groupBySeparator = options?.groupBySeparator === true;
   const blockSpacingRows = groupBySeparator
     ? Math.max(0, Math.floor(options?.blockSpacingRows ?? 0))
@@ -291,6 +302,10 @@ export function buildPdfReport(
   const dataRows = rows.slice(headerIndex + 1);
   const esFilaSeparadora = (cells: ReadonlyArray<PdfCell>): boolean =>
     cells.length > 0 && cells.map((cell) => cellText(cell)).every((text) => text.trim() === '---');
+  const esFilaGrupo = (cells: ReadonlyArray<PdfCell>): boolean => {
+    const textos = cells.map((cell) => cellText(cell));
+    return textos.length > 0 && textos[0].trim() !== '' && textos.slice(1).every((text) => text.trim() === '');
+  };
   let blocks: DisplayBlock[];
   if (groupBySeparator) {
     blocks = [];
@@ -307,7 +322,11 @@ export function buildPdfReport(
   } else {
     blocks = dataRows.map((cells) => ({ rows: [{ cells }] }));
   }
-  const widthRows = [header, ...blocks.flatMap((block) => block.rows.map((row) => row.cells))];
+  const filasDeBloques = blocks.flatMap((block) => block.rows.map((row) => row.cells));
+  const widthRows = [
+    header,
+    ...(spanGroupRows ? filasDeBloques.filter((cells) => !esFilaGrupo(cells)) : filasDeBloques),
+  ];
   const numeric = numericColumns(widthRows, cols);
   const protectedCols = protectedColumns(widthRows, cols);
   const widths = columnWidths(widthRows, cols, usableW, protectedCols, amountColumns, ratioFormatColumn);
@@ -326,12 +345,14 @@ export function buildPdfReport(
     let y = yTop;
     if (first) {
       stream += textOp('F2', 13, MARGIN, y - 13, title);
-      stream += textOp('F1', 8, MARGIN, y - 29, `Generado el ${date(today())}`);
+      if (showGeneratedDate) {
+        stream += textOp('F1', 8, MARGIN, y - 29, `Generado el ${date(today())}`);
+      }
       const fit = Math.max(1, Math.floor((usableW - 6) / (8 * CHAR_W)));
       preamble.forEach((line, index) => {
-        stream += textOp('F1', 8, MARGIN, y - 45 - index * 13, truncate(line, fit));
+        stream += textOp('F1', 8, MARGIN, y - (showGeneratedDate ? 45 : 29) - index * 13, truncate(line, fit));
       });
-      y -= 37 + preamble.length * 13;
+      y -= (showGeneratedDate ? 37 : 21) + preamble.length * 13;
     }
     stream += `0.92 g ${num(MARGIN)} ${num(y - HEADER_H)} ${num(usableW)} ${HEADER_H} re f 0 g\n`;
     for (let i = 0; i < cols; i += 1) {
@@ -369,6 +390,10 @@ export function buildPdfReport(
     const baseline = cursor - 8;
     if (isSeparator) {
       hLine(baseline + 3);
+    } else if (spanGroupRows && isGroup) {
+      const fitSpan = Math.max(1, Math.floor((usableW - 6) / (BODY_FONT * CHAR_W)));
+      const textSpan = truncate(texts[0], fitSpan);
+      if (textSpan) stream += textOp(groupRowFont, BODY_FONT, starts[0] + 3, baseline, textSpan);
     } else {
       if (isDelimited) {
         hLine(baseline + 6);
@@ -425,8 +450,8 @@ export function buildPdfReport(
     (body, i) => `${body}0.4 g\n${footer(i + 1)}0 g\n`,
   );
 
-  const pageObject = (page: number) => 5 + page * 2;
-  const contentObject = (page: number) => 6 + page * 2;
+  const pageObject = (page: number) => 6 + page * 2;
+  const contentObject = (page: number) => 7 + page * 2;
   const objects: string[] = [];
   objects.push('<< /Type /Catalog /Pages 2 0 R >>');
   objects.push(
@@ -434,9 +459,10 @@ export function buildPdfReport(
   );
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>');
   contents.forEach((body, i) => {
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObject(i)} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ${contentObject(i)} 0 R >>`,
     );
     objects.push(`<< /Length ${body.length} >>\nstream\n${body}endstream`);
   });
@@ -474,12 +500,15 @@ export interface PdfExportRequest {
   groupBySeparator?: boolean;
   blockSpacingRows?: number;
   delimitedRowLabel?: string;
+  showGeneratedDate?: boolean;
+  spanGroupRows?: boolean;
+  groupRowFont?: string;
   transformRows?: (rows: ExportRows) => ReadonlyArray<ReadonlyArray<PdfCell>>;
 }
 
 type RunExportRows = (
   method: 'exportRows',
-  payload: { kind: CsvKind; params?: Record<string, unknown> },
+  payload: { kind: CsvKind | PdfKind; params?: Record<string, unknown> },
 ) => Promise<ExportRows>;
 
 type Flash = (type: string, text: string) => void;
@@ -501,6 +530,9 @@ export async function exportPdfReport(
     groupBySeparator: request.groupBySeparator,
     blockSpacingRows: request.blockSpacingRows,
     delimitedRowLabel: request.delimitedRowLabel,
+    showGeneratedDate: request.showGeneratedDate,
+    spanGroupRows: request.spanGroupRows,
+    groupRowFont: request.groupRowFont,
   });
   const blob = new Blob([bytes], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);

@@ -208,25 +208,32 @@ describe('generación de PDF ultraligera', () => {
       [2, '23/09/2026', 'Gasto', 7, 'Cuadrado', '1010101', 'Caja', 0, 250000],
     ];
     const preparadas = prepararFilasLibroDiarioPdf(filas);
-    expect(preparadas[0]).toEqual(['N° Asiento', 'Fecha', 'Glosa', 'Doc Ref', 'Cód. Cta.', 'Cuenta contable', 'Debe', 'Haber']);
+    expect(preparadas[0]).toEqual(['Fecha', 'Doc Ref', 'Cód. Cta.', 'Cuenta contable', 'Debe', 'Haber']);
     expect(preparadas.flat()).not.toContain('Asiento ID');
+    expect(preparadas.flat()).not.toContain('Glosa');
     expect(preparadas.flat()).not.toContain('Doc V/C ID');
     expect(preparadas.flat()).not.toContain('Codigo Cuenta');
     expect(preparadas.flat()).not.toContain('Componente');
     expect(preparadas.flat()).not.toContain('Estado');
     expect(preparadas.flat()).not.toContain('Cuadrado');
-    expect(preparadas.filter((fila) => fila[2] === 'Subtotal')).toEqual([
-      ['', '', 'Subtotal', '', '', '', 1000000, 1000000],
-      ['', '', 'Subtotal', '', '', '', 250000, 250000],
+    expect(preparadas[1]).toEqual(['Asiento N°1 - Apertura', '', '', '', '', '']);
+    expect(preparadas[2]).toEqual(['22/09/2026', '', '1010101', 'Caja', 1000000, 0]);
+    expect(preparadas[6]).toEqual(['Asiento N°2 - Gasto', '', '', '', '', '']);
+    expect(preparadas.filter((fila) => fila[3] === 'Subtotal')).toEqual([
+      ['', '', '', 'Subtotal', 1000000, 1000000],
+      ['', '', '', 'Subtotal', 250000, 250000],
     ]);
-    const indicesSubtotal = preparadas.flatMap((fila, indice) => (fila[2] === 'Subtotal' ? [indice] : []));
-    expect(preparadas[indicesSubtotal[0] + 1]).toEqual(Array(8).fill('---'));
+    const indicesSubtotal = preparadas.flatMap((fila, indice) => (fila[3] === 'Subtotal' ? [indice] : []));
+    expect(preparadas[indicesSubtotal[0] + 1]).toEqual(Array(6).fill('---'));
     expect(indicesSubtotal[1]).toBe(preparadas.length - 1);
 
     const texto = textoPdf(buildPdfReport(preparadas, 'Asientos contables del sistema', {
-      amountColumns: [6, 7],
+      amountColumns: [4, 5],
       alignRight: true,
+      spanGroupRows: true,
+      groupRowFont: 'F3',
     }));
+    expect(texto).toContain('(Asiento N°1 - Apertura)');
     expect(texto).toContain('(Subtotal)');
     expect(texto).toContain('(1.000.000)');
     expect(texto).toContain('(250.000)');
@@ -275,14 +282,23 @@ describe('generación de PDF ultraligera', () => {
     ];
     const preparadas = prepararFilasLibroDiarioPdf(filas);
     const texto = textoPdf(buildPdfReport(preparadas, 'Asientos contables del sistema', {
-      amountColumns: [6, 7],
-      columnAlign: ['center', 'center', 'left', 'center', 'center', 'left', 'right', 'right'],
+      amountColumns: [4, 5],
+      columnAlign: ['center', 'center', 'center', 'left', 'right', 'right'],
       groupBySeparator: true,
       blockSpacingRows: 1,
       delimitedRowLabel: 'Subtotal',
+      orientation: 'portrait',
+      showGeneratedDate: false,
+      spanGroupRows: true,
+      groupRowFont: 'F3',
     }));
+    expect(texto).toContain('/MediaBox [0 0 595 842]');
     const [stream] = streamsPdf(texto);
     const ops = opsStream(stream);
+    const inicial = ops.find((op) => op.texto === 'Asiento N°1 - Apertura');
+    if (inicial === undefined) throw new Error('No se encontró la fila inicial');
+    expect(inicial.font).toBe('F3');
+    expect(inicial.x).toBe(39);
     const subtotal = ops.find((op) => op.texto === 'Subtotal');
     if (subtotal === undefined) throw new Error('No se encontró la fila Subtotal');
     expect(subtotal.font).toBe('F2');
@@ -297,38 +313,63 @@ describe('generación de PDF ultraligera', () => {
 
   it('ningún asiento del libro diario queda cortado entre páginas y hay espacio entre ellos', () => {
     const filas: Array<Array<string | number>> = [
-      ['N° Asiento', 'Fecha', 'Glosa', 'Doc Ref', 'Cód. Cta.', 'Cuenta contable', 'Debe', 'Haber'],
+      ['Fecha', 'Doc Ref', 'Cód. Cta.', 'Cuenta contable', 'Debe', 'Haber'],
     ];
     for (let n = 1; n <= 30; n += 1) {
-      if (n > 1) filas.push(Array(8).fill('---'));
-      filas.push([n, '22/09/2026', `Inicio ${n}`, '', '1010101', 'Caja', 100, 0]);
-      filas.push([n, '22/09/2026', `Detalle ${n}`, '', '3010100', 'Capital', 0, 100]);
-      filas.push(['', '', 'Subtotal', '', '', '', 100, 100]);
+      if (n > 1) filas.push(Array(6).fill('---'));
+      filas.push([`Asiento N°${n} - Inicio ${n}`, '', '', '', '', '']);
+      filas.push(['22/09/2026', '', '1010101', 'Caja', 100, 0]);
+      filas.push(['22/09/2026', '', '3010100', 'Capital', 0, 100]);
+      filas.push(['', '', '', 'Subtotal', 100, 100]);
     }
     const texto = textoPdf(buildPdfReport(filas, 'Asientos contables del sistema', {
-      amountColumns: [6, 7],
-      columnAlign: ['center', 'center', 'left', 'center', 'center', 'left', 'right', 'right'],
+      amountColumns: [4, 5],
+      columnAlign: ['center', 'center', 'center', 'left', 'right', 'right'],
       groupBySeparator: true,
       blockSpacingRows: 1,
       delimitedRowLabel: 'Subtotal',
+      orientation: 'portrait',
+      showGeneratedDate: false,
+      spanGroupRows: true,
+      groupRowFont: 'F3',
     }));
     const streams = streamsPdf(texto);
     expect(streams.length).toBeGreaterThanOrEqual(2);
     const paginas = streams.map((stream) => opsStream(stream));
     for (let n = 1; n <= 30; n += 1) {
-      const pagina = paginas.findIndex((ops) => ops.some((op) => op.texto === `Inicio ${n}`));
+      const pagina = paginas.findIndex((ops) => ops.some((op) => op.texto.startsWith(`Asiento N°${n} - Inicio`)));
       expect(pagina).toBeGreaterThanOrEqual(0);
-      const inicio = paginas[pagina].find((op) => op.texto === `Inicio ${n}`)!;
-      const subtotal = paginas[pagina].find((op) => op.texto === 'Subtotal' && op.y === inicio.y - 22);
+      const inicio = paginas[pagina].find((op) => op.texto.startsWith(`Asiento N°${n} - Inicio`))!;
+      const subtotal = paginas[pagina].find((op) => op.texto === 'Subtotal' && op.y === inicio.y - 33);
       expect(subtotal).toBeDefined();
       if (n < 30) {
-        const paginaSiguiente = paginas.findIndex((ops) => ops.some((op) => op.texto === `Inicio ${n + 1}`));
+        const paginaSiguiente = paginas.findIndex((ops) =>
+          ops.some((op) => op.texto.startsWith(`Asiento N°${n + 1} - Inicio`)),
+        );
         if (paginaSiguiente === pagina) {
-          const inicioSiguiente = paginas[pagina].find((op) => op.texto === `Inicio ${n + 1}`)!;
-          expect(inicioSiguiente.y).toBe(inicio.y - 22 - 22);
+          const inicioSiguiente = paginas[pagina].find((op) =>
+            op.texto.startsWith(`Asiento N°${n + 1} - Inicio`),
+          )!;
+          expect(inicioSiguiente.y).toBe(inicio.y - 33 - 22);
         }
       }
     }
+  });
+
+  it('showGeneratedDate false quita la línea de generación y adelanta el encabezado', () => {
+    const filas: Array<Array<string | number>> = [
+      ['Glosa', 'Monto'],
+      ['Movimiento', 1000],
+    ];
+    const normal = textoPdf(buildPdfReport(filas, 'Título'));
+    const sinGenerado = textoPdf(buildPdfReport(filas, 'Título', { showGeneratedDate: false }));
+    expect(normal).toContain('Generado el');
+    expect(sinGenerado).not.toContain('Generado el');
+    const [streamNormal] = streamsPdf(normal);
+    const [streamSinGenerado] = streamsPdf(sinGenerado);
+    const encabezadoNormal = opsStream(streamNormal).find((op) => op.texto === 'Glosa')!;
+    const encabezadoSinGenerado = opsStream(streamSinGenerado).find((op) => op.texto === 'Glosa')!;
+    expect(encabezadoSinGenerado.y).toBe(encabezadoNormal.y + 16);
   });
 
   it('formatea los ratios según el formato de cada fila', () => {

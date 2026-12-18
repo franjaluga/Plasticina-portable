@@ -216,16 +216,20 @@ export function SystemJournalsPage() {
     const fechas = [applied.date_from, applied.date_to].filter((valor) => valor.trim() !== '');
     const filename = [...fechas, 'libro-diario'].join('-') + '.pdf';
     void exportPdfReport(run, flash, {
-      kind: 'system-journals',
+      kind: 'system-journals-pdf',
       params: Object.fromEntries(searchParams.entries()),
       filename,
       title: 'Asientos contables del sistema',
       successMessage: 'PDF de asientos del sistema generado correctamente.',
-      amountColumns: [6, 7],
-      columnAlign: ['center', 'center', 'left', 'center', 'center', 'left', 'right', 'right'],
+      amountColumns: [4, 5],
+      columnAlign: ['center', 'center', 'center', 'left', 'right', 'right'],
       groupBySeparator: true,
       blockSpacingRows: 1,
       delimitedRowLabel: 'Subtotal',
+      spanGroupRows: true,
+      groupRowFont: 'F3',
+      orientation: 'portrait',
+      showGeneratedDate: false,
       transformRows: prepararFilasLibroDiarioPdf,
     }).catch(() => {});
   };
