@@ -201,8 +201,8 @@ describe('generación de PDF ultraligera', () => {
   it('el PDF del libro diario quita Estado y agrega subtotal tras cada asiento', () => {
     const filas: Array<Array<string | number>> = [
       ['Asiento ID', 'Fecha', 'Glosa', 'Doc V/C ID', 'Estado', 'Codigo Cuenta', 'Componente', 'Debe', 'Haber'],
-      [1, '22/09/2026', 'Apertura', '', 'Cuadrado', '1010101', 'Caja', 1000000, 0],
-      [1, '22/09/2026', 'Apertura', '', 'Cuadrado', '3010100', 'Capital', 0, 1000000],
+      [1, '2026-09-22', 'Apertura', '', 'Cuadrado', '1010101', 'Caja', 1000000, 0],
+      [1, '2026-09-22', 'Apertura', '', 'Cuadrado', '3010100', 'Capital', 0, 1000000],
       ['---', '---', '---', '---', '---', '---', '---', '---', '---'],
       [2, '23/09/2026', 'Gasto', 7, 'Cuadrado', '4010110', 'Gasto', 250000, 0],
       [2, '23/09/2026', 'Gasto', 7, 'Cuadrado', '1010101', 'Caja', 0, 250000],
@@ -217,8 +217,9 @@ describe('generación de PDF ultraligera', () => {
     expect(preparadas.flat()).not.toContain('Estado');
     expect(preparadas.flat()).not.toContain('Cuadrado');
     expect(preparadas[1]).toEqual(['Asiento N°1 - Apertura', '', '', '', '', '']);
-    expect(preparadas[2]).toEqual(['22/09/2026', '', '1010101', 'Caja', 1000000, 0]);
+    expect(preparadas[2]).toEqual(['22-09-2026', '', '1010101', 'Caja', 1000000, 0]);
     expect(preparadas[6]).toEqual(['Asiento N°2 - Gasto', '', '', '', '', '']);
+    expect(preparadas[7][0]).toBe('23-09-2026');
     expect(preparadas.filter((fila) => fila[3] === 'Subtotal')).toEqual([
       ['', '', '', 'Subtotal', 1000000, 1000000],
       ['', '', '', 'Subtotal', 250000, 250000],
@@ -274,11 +275,11 @@ describe('generación de PDF ultraligera', () => {
   it('el subtotal del libro diario va en negrilla delimitado arriba y abajo', () => {
     const filas: Array<Array<string | number>> = [
       ['Asiento ID', 'Fecha', 'Glosa', 'Doc V/C ID', 'Estado', 'Codigo Cuenta', 'Componente', 'Debe', 'Haber'],
-      [1, '22/09/2026', 'Apertura', '', 'Cuadrado', '1010101', 'Caja', 1000000, 0],
-      [1, '22/09/2026', 'Apertura', '', 'Cuadrado', '3010100', 'Capital', 0, 1000000],
+      [1, '2026-09-22', 'Apertura', '', 'Cuadrado', '1010101', 'Caja', 1000000, 0],
+      [1, '2026-09-22', 'Apertura', '', 'Cuadrado', '3010100', 'Capital', 0, 1000000],
       ['---', '---', '---', '---', '---', '---', '---', '---', '---'],
-      [2, '23/09/2026', 'Gasto', 7, 'Cuadrado', '4010110', 'Gasto', 250000, 0],
-      [2, '23/09/2026', 'Gasto', 7, 'Cuadrado', '1010101', 'Caja', 0, 250000],
+      [2, '2026-09-23', 'Gasto', 7, 'Cuadrado', '4010110', 'Gasto', 250000, 0],
+      [2, '2026-09-23', 'Gasto', 7, 'Cuadrado', '1010101', 'Caja', 0, 250000],
     ];
     const preparadas = prepararFilasLibroDiarioPdf(filas);
     const texto = textoPdf(buildPdfReport(preparadas, 'Asientos contables del sistema', {
@@ -293,6 +294,7 @@ describe('generación de PDF ultraligera', () => {
       groupRowFont: 'F3',
     }));
     expect(texto).toContain('/MediaBox [0 0 595 842]');
+    expect(texto).toContain('(22-09-2026)');
     const [stream] = streamsPdf(texto);
     const ops = opsStream(stream);
     const inicial = ops.find((op) => op.texto === 'Asiento N°1 - Apertura');
@@ -318,8 +320,8 @@ describe('generación de PDF ultraligera', () => {
     for (let n = 1; n <= 30; n += 1) {
       if (n > 1) filas.push(Array(6).fill('---'));
       filas.push([`Asiento N°${n} - Inicio ${n}`, '', '', '', '', '']);
-      filas.push(['22/09/2026', '', '1010101', 'Caja', 100, 0]);
-      filas.push(['22/09/2026', '', '3010100', 'Capital', 0, 100]);
+      filas.push(['22-09-2026', '', '1010101', 'Caja', 100, 0]);
+      filas.push(['22-09-2026', '', '3010100', 'Capital', 0, 100]);
       filas.push(['', '', '', 'Subtotal', 100, 100]);
     }
     const texto = textoPdf(buildPdfReport(filas, 'Asientos contables del sistema', {

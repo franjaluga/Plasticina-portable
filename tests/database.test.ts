@@ -1451,6 +1451,8 @@ describe('servicio de base de datos', () => {
     expect(filasCsv[1][0]).toBe(segundo.id);
     const filasPdf = servicio.exportRows({ kind: 'system-journals-pdf', params: {} }) as Array<Array<string | number>>;
     expect(filasPdf[1][0]).toBe(segundo.entryNumber);
+    expect(filasCsv[1][1]).toBe(`${anio + 1}-01-15`);
+    expect(filasPdf[1][1]).toBe(`${anio + 1}-01-15`);
   });
 
   it('exportJson/importJson conserva el atributo imported', () => {

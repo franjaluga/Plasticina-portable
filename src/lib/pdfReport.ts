@@ -205,12 +205,21 @@ interface DisplayBlock {
   rows: Array<{ cells: ReadonlyArray<PdfCell> }>;
 }
 
+function fechaDiaMesAnio(value: PdfCell): string {
+  const texto = cellText(value).trim();
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(texto);
+  if (iso) return `${iso[3].padStart(2, '0')}-${iso[2].padStart(2, '0')}-${iso[1]}`;
+  const conSlashes = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(texto);
+  if (conSlashes) return `${conSlashes[1].padStart(2, '0')}-${conSlashes[2].padStart(2, '0')}-${conSlashes[3]}`;
+  return texto;
+}
+
 export function prepararFilasLibroDiarioPdf(
   rows: ReadonlyArray<ReadonlyArray<PdfCell>>,
 ): Array<Array<PdfCell>> {
   if (rows.length === 0) return [];
   const filaDetalle = (row: ReadonlyArray<PdfCell>): Array<PdfCell> => [
-    row[1] ?? '',
+    fechaDiaMesAnio(row[1]),
     row[3] ?? '',
     row[5] ?? '',
     row[6] ?? '',
