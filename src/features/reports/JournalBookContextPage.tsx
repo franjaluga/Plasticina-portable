@@ -2,21 +2,8 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Field, FormActions, PageHeader, inputClass } from '../../components';
-import { today } from '../../lib/format';
+import { monthBounds, today } from '../../lib/format';
 import { useApp } from '../../state/AppContext';
-
-function monthBounds(reference: string) {
-  const date = new Date(`${reference}T00:00:00`);
-  const year = date.getFullYear();
-  const month = date.getMonth();
-  const first = new Date(year, month, 1);
-  const last = new Date(year, month + 1, 0);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return {
-    from: `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(first.getDate())}`,
-    to: `${last.getFullYear()}-${pad(last.getMonth() + 1)}-${pad(last.getDate())}`,
-  };
-}
 
 export function JournalBookContextPage() {
   const { snapshot, busy, flash } = useApp();

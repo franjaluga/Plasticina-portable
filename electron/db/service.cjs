@@ -3930,7 +3930,7 @@ function createService(db) {
       .filter((journal) => journal.ownerId === owner.id)
       .filter((journal) => (dateFrom ? journal.date >= dateFrom : true))
       .filter((journal) => (dateTo ? journal.date <= dateTo : true))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.entryNumber - b.entryNumber)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.entryNumber - b.entryNumber || a.id - b.id)
       .forEach((journal) => {
         const entries = snap.journalEntries.filter((entry) => entry.journalId === journal.id);
         entries.forEach((entry) => {
@@ -4103,27 +4103,54 @@ function createService(db) {
   function ledgerRows(snap, params) {
     const owner = activeOwnerFrom(snap);
     const accountCode = String(param(params, ['accountCode', 'account_code', 'cuenta'], ''));
-    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
-    const year = Number(param(params, ['year'], snap.settings.workingYear));
-    const rows = [['Asiento ID', 'Fecha', 'Número', 'Glosa', 'Cuenta', 'Componente', 'Debe', 'Haber']];
+    const dateFrom = String(param(params, ['dateFrom', 'date_from'], ''));
+    const dateTo = String(param(params, ['dateTo', 'date_to'], ''));
+    const legacyYear = param(params, ['year'], null);
+    const legacyMonth = param(params, ['month'], null);
+    const rows = [['Asiento ID', 'Fecha', 'Número', 'Glosa', 'Cuenta', 'Componente', 'Debe', 'Haber', 'Saldo']];
     if (!owner) return rows;
+    const entries = [];
     snap.journalEntries.forEach((entry) => {
       const journal = snap.journals.find((item) => item.id === entry.journalId);
       if (!journal || journal.ownerId !== owner.id) return;
       if (accountCode && entry.accountCode !== accountCode) return;
-      const date = closingDate(journal, snap);
-      if (Number(date.slice(0, 4)) !== year || Number(date.slice(5, 7)) !== month) return;
+      if (dateFrom && journal.date < dateFrom) return;
+      if (dateTo && journal.date > dateTo) return;
+      if (!dateFrom && !dateTo) {
+        if (legacyYear !== null && Number(journal.date.slice(0, 4)) !== Number(legacyYear)) return;
+        if (legacyMonth !== null && Number(journal.date.slice(5, 7)) !== Number(legacyMonth)) return;
+      }
+      entries.push({ entry, journal });
+    });
+    entries.sort((a, b) => (
+      a.journal.date.localeCompare(b.journal.date)
+      || a.journal.entryNumber - b.journal.entryNumber
+      || a.journal.id - b.journal.id
+      || a.entry.id - b.entry.id
+    ));
+    let saldo = 0;
+    let totalDebit = 0;
+    let totalCredit = 0;
+    entries.forEach(({ entry, journal }) => {
+      saldo += entry.debit - entry.credit;
+      totalDebit += entry.debit;
+      totalCredit += entry.credit;
       rows.push([
         journal.id,
-        date,
+        journal.date,
         journal.entryNumber,
         journal.description || 'Sin descripción',
         entry.accountCode,
         entry.componentName,
         entry.debit,
         entry.credit,
+        saldo,
       ]);
     });
+    if (entries.length > 0) {
+      rows.push(Array(9).fill('---'));
+      rows.push(['', '', '', 'TOTALES', '', '', totalDebit, totalCredit, saldo]);
+    }
     return rows;
   }
 
@@ -5135,7 +5162,7 @@ function createService(db) {
     return rows;
   }
 
-  function exportCsv(payload) {
+  function exportRows(payload) {
     const source = payload || {};
     const snap = snapshot();
     let rows;
@@ -5176,7 +5203,11 @@ function createService(db) {
       default:
         throw new Error(`Tipo de exportación no soportado: ${source.kind}.`);
     }
-    return toCsv(rows);
+    return rows;
+  }
+
+  function exportCsv(payload) {
+    return toCsv(exportRows(payload));
   }
 
   function exportJson() {
@@ -5376,6 +5407,7 @@ function createService(db) {
     confirmJournalImport,
     importGenericCsv,
     exportCsv,
+    exportRows,
     exportJson,
     importJson,
     reset,

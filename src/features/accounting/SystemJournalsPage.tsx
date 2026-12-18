@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ConfirmButton, DataTable, Field, PageHeader, Select, inputClass } from '../../components';
 import type { DataTableColumn, SelectOption } from '../../components';
 import { date } from '../../lib/format';
+import { exportPdfReport } from '../../lib/pdfReport';
 import { activeOwner, systemJournals } from '../../lib/selectors';
 import type { JournalRow } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -201,6 +202,16 @@ export function SystemJournalsPage() {
     flash('info', 'Filtros aplicados.');
   };
 
+  const handleDownloadPdf = () => {
+    void exportPdfReport(run, flash, {
+      kind: 'system-journals',
+      params: Object.fromEntries(searchParams.entries()),
+      filename: 'asientos-sistema.pdf',
+      title: 'Asientos contables del sistema',
+      successMessage: 'PDF de asientos del sistema generado correctamente.',
+    }).catch(() => {});
+  };
+
   const refresh = () => {
     flash('info', 'Actualizando datos…');
     void run('getSnapshot').catch(() => {});
@@ -219,6 +230,14 @@ export function SystemJournalsPage() {
             >
               Exportar CSV
             </Link>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownloadPdf}
+              className="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-2 text-xs font-semibold text-white shadow-sm disabled:opacity-60"
+            >
+              Exportar PDF
+            </button>
             <button
               type="button"
               disabled={busy}

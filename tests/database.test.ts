@@ -1018,6 +1018,120 @@ describe('servicio de base de datos', () => {
     expect(() => servicio.exportCsv({ kind: 'desconocido' })).toThrow(/Tipo de exportación no soportado/);
   });
 
+  it('exportRows devuelve las mismas filas de las que sale el CSV', () => {
+    servicio.createDocument(documento());
+    const params = { month: 12, year: inicial.settings.workingYear };
+    const filas = servicio.exportRows({ kind: 'documents', params });
+    const texto = servicio.exportCsv({ kind: 'documents', params }) as string;
+
+    expect(Array.isArray(filas)).toBe(true);
+    expect(filas[0][0]).toBe('Tipo Documento');
+    expect(texto).toContain('11111111-1');
+    expect((filas as unknown[][]).flat().map(String)).toContain('11111111-1');
+    expect(() => servicio.exportRows({ kind: 'desconocido' })).toThrow(/Tipo de exportación no soportado/);
+  });
+
+  it('ordena el libro diario por fecha y luego por número de asiento', () => {
+    const anio = inicial.settings.workingYear;
+    const asiento = (fecha: string, descripcion: string) => servicio.createManualJournal({
+      date: fecha,
+      description: descripcion,
+      entries: [
+        { accountCode: '1010101', debit: 1000, credit: 0 },
+        { accountCode: '3010100', debit: 0, credit: 1000 },
+      ],
+    });
+    asiento(`${anio}-01-10`, 'Primero ingresado con fecha mayor');
+    asiento(`${anio}-01-05`, 'Retroactivo B');
+    asiento(`${anio}-01-05`, 'Retroactivo C');
+
+    const numerosEnOrden = (filas: unknown[][]): number[] => {
+      const orden: number[] = [];
+      for (const fila of filas) {
+        const nro = Number(fila[0]);
+        if (orden[orden.length - 1] !== nro) orden.push(nro);
+      }
+      return orden;
+    };
+
+    const filas = servicio.exportRows({ kind: 'journal-book', params: {} }) as unknown[][];
+    expect(numerosEnOrden(filas.slice(1))).toEqual([2, 3, 1]);
+
+    const texto = servicio.exportCsv({ kind: 'journal-book', params: {} }) as string;
+    const lineas = texto.replace(/^\uFEFF/, '').split('\r\n').slice(1);
+    expect(numerosEnOrden(lineas.map((linea) => linea.split(';')))).toEqual([2, 3, 1]);
+  });
+
+  it('filtra el libro diario por rango de fechas inclusivo', () => {
+    const anio = inicial.settings.workingYear;
+    const asiento = (fecha: string, descripcion: string) => servicio.createManualJournal({
+      date: fecha,
+      description: descripcion,
+      entries: [
+        { accountCode: '1010101', debit: 1000, credit: 0 },
+        { accountCode: '3010100', debit: 0, credit: 1000 },
+      ],
+    });
+    asiento(`${anio}-01-05`, 'FUERA antes');
+    asiento(`${anio}-01-10`, 'DENTRO inicio');
+    asiento(`${anio}-01-15`, 'DENTRO medio');
+    asiento(`${anio}-01-20`, 'DENTRO fin');
+    asiento(`${anio}-01-25`, 'FUERA despues');
+
+    const params = { date_from: `${anio}-01-10`, date_to: `${anio}-01-20` };
+    const glosas = (filas: unknown[][]) => [...new Set(filas.slice(1).map((fila) => fila[2]))];
+    expect(glosas(servicio.exportRows({ kind: 'journal-book', params }))).toEqual([
+      'DENTRO inicio', 'DENTRO medio', 'DENTRO fin',
+    ]);
+    const texto = servicio.exportCsv({ kind: 'journal-book', params }) as string;
+    expect(texto).toContain('DENTRO medio');
+    expect(texto).not.toContain('FUERA antes');
+    expect(texto).not.toContain('FUERA despues');
+  });
+
+  it('exporta el libro mayor fila a fila con saldo acumulado y totales', () => {
+    const anio = inicial.settings.workingYear;
+    const movimiento = (fecha: string, descripcion: string, debeCaja: number, haberCaja: number) => servicio.createManualJournal({
+      date: fecha,
+      description: descripcion,
+      entries: [
+        { accountCode: '1010101', debit: debeCaja, credit: haberCaja },
+        { accountCode: '3010100', debit: haberCaja, credit: debeCaja },
+      ],
+    });
+    movimiento(`${anio}-01-05`, 'FUERA antes', 1000, 0);
+    movimiento(`${anio}-01-10`, 'DENTRO inicio', 1000, 0);
+    movimiento(`${anio}-01-15`, 'DENTRO medio', 0, 400);
+    movimiento(`${anio}-01-20`, 'DENTRO fin', 250, 0);
+    movimiento(`${anio}-01-25`, 'FUERA despues', 999, 0);
+
+    const params = { date_from: `${anio}-01-10`, date_to: `${anio}-01-20`, accountCode: '1010101' };
+    const filas = servicio.exportRows({ kind: 'ledger', params }) as unknown[][];
+    expect(filas[0]).toEqual(['Asiento ID', 'Fecha', 'Número', 'Glosa', 'Cuenta', 'Componente', 'Debe', 'Haber', 'Saldo']);
+    const datos = filas.slice(1, 4);
+    expect(datos.map((fila) => fila[3])).toEqual(['DENTRO inicio', 'DENTRO medio', 'DENTRO fin']);
+    expect(datos.map((fila) => fila[6])).toEqual([1000, 0, 250]);
+    expect(datos.map((fila) => fila[7])).toEqual([0, 400, 0]);
+    expect(datos.map((fila) => fila[8])).toEqual([1000, 600, 850]);
+    expect(filas[4]).toEqual(Array(9).fill('---'));
+    expect(filas[5][3]).toBe('TOTALES');
+    expect(filas[5].slice(6)).toEqual([1250, 400, 850]);
+
+    const legado = servicio.exportRows({
+      kind: 'ledger',
+      params: { year: anio, month: 1, accountCode: '1010101' },
+    }) as unknown[][];
+    expect(legado.slice(1, 6).map((fila) => fila[3])).toEqual([
+      'FUERA antes', 'DENTRO inicio', 'DENTRO medio', 'DENTRO fin', 'FUERA despues',
+    ]);
+
+    const texto = servicio.exportCsv({ kind: 'ledger', params }) as string;
+    expect(texto).toContain('Saldo');
+    expect(texto).toContain('TOTALES');
+    expect(texto).not.toContain('FUERA antes');
+    expect(texto).not.toContain('FUERA despues');
+  });
+
   it('exporta notas de crédito con signo negativo y detalle de impuestos opcional', () => {
     const anio = inicial.settings.workingYear;
     servicio.setEnabledModules({ modules: ['documents', 'document-book-detail'] });

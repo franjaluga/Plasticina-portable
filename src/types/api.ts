@@ -498,6 +498,10 @@ export type CsvKind =
   | 'niif-income-statement'
   | 'financial-ratios';
 
+export type PdfKind = Exclude<CsvKind, 'journal-import-template'>;
+
+export type ExportRows = Array<Array<string | number>>;
+
 export interface ContaRjConversionResult {
   text: string;
   count: number;
@@ -652,6 +656,7 @@ export interface PlasticinaApi {
   closePeriod(payload: { year: number }): Promise<Snapshot>;
   reopenPeriod(payload: { year: number }): Promise<Snapshot>;
   exportCsv(payload: { kind: CsvKind; params?: Record<string, unknown> }): Promise<string>;
+  exportRows(payload: { kind: CsvKind; params?: Record<string, unknown> }): Promise<ExportRows>;
   exportJson(): Promise<string>;
   importJson(payload: { text: string }): Promise<Snapshot>;
   reset(): Promise<Snapshot>;

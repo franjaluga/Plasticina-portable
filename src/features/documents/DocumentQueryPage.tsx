@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Field, PageHeader, Select } from '../../components';
 import { currentYear, date, money, monthName, monthOptions, yearOptions } from '../../lib/format';
 import { isModuleEnabled } from '../../lib/modules';
+import { exportPdfReport } from '../../lib/pdfReport';
 import { documentBookGroups, documentRows, signedBookAmount } from '../../lib/selectors';
 import type { DocumentBookGroup, DocumentBookTotals, DocumentRow } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -244,6 +245,20 @@ export function DocumentQueryPage() {
       .catch(() => {});
   };
 
+  const handleDownloadPdf = () => {
+    const params: Record<string, string> = {};
+    if (typeVc) params.typeVc = typeVc;
+    if (month) params.month = month;
+    if (year) params.year = year;
+    void exportPdfReport(run, flash, {
+      kind: 'documents',
+      params,
+      filename: 'documentos.pdf',
+      title: 'Libro de compras y ventas',
+      successMessage: 'PDF de documentos generado correctamente.',
+    }).catch(() => {});
+  };
+
   const syncParams = (next: { typeVc: string; month: string; year: string }) => {
     const params = new URLSearchParams();
     if (next.typeVc) params.set('type_vc', next.typeVc);
@@ -260,14 +275,24 @@ export function DocumentQueryPage() {
         backHref="/accounting/analytics"
         backLabel="Volver"
         actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleDownload}
-            className="px-3 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-60"
-          >
-            Exportar CSV
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownload}
+              className="px-3 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-60"
+            >
+              Exportar CSV
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownloadPdf}
+              className="px-3 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg disabled:opacity-60"
+            >
+              Exportar PDF
+            </button>
+          </>
         }
       />
 

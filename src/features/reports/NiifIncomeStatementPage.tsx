@@ -1,6 +1,7 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Field, PageHeader, Select } from '../../components';
 import { currentYear, monthEnd, monthOptions, number, today, yearOptions } from '../../lib/format';
+import { exportPdfReport } from '../../lib/pdfReport';
 import { activeOwner, incomeStatementNiif } from '../../lib/selectors';
 import type { NiifErrKind } from '../../lib/niifErr';
 import { useApp } from '../../state/AppContext';
@@ -58,6 +59,16 @@ export function NiifIncomeStatementPage() {
       .catch(() => {});
   };
 
+  const handleDownloadPdf = () => {
+    void exportPdfReport(run, flash, {
+      kind: 'niif-income-statement',
+      params: { year, month, kind, compare },
+      filename: `estado-resultados-${kind}-${year}-${String(month).padStart(2, '0')}.pdf`,
+      title: kind === 'naturaleza' ? 'Estado de resultados por naturaleza' : 'Estado de resultados por función',
+      successMessage: 'PDF del estado de resultados generado correctamente.',
+    }).catch(() => {});
+  };
+
   const yearHeaders = years.map((reportYear) => {
     const end = monthEnd(reportYear, month);
     return `01/${String(month).padStart(2, '0')}/${reportYear} al ${end.slice(8, 10)}/${String(month).padStart(2, '0')}/${reportYear}`;
@@ -71,14 +82,24 @@ export function NiifIncomeStatementPage() {
         backHref="/reports/income-statement/context"
         backLabel="Volver"
         actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleDownload}
-            className="px-3 py-2 text-xs font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-60"
-          >
-            Exportar CSV
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownload}
+              className="px-3 py-2 text-xs font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-60"
+            >
+              Exportar CSV
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownloadPdf}
+              className="px-3 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg disabled:opacity-60"
+            >
+              Exportar PDF
+            </button>
+          </>
         }
       />
 

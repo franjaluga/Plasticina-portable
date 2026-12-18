@@ -62,6 +62,19 @@ export function monthEnd(year: number, month: number): string {
   return `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 }
 
+export function monthBounds(reference: string): { from: string; to: string } {
+  const date = new Date(`${reference}T00:00:00`);
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const first = new Date(year, month, 1);
+  const last = new Date(year, month + 1, 0);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return {
+    from: `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(first.getDate())}`,
+    to: `${last.getFullYear()}-${pad(last.getMonth() + 1)}-${pad(last.getDate())}`,
+  };
+}
+
 export function today(): string {
   const now = new Date();
   const month = String(now.getMonth() + 1).padStart(2, '0');

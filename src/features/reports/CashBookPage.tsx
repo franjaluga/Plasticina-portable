@@ -9,6 +9,7 @@ import {
 } from '../../components';
 import type { DataTableColumn } from '../../components';
 import { currentYear, date, money, monthName } from '../../lib/format';
+import { exportPdfReport } from '../../lib/pdfReport';
 import {
   CLOSING_ADJUSTMENT_LABELS,
   DEFAULT_CASH_ACCOUNT_CODES,
@@ -134,6 +135,20 @@ export function CashBookPage() {
         flash('success', 'CSV del Libro de Caja generado correctamente.');
       })
       .catch(() => {});
+  };
+
+  const handleDownloadPdf = () => {
+    if (!canExport) {
+      flash('error', exportBlockedHint);
+      return;
+    }
+    void exportPdfReport(run, flash, {
+      kind: 'cash-book',
+      params: { year, month },
+      filename: `libro-caja-14d-${year}-${String(month).padStart(2, '0')}.pdf`,
+      title: 'Libro de caja (14 D)',
+      successMessage: 'PDF del Libro de Caja generado correctamente.',
+    }).catch(() => {});
   };
 
   const goBack = () => navigate('/reports/cash-book/context');
@@ -609,6 +624,15 @@ export function CashBookPage() {
               Exportar CSV
             </span>
           )}
+          <button
+            type="button"
+            disabled={busy || !canExport}
+            title={canExport ? undefined : exportBlockedHint}
+            onClick={handleDownloadPdf}
+            className="inline-flex items-center text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white border border-transparent px-3 py-2 rounded-lg transition disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Exportar PDF
+          </button>
           <button
             type="button"
             disabled={busy || !canExport}

@@ -240,7 +240,7 @@ describe('selectores de documentos y contabilidad', () => {
     expect(pendingDocuments(captura).map((fila) => fila.id)).toEqual([1]);
   });
 
-  it('limita el libro mayor a la empresa activa y usa la fecha de centralización', () => {
+  it('limita el libro mayor a la empresa activa y filtra por el rango de fechas del asiento', () => {
     const captura = instantanea({
       owners: [empresa(), empresa({ id: 2, rut: '66.666.666-6', name: 'Otra empresa' })],
       accounts: [
@@ -258,15 +258,15 @@ describe('selectores de documentos y contabilidad', () => {
       ],
     });
 
-    const filas = ledgerRows(captura, 2025, 6);
+    const filas = ledgerRows(captura, '2025-06-01', '2025-06-30');
     expect(filas).toHaveLength(1);
     expect(filas[0]).toMatchObject({
       journalId: 1,
-      date: '2025-06-30',
+      date: '2025-06-01',
       accountName: 'Caja',
       balance: 100,
     });
-    expect(ledgerRows(captura, 2025, 7)).toEqual([]);
+    expect(ledgerRows(captura, '2025-07-01', '2025-07-31')).toEqual([]);
   });
 
   it('agrupa el libro por tipo de documento, ordena por fecha y calcula subtotales', () => {

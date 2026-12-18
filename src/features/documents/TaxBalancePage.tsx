@@ -1,6 +1,7 @@
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Field, Select } from '../../components';
 import { currentYear, monthEnd, monthOptions, number, today, yearOptions } from '../../lib/format';
+import { exportPdfReport } from '../../lib/pdfReport';
 import { activeOwner, taxBalance } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
@@ -125,6 +126,16 @@ export function TaxBalancePage() {
       .catch(() => {});
   };
 
+  const handleDownloadPdf = () => {
+    void exportPdfReport(run, flash, {
+      kind: 'tax-balance',
+      params: { year, month, withArt100 },
+      filename: `balance-tributario-${year}-${month}.pdf`,
+      title: 'Balance tributario de 8 columnas',
+      successMessage: 'PDF del balance tributario generado correctamente.',
+    }).catch(() => {});
+  };
+
   const goBack = () => {
     if (window.history.length > 1) navigate(-1);
     else navigate('/reports/balance-context');
@@ -151,6 +162,14 @@ export function TaxBalancePage() {
           >
             Exportar CSV
           </Link>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleDownloadPdf}
+            className="inline-flex items-center text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white border border-transparent px-3 py-2 rounded-lg transition disabled:opacity-60"
+          >
+            Exportar PDF
+          </button>
           <button
             type="button"
             onClick={goBack}

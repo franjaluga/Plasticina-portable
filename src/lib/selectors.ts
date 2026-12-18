@@ -257,19 +257,21 @@ export function systemJournals(snapshot: Snapshot): JournalRow[] {
     .sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate));
 }
 
-export function ledgerRows(snapshot: Snapshot, year: number, month: number, accountCode?: string): LedgerRow[] {
+export function ledgerRows(
+  snapshot: Snapshot,
+  dateFrom: string,
+  dateTo: string,
+  accountCode?: string,
+): LedgerRow[] {
   const owner = activeOwner(snapshot);
   if (!owner) return [];
-  let running = 0;
-  return snapshot.journalEntries
+  const rows = snapshot.journalEntries
     .filter((entry) => entry.accountCode === (accountCode ?? entry.accountCode))
     .flatMap((entry) => {
       const journal = snapshot.journals.find((item) => item.id === entry.journalId);
       if (!journal || journal.ownerId !== owner.id) return [];
-      const date = effectiveDate(snapshot, journal);
-      if (Number(date.slice(0, 4)) !== year) return [];
-      if (month && Number(date.slice(5, 7)) !== month) return [];
-      running += entry.debit - entry.credit;
+      if (dateFrom && journal.date < dateFrom) return [];
+      if (dateTo && journal.date > dateTo) return [];
       const account = snapshot.accounts.find(
         (item) => item.ownerId === owner.id && item.code === entry.accountCode,
       );
@@ -277,15 +279,21 @@ export function ledgerRows(snapshot: Snapshot, year: number, month: number, acco
         entryId: entry.id,
         journalId: journal.id,
         entryNumber: journal.entryNumber,
-        date,
+        date: journal.date,
         accountCode: entry.accountCode,
         accountName: account?.name ?? 'Cuenta Sin Nombre',
         description: journal.description ?? '',
         debit: entry.debit,
         credit: entry.credit,
-        balance: running,
+        balance: 0,
       }];
-    });
+    })
+    .sort((a, b) => a.date.localeCompare(b.date) || a.entryNumber - b.entryNumber || a.journalId - b.journalId || a.entryId - b.entryId);
+  let running = 0;
+  return rows.map((row) => {
+    running += row.debit - row.credit;
+    return { ...row, balance: running };
+  });
 }
 
 function categoryFor(account: Account | undefined, code: string): Category | null {

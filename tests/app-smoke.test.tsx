@@ -1089,4 +1089,12 @@ describe('recorrido de vistas de la aplicación', () => {
     await waitFor(() => expect(container.textContent).toContain('Asiento no encontrado.'));
     expect(container.textContent).not.toContain('Actualizar Asiento');
   });
+
+  it('ofrece Exportar PDF junto al CSV en el libro diario', async () => {
+    const anio = servicio.getSnapshot().settings.workingYear;
+    const { container } = renderizar(`/reports/journal-book?date_from=${anio}-01-01&date_to=${anio}-12-31`);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Exportar PDF' })).toBeTruthy());
+    expect(container.textContent).toContain('Exportar CSV');
+  });
 });

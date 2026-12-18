@@ -3,6 +3,7 @@ import { Card, CardBody, CardHeader, Field, PageHeader, Select } from '../../com
 import { FINANCIAL_RATIO_GROUPS } from '../../lib/financialRatios';
 import type { FinancialRatioFormat } from '../../lib/financialRatios';
 import { currentYear, monthEnd, monthOptions, number, today, yearOptions } from '../../lib/format';
+import { exportPdfReport } from '../../lib/pdfReport';
 import { activeOwner, financialRatios } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
@@ -72,6 +73,16 @@ export function FinancialRatiosPage() {
       .catch(() => {});
   };
 
+  const handleDownloadPdf = () => {
+    void exportPdfReport(run, flash, {
+      kind: 'financial-ratios',
+      params: { year, month, compare },
+      filename: `ratios-financieros-${year}-${String(month).padStart(2, '0')}.pdf`,
+      title: 'Ratios financieros',
+      successMessage: 'PDF de ratios financieros generado correctamente.',
+    }).catch(() => {});
+  };
+
   const yearHeaders = reports.map((report) => {
     const cierre = fechaCorta(monthEnd(report.year, month));
     return {
@@ -89,14 +100,24 @@ export function FinancialRatiosPage() {
         backHref="/reports/financial-ratios/context"
         backLabel="Volver"
         actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleDownload}
-            className="px-3 py-2 text-xs font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-60"
-          >
-            Exportar CSV
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownload}
+              className="px-3 py-2 text-xs font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-60"
+            >
+              Exportar CSV
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownloadPdf}
+              className="px-3 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg disabled:opacity-60"
+            >
+              Exportar PDF
+            </button>
+          </>
         }
       />
 

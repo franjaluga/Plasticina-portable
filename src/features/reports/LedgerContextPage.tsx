@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Card, CardBody, CardHeader, Field, FormActions, PageHeader, Select, inputClass } from '../../components';
-import { currentYear, monthOptions, today, yearOptions } from '../../lib/format';
+import { Card, CardBody, CardHeader, Field, FormActions, PageHeader, inputClass } from '../../components';
+import { monthBounds, today } from '../../lib/format';
+import { exportPdfReport } from '../../lib/pdfReport';
 import { useApp } from '../../state/AppContext';
 
 function downloadCsv(text: string, filename: string) {
@@ -20,39 +21,55 @@ function downloadCsv(text: string, filename: string) {
 export function LedgerContextPage() {
   const { snapshot, run, busy, flash } = useApp();
   const navigate = useNavigate();
-  const [year, setYear] = useState(() => snapshot?.settings.workingYear ?? currentYear());
-  const [month, setMonth] = useState(() => Number(today().slice(5, 7)));
+  const bounds = monthBounds(today());
+  const [dateFrom, setDateFrom] = useState(bounds.from);
+  const [dateTo, setDateTo] = useState(bounds.to);
   const [accountCode, setAccountCode] = useState('');
-  const [touched, setTouched] = useState(false);
-
-  useEffect(() => {
-    if (!snapshot || touched) return;
-    setYear(snapshot.settings.workingYear);
-    setMonth(Number(today().slice(5, 7)));
-  }, [snapshot, touched]);
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
+  const rangoValido = () => {
+    if (!dateFrom || !dateTo) {
+      flash('error', 'Debes seleccionar fecha de inicio y término.');
+      return false;
+    }
+    if (dateFrom > dateTo) {
+      flash('error', 'La fecha de inicio no puede ser mayor que la fecha de término.');
+      return false;
+    }
+    return true;
+  };
+
+  const params = () => ({ date_from: dateFrom, date_to: dateTo, accountCode: accountCode.trim() });
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const params = new URLSearchParams({
-      year: String(year),
-      month: String(month),
-      accountCode: accountCode.trim(),
-    });
-    navigate(`/accounting/ledger?${params.toString()}`);
+    if (!rangoValido()) return;
+    const urlParams = new URLSearchParams({ date_from: dateFrom, date_to: dateTo });
+    if (accountCode.trim()) urlParams.set('accountCode', accountCode.trim());
+    navigate(`/accounting/ledger?${urlParams.toString()}`);
   };
 
   const handleDownload = () => {
-    void run('exportCsv', {
-      kind: 'ledger',
-      params: { year, month, accountCode: accountCode.trim() },
-    })
+    if (!rangoValido()) return;
+    void run('exportCsv', { kind: 'ledger', params: params() })
       .then((text) => {
-        downloadCsv(text, `libro-${year}-${month}.csv`);
+        downloadCsv(text, `libro-${dateFrom}-${dateTo}.csv`);
         flash('success', 'CSV del libro contable generado correctamente.');
       })
       .catch(() => {});
+  };
+
+  const handleDownloadPdf = () => {
+    if (!rangoValido()) return;
+    void exportPdfReport(run, flash, {
+      kind: 'ledger',
+      params: params(),
+      filename: `libro-${dateFrom}-${dateTo}.pdf`,
+      title: 'Libro Mayor',
+      successMessage: 'PDF del libro contable generado correctamente.',
+      amountColumns: [6, 7, 8],
+    }).catch(() => {});
   };
 
   return (
@@ -63,14 +80,24 @@ export function LedgerContextPage() {
         backHref="/reports/analytics"
         backLabel="Volver"
         actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleDownload}
-            className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-gray-300 rounded-lg hover:bg-slate-50 disabled:opacity-60"
-          >
-            Exportar CSV
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownload}
+              className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-gray-300 rounded-lg hover:bg-slate-50 disabled:opacity-60"
+            >
+              Exportar CSV
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownloadPdf}
+              className="inline-flex items-center px-3 py-2 text-xs font-semibold text-white bg-indigo-600 border border-transparent rounded-lg transition hover:bg-indigo-700 disabled:opacity-60"
+            >
+              Exportar PDF
+            </button>
+          </>
         }
       />
       <Card>
@@ -78,26 +105,26 @@ export function LedgerContextPage() {
         <CardBody>
           <form onSubmit={handleSubmit}>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Año" htmlFor="ledgerYear" required>
-                <Select
-                  name="year"
-                  options={yearOptions(currentYear() - 5, currentYear() + 1)}
-                  value={year}
-                  onValueChange={(value) => {
-                    setTouched(true);
-                    setYear(Number(value));
-                  }}
+              <Field label="Fecha de inicio" htmlFor="ledgerDateFrom" required>
+                <input
+                  id="ledgerDateFrom"
+                  name="date_from"
+                  type="date"
+                  value={dateFrom}
+                  onChange={(event) => setDateFrom(event.currentTarget.value)}
+                  className={inputClass}
+                  required
                 />
               </Field>
-              <Field label="Mes" htmlFor="ledgerMonth" required>
-                <Select
-                  name="month"
-                  options={monthOptions()}
-                  value={month}
-                  onValueChange={(value) => {
-                    setTouched(true);
-                    setMonth(Number(value));
-                  }}
+              <Field label="Fecha de término" htmlFor="ledgerDateTo" required>
+                <input
+                  id="ledgerDateTo"
+                  name="date_to"
+                  type="date"
+                  value={dateTo}
+                  onChange={(event) => setDateTo(event.currentTarget.value)}
+                  className={inputClass}
+                  required
                 />
               </Field>
             </div>

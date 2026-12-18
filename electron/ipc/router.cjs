@@ -61,6 +61,7 @@ const METHODS = [
   'confirmJournalImport',
   'importGenericCsv',
   'exportCsv',
+  'exportRows',
   'exportJson',
   'importJson',
   'reset',

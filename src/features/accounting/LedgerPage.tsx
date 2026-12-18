@@ -1,35 +1,43 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { DataTable, Field, NumberField, PageHeader, Select } from '../../components';
+import { DataTable, Field, PageHeader, Select, inputClass } from '../../components';
 import type { DataTableColumn, SelectOption } from '../../components';
-import { currentYear, date, number } from '../../lib/format';
+import { date, monthBounds, number, today } from '../../lib/format';
 import { accountsFor, ledgerRows } from '../../lib/selectors';
 import type { LedgerRow } from '../../lib/selectors';
+import { exportPdfReport } from '../../lib/pdfReport';
 import { useApp } from '../../state/AppContext';
 
 export function LedgerPage() {
   const { snapshot, run, busy, flash } = useApp();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const queryAccountCode = searchParams.get('accountCode') ?? '';
+  const queryDateFrom = searchParams.get('date_from') ?? searchParams.get('dateFrom') ?? '';
+  const queryDateTo = searchParams.get('date_to') ?? searchParams.get('dateTo') ?? '';
   const queryYear = searchParams.get('year');
   const queryMonth = searchParams.get('month');
-  const queryAccountCode = searchParams.get('accountCode') ?? '';
-  const effectiveYear = queryYear ? Number(queryYear) : snapshot?.settings.workingYear ?? currentYear();
-  const effectiveMonth = queryMonth ? Number(queryMonth) : new Date().getMonth() + 1;
+  const legacyBounds = queryYear && queryMonth
+    ? monthBounds(`${queryYear}-${queryMonth.padStart(2, '0')}-01`)
+    : null;
+  const defaultBounds = monthBounds(today());
+  const urlDateFrom = queryDateFrom || legacyBounds?.from || defaultBounds.from;
+  const urlDateTo = queryDateTo || legacyBounds?.to || defaultBounds.to;
+
   const [form, setForm] = useState({
-    year: effectiveYear,
-    month: effectiveMonth,
+    dateFrom: urlDateFrom,
+    dateTo: urlDateTo,
     accountCode: queryAccountCode,
   });
 
   useEffect(() => {
-    setForm({ year: effectiveYear, month: effectiveMonth, accountCode: queryAccountCode });
-  }, [effectiveYear, effectiveMonth, queryAccountCode]);
+    setForm({ dateFrom: urlDateFrom, dateTo: urlDateTo, accountCode: queryAccountCode });
+  }, [urlDateFrom, urlDateTo, queryAccountCode]);
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 
-  const rows = ledgerRows(snapshot, form.year, form.month, form.accountCode || undefined);
+  const rows = ledgerRows(snapshot, form.dateFrom, form.dateTo, form.accountCode || undefined);
   const accountOptions: SelectOption[] = [
     { value: '', label: '-- Todas las cuentas --' },
     ...accountsFor(snapshot).map((account) => ({
@@ -60,14 +68,40 @@ export function LedgerPage() {
     { key: 'balance', label: 'Saldo', className: 'text-right font-mono font-bold', render: (row) => number(row.balance, 0) },
   ];
 
+  const rangoValido = () => {
+    if (!form.dateFrom || !form.dateTo) {
+      flash('error', 'Debes seleccionar fecha de inicio y término.');
+      return false;
+    }
+    if (form.dateFrom > form.dateTo) {
+      flash('error', 'La fecha de inicio no puede ser mayor que la fecha de término.');
+      return false;
+    }
+    return true;
+  };
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const params = new URLSearchParams();
-    params.set('year', String(form.year));
-    params.set('month', String(form.month));
+    if (!rangoValido()) return;
+    const params = new URLSearchParams({
+      date_from: form.dateFrom,
+      date_to: form.dateTo,
+    });
     if (form.accountCode) params.set('accountCode', form.accountCode);
     flash('info', 'Filtros aplicados al libro mayor.');
     navigate(`/accounting/ledger?${params.toString()}`);
+  };
+
+  const handleDownloadPdf = () => {
+    if (!rangoValido()) return;
+    void exportPdfReport(run, flash, {
+      kind: 'ledger',
+      params: { date_from: form.dateFrom, date_to: form.dateTo, accountCode: form.accountCode || undefined },
+      filename: `libro-${form.dateFrom}-${form.dateTo}.pdf`,
+      title: 'Libro Mayor',
+      successMessage: 'PDF del libro mayor generado correctamente.',
+      amountColumns: [6, 7, 8],
+    }).catch(() => {});
   };
 
   const refresh = () => {
@@ -79,43 +113,52 @@ export function LedgerPage() {
     <div className="mx-auto max-w-7xl px-6 py-8">
       <PageHeader
         title={`Libro Mayor - Cuenta: ${form.accountCode || 'Todas'}`}
-        subtitle={`Periodo: ${String(form.month).padStart(2, '0')} / ${form.year}`}
+        subtitle={`Periodo ${date(form.dateFrom)} al ${date(form.dateTo)}`}
         backHref="/reports/analytics"
         backLabel="Volver"
         actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={refresh}
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-          >
-            {busy ? 'Actualizando…' : 'Actualizar'}
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={refresh}
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+            >
+              {busy ? 'Actualizando…' : 'Actualizar'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDownloadPdf}
+              className="inline-flex items-center px-3 py-2 text-xs font-semibold text-white bg-indigo-600 border border-transparent rounded-lg transition hover:bg-indigo-700 disabled:opacity-60"
+            >
+              Exportar PDF
+            </button>
+          </>
         }
       />
 
       <form
         onSubmit={submit}
-        className="mb-6 grid grid-cols-1 gap-4 rounded-xl border border-gray-200 bg-white p-6 shadow-sm sm:grid-cols-4"
+        className="mb-6 grid grid-cols-1 gap-4 rounded-xl border border-gray-200 bg-white p-6 shadow-sm sm:grid-cols-3"
       >
-        <Field label="Año" required htmlFor="libro-year">
-          <NumberField
-            id="libro-year"
-            name="year"
-            value={form.year}
-            min={snapshot.settings.workingYear}
-            onValueChange={(value) => setForm((current) => ({ ...current, year: value }))}
+        <Field label="Fecha de inicio" required htmlFor="libro-date-from">
+          <input
+            id="libro-date-from"
+            type="date"
+            value={form.dateFrom}
+            onChange={(event) => setForm((current) => ({ ...current, dateFrom: event.target.value }))}
+            className={inputClass}
             required
           />
         </Field>
-        <Field label="Mes" required htmlFor="libro-month">
-          <NumberField
-            id="libro-month"
-            name="month"
-            value={form.month}
-            min={1}
-            max={12}
-            onValueChange={(value) => setForm((current) => ({ ...current, month: value }))}
+        <Field label="Fecha de término" required htmlFor="libro-date-to">
+          <input
+            id="libro-date-to"
+            type="date"
+            value={form.dateTo}
+            onChange={(event) => setForm((current) => ({ ...current, dateTo: event.target.value }))}
+            className={inputClass}
             required
           />
         </Field>
@@ -136,7 +179,7 @@ export function LedgerPage() {
             disabled={busy}
             className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700"
           >
-            {busy ? 'Filtrando…' : 'Consultar →'}
+            {busy ? 'Consultando…' : 'Consultar →'}
           </button>
         </div>
       </form>

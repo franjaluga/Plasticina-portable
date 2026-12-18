@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { date, number } from '../../lib/format';
+import { exportPdfReport } from '../../lib/pdfReport';
 import { activeOwner, documentTypeName } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 
@@ -22,6 +23,11 @@ export function JournalBookPage() {
   const [searchParams] = useSearchParams();
   const dateFrom = searchParams.get('date_from') ?? '';
   const dateTo = searchParams.get('date_to') ?? '';
+  const rangoValido = Boolean(dateFrom && dateTo && dateFrom <= dateTo);
+
+  useEffect(() => {
+    if (snapshot && !rangoValido) navigate('/reports/journal-book/context', { replace: true });
+  }, [snapshot, rangoValido, navigate]);
 
   const journals = useMemo<JournalBookRow[]>(() => {
     if (!snapshot) return [];
@@ -31,7 +37,7 @@ export function JournalBookPage() {
       .filter((journal) => journal.ownerId === owner.id)
       .filter((journal) => (dateFrom ? journal.date >= dateFrom : true))
       .filter((journal) => (dateTo ? journal.date <= dateTo : true))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.entryNumber - b.entryNumber)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.entryNumber - b.entryNumber || a.id - b.id)
       .map((journal) => {
         const document = snapshot.documents.find((item) => item.id === journal.vcDocumentId);
         const entity = snapshot.entities.find((item) => item.id === document?.entityId);
@@ -54,6 +60,7 @@ export function JournalBookPage() {
   }, [snapshot, dateFrom, dateTo]);
 
   if (!snapshot) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
+  if (!rangoValido) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
   const owner = activeOwner(snapshot);
   const csvHref = `/reports/journal-book/export-csv?date_from=${encodeURIComponent(dateFrom)}&date_to=${encodeURIComponent(dateTo)}`;
@@ -65,6 +72,17 @@ export function JournalBookPage() {
         flash('success', 'CSV del libro diario generado correctamente.');
       })
       .catch(() => {});
+  };
+
+  const handleDownloadPdf = () => {
+    void exportPdfReport(run, flash, {
+      kind: 'journal-book',
+      params: { date_from: dateFrom, date_to: dateTo },
+      filename: `libro-diario-${dateFrom || 'inicio'}-${dateTo || 'fin'}.pdf`,
+      title: 'Libro diario contable',
+      successMessage: 'PDF del libro diario generado correctamente.',
+      groupJournals: true,
+    }).catch(() => {});
   };
 
   const goBack = () => {
@@ -93,6 +111,14 @@ export function JournalBookPage() {
           >
             Exportar CSV
           </Link>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleDownloadPdf}
+            className="inline-flex items-center text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white border border-transparent px-3 py-2 rounded-lg transition disabled:opacity-60"
+          >
+            Exportar PDF
+          </button>
           <button
             type="button"
             disabled={busy}
