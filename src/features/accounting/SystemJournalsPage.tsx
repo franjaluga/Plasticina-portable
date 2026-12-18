@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ConfirmButton, DataTable, Field, PageHeader, Select, inputClass } from '../../components';
 import type { DataTableColumn, SelectOption } from '../../components';
 import { date } from '../../lib/format';
-import { exportPdfReport, prepararFilasLibroDiarioPdf } from '../../lib/pdfReport';
+import { exportPdfReport, fechaDiaMesAnio, prepararFilasLibroDiarioPdf } from '../../lib/pdfReport';
 import { activeOwner, systemJournals } from '../../lib/selectors';
 import type { JournalRow } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -215,11 +215,13 @@ export function SystemJournalsPage() {
   const handleDownloadPdf = () => {
     const fechas = [applied.date_from, applied.date_to].filter((valor) => valor.trim() !== '');
     const filename = [...fechas, 'libro-diario'].join('-') + '.pdf';
+    const rango = fechas.map((valor) => fechaDiaMesAnio(valor)).join(' - ');
+    const title = rango ? `Libro diario ${rango}` : 'Libro diario';
     void exportPdfReport(run, flash, {
       kind: 'system-journals-pdf',
       params: Object.fromEntries(searchParams.entries()),
       filename,
-      title: 'Asientos contables del sistema',
+      title,
       successMessage: 'PDF de asientos del sistema generado correctamente.',
       amountColumns: [4, 5],
       columnAlign: ['center', 'center', 'center', 'left', 'right', 'right'],

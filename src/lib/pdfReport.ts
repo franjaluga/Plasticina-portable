@@ -205,7 +205,7 @@ interface DisplayBlock {
   rows: Array<{ cells: ReadonlyArray<PdfCell> }>;
 }
 
-function fechaDiaMesAnio(value: PdfCell): string {
+export function fechaDiaMesAnio(value: PdfCell): string {
   const texto = cellText(value).trim();
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(texto);
   if (iso) return `${iso[3].padStart(2, '0')}-${iso[2].padStart(2, '0')}-${iso[1]}`;

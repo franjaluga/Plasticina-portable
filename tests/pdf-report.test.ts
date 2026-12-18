@@ -228,7 +228,7 @@ describe('generación de PDF ultraligera', () => {
     expect(preparadas[indicesSubtotal[0] + 1]).toEqual(Array(6).fill('---'));
     expect(indicesSubtotal[1]).toBe(preparadas.length - 1);
 
-    const texto = textoPdf(buildPdfReport(preparadas, 'Asientos contables del sistema', {
+    const texto = textoPdf(buildPdfReport(preparadas, 'Libro diario 22-09-2026 - 23-09-2026', {
       amountColumns: [4, 5],
       alignRight: true,
       spanGroupRows: true,
@@ -282,7 +282,7 @@ describe('generación de PDF ultraligera', () => {
       [2, '2026-09-23', 'Gasto', 7, 'Cuadrado', '1010101', 'Caja', 0, 250000],
     ];
     const preparadas = prepararFilasLibroDiarioPdf(filas);
-    const texto = textoPdf(buildPdfReport(preparadas, 'Asientos contables del sistema', {
+    const texto = textoPdf(buildPdfReport(preparadas, 'Libro diario 22-09-2026 - 23-09-2026', {
       amountColumns: [4, 5],
       columnAlign: ['center', 'center', 'center', 'left', 'right', 'right'],
       groupBySeparator: true,
@@ -294,6 +294,7 @@ describe('generación de PDF ultraligera', () => {
       groupRowFont: 'F3',
     }));
     expect(texto).toContain('/MediaBox [0 0 595 842]');
+    expect(texto).toContain('(Libro diario 22-09-2026 - 23-09-2026)');
     expect(texto).toContain('(22-09-2026)');
     const [stream] = streamsPdf(texto);
     const ops = opsStream(stream);
@@ -324,7 +325,7 @@ describe('generación de PDF ultraligera', () => {
       filas.push(['22-09-2026', '', '3010100', 'Capital', 0, 100]);
       filas.push(['', '', '', 'Subtotal', 100, 100]);
     }
-    const texto = textoPdf(buildPdfReport(filas, 'Asientos contables del sistema', {
+    const texto = textoPdf(buildPdfReport(filas, 'Libro diario 22-09-2026 - 23-09-2026', {
       amountColumns: [4, 5],
       columnAlign: ['center', 'center', 'center', 'left', 'right', 'right'],
       groupBySeparator: true,

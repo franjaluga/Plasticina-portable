@@ -105,9 +105,13 @@ describe('paginación de asientos contables del sistema', () => {
     expect(container.textContent).not.toContain('Mostrando');
   });
 
-  async function nombreAlDescargarPdf(ruta: string): Promise<string> {
+  async function descargarPdf(ruta: string): Promise<{ nombre: string; texto: string }> {
     let nombre = '';
-    URL.createObjectURL = vi.fn(() => 'blob:capturado') as typeof URL.createObjectURL;
+    let blobCapturado: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      blobCapturado = blob;
+      return 'blob:capturado';
+    }) as typeof URL.createObjectURL;
     URL.revokeObjectURL = vi.fn() as typeof URL.revokeObjectURL;
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       nombre = this.download;
@@ -115,29 +119,45 @@ describe('paginación de asientos contables del sistema', () => {
     renderizar(ruta);
     fireEvent.click(await screen.findByRole('button', { name: 'Exportar PDF' }));
     await waitFor(() => expect(nombre).not.toBe(''));
-    return nombre;
+    const blob = blobCapturado as Blob | null;
+    if (!blob) throw new Error('No se capturó el PDF descargado');
+    const bytes = await new Promise<Uint8Array>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blob);
+    });
+    let texto = '';
+    for (let i = 0; i < bytes.length; i += 4096) {
+      texto += String.fromCharCode(...bytes.subarray(i, i + 4096));
+    }
+    return { nombre, texto };
   }
 
   it('el PDF se llama con el intervalo de fechas seguido de libro-diario', async () => {
     sembrarAsientos(1);
     const anio = Number((servicio.getSnapshot() as Snapshot).settings.workingYear);
-    const nombre = await nombreAlDescargarPdf(
+    const { nombre, texto } = await descargarPdf(
       `/accounting/system-journals?date_from=${anio}-01-01&date_to=${anio}-12-31`,
     );
     expect(nombre).toBe(`${anio}-01-01-${anio}-12-31-libro-diario.pdf`);
+    expect(texto).toContain(`(Libro diario 01-01-${anio} - 31-12-${anio})`);
   });
 
   it('el PDF usa solo la fecha existente y, sin fechas, solo libro-diario', async () => {
     sembrarAsientos(1);
     const anio = Number((servicio.getSnapshot() as Snapshot).settings.workingYear);
-    expect(await nombreAlDescargarPdf(`/accounting/system-journals?date_from=${anio}-01-01`)).toBe(
-      `${anio}-01-01-libro-diario.pdf`,
-    );
+    const { nombre, texto } = await descargarPdf(`/accounting/system-journals?date_from=${anio}-01-01`);
+    expect(nombre).toBe(`${anio}-01-01-libro-diario.pdf`);
+    expect(texto).toContain(`(Libro diario 01-01-${anio})`);
   });
 
   it('el PDF sin filtro de fechas se llama solo libro-diario', async () => {
     sembrarAsientos(1);
-    expect(await nombreAlDescargarPdf('/accounting/system-journals')).toBe('libro-diario.pdf');
+    const { nombre, texto } = await descargarPdf('/accounting/system-journals');
+    expect(nombre).toBe('libro-diario.pdf');
+    expect(texto).toContain('(Libro diario)');
+    expect(texto).not.toContain('(Libro diario ');
   });
 
   function sembrarAsientoRJ() {
