@@ -10,7 +10,6 @@ const MODULE_IDS = [
   'audit',
   'manual-journals',
   'system-journals',
-  'journal-book',
   'ledger',
   'payments',
   'niif-financial-position',

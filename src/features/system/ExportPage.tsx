@@ -40,9 +40,6 @@ export function ExportPage() {
     } else if (location.pathname === '/vc-documents/balance-tributario/export-csv') {
       kind = 'tax-balance';
       filename = 'balance-tributario.csv';
-    } else if (location.pathname === '/reports/journal-book/export-csv') {
-      kind = 'journal-book';
-      filename = 'libro-diario.csv';
     } else if (location.pathname === '/reports/cash-book/export-csv') {
       kind = 'cash-book';
       filename = 'libro-caja-14d.csv';

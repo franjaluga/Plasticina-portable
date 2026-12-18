@@ -56,13 +56,6 @@ const sections: HubSection[] = [
     description: 'Del registro cronológico a la clasificación por cuenta, y su control.',
     links: [
       {
-        title: 'Libro Diario',
-        description: 'Genera el libro diario contable por rango de fechas.',
-        href: '/reports/journal-book/context',
-        icon: 'book-open',
-        meta: 'Rango de fechas',
-      },
-      {
         title: 'Libro Mayor',
         description: 'Consulta detallada de movimientos, cargos y abonos por cuenta contable.',
         href: '/reports/ledger-context',

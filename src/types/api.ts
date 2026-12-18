@@ -491,7 +491,6 @@ export type CsvKind =
   | 'ledger'
   | 'documents'
   | 'journals'
-  | 'journal-book'
   | 'journal-import-template'
   | 'cash-book'
   | 'niif-financial-position'

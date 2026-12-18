@@ -10,7 +10,6 @@ export type AppModuleId =
   | 'audit'
   | 'manual-journals'
   | 'system-journals'
-  | 'journal-book'
   | 'ledger'
   | 'payments'
   | 'niif-financial-position'
@@ -142,14 +141,6 @@ export const MODULES: AppModuleDefinition[] = [
     description: 'Asientos generados desde documentos, con edición y exportación CSV.',
     routes: ['/accounting/system-journals'],
     routePatterns: [/^\/accounting\/journals\/\d+\/edit$/],
-    hub: true,
-  },
-  {
-    id: 'journal-book',
-    group: 'contabilidad',
-    label: 'Libro Diario',
-    description: 'Libro cronológico de asientos por rango de fechas.',
-    routes: ['/reports/journal-book'],
     hub: true,
   },
   {

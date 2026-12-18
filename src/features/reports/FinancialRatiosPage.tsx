@@ -80,6 +80,9 @@ export function FinancialRatiosPage() {
       filename: `ratios-financieros-${year}-${String(month).padStart(2, '0')}.pdf`,
       title: 'Ratios financieros',
       successMessage: 'PDF de ratios financieros generado correctamente.',
+      headerIndex: 4,
+      amountColumns: [3, ...years.map((_, index) => 4 + index)],
+      ratioFormatColumn: 2,
     }).catch(() => {});
   };
 

@@ -70,6 +70,8 @@ export function NiifFinancialPositionPage() {
       filename: `estado-situacion-financiera-${year}-${String(month).padStart(2, '0')}.pdf`,
       title: 'Estado de situación financiera',
       successMessage: 'PDF del estado de situación financiera generado correctamente.',
+      headerIndex: 4,
+      amountColumns: years.map((_, index) => index + 1),
     }).catch(() => {});
   };
 

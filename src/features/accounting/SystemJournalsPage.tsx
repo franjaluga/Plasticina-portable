@@ -81,9 +81,10 @@ export function SystemJournalsPage() {
 
   const owner = activeOwner(snapshot);
   const workingYear = Number(snapshot.settings.workingYear);
+  const hasDateFilter = Boolean(applied.date_from || applied.date_to);
   const rows = systemJournals(snapshot).filter((row) => {
     if (!owner || row.ownerId !== owner.id) return false;
-    if (row.year !== workingYear) return false;
+    if (!hasDateFilter && row.year !== workingYear) return false;
     if (entryFrom !== null && row.entryNumber < entryFrom) return false;
     if (entryTo !== null && row.entryNumber > entryTo) return false;
     if (applied.date_from && row.effectiveDate < applied.date_from) return false;
@@ -138,7 +139,16 @@ export function SystemJournalsPage() {
     {
       key: 'description',
       label: 'Glosa / Descripción',
-      render: (row) => <span title={row.description ?? ''}>{row.description || 'Asiento automatizado'}</span>,
+      render: (row) => (
+        <span title={row.description ?? ''}>
+          {row.description || 'Asiento automatizado'}
+          {row.imported ? (
+            <span className="ml-2 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+              Importado
+            </span>
+          ) : null}
+        </span>
+      ),
     },
     { key: 'entityRut', label: 'RUT', render: (row) => row.entityRut || 'N/A' },
     { key: 'documentTypeName', label: 'Tipo Documento', render: (row) => row.documentTypeName || 'Asiento Manual' },
@@ -209,6 +219,7 @@ export function SystemJournalsPage() {
       filename: 'asientos-sistema.pdf',
       title: 'Asientos contables del sistema',
       successMessage: 'PDF de asientos del sistema generado correctamente.',
+      amountColumns: [7, 8],
     }).catch(() => {});
   };
 

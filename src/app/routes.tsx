@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { AppShell } from './AppShell';
 import { NotFoundPage } from '../features/home/NotFoundPage';
 import { WelcomePage } from '../features/home/WelcomePage';
@@ -19,8 +19,6 @@ import { BalanceContextPage } from '../features/reports/BalanceContextPage';
 import { CashBookContextPage } from '../features/reports/CashBookContextPage';
 import { CashBookPage } from '../features/reports/CashBookPage';
 import { LedgerContextPage } from '../features/reports/LedgerContextPage';
-import { JournalBookContextPage } from '../features/reports/JournalBookContextPage';
-import { JournalBookPage } from '../features/reports/JournalBookPage';
 import { NiifErrContextPage } from '../features/reports/NiifErrContextPage';
 import { NiifErrMappingPage } from '../features/reports/NiifErrMappingPage';
 import { NiifEsfContextPage } from '../features/reports/NiifEsfContextPage';
@@ -60,6 +58,12 @@ import { LedgerPage } from '../features/accounting/LedgerPage';
 import { TemplatesIndexPage } from '../features/masters/TemplatesIndexPage';
 import { TemplatesEditPage } from '../features/masters/TemplatesEditPage';
 
+function SystemJournalsRedirect({ to }: { to: string }) {
+  const [searchParams] = useSearchParams();
+  const query = searchParams.toString();
+  return <Navigate replace to={query ? `${to}?${query}` : to} />;
+}
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -88,9 +92,9 @@ export function AppRoutes() {
         <Route path="/reports/income-statement" element={<NiifIncomeStatementPage />} />
         <Route path="/reports/financial-ratios/context" element={<FinancialRatiosContextPage />} />
         <Route path="/reports/financial-ratios" element={<FinancialRatiosPage />} />
-        <Route path="/reports/journal-book/context" element={<JournalBookContextPage />} />
-        <Route path="/reports/journal-book" element={<JournalBookPage />} />
-        <Route path="/reports/journal-book/export-csv" element={<ExportPage />} />
+        <Route path="/reports/journal-book/context" element={<SystemJournalsRedirect to="/accounting/system-journals" />} />
+        <Route path="/reports/journal-book" element={<SystemJournalsRedirect to="/accounting/system-journals" />} />
+        <Route path="/reports/journal-book/export-csv" element={<SystemJournalsRedirect to="/accounting/system-journals/export-csv" />} />
         <Route path="/reports/cash-book/context" element={<CashBookContextPage />} />
         <Route path="/reports/cash-book" element={<CashBookPage />} />
         <Route path="/reports/cash-book/export-csv" element={<ExportPage />} />

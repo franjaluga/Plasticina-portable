@@ -105,6 +105,51 @@ describe('paginación de asientos contables del sistema', () => {
     expect(container.textContent).not.toContain('Mostrando');
   });
 
+  function sembrarAsientoRJ() {
+    const anio = Number((servicio.getSnapshot() as Snapshot).settings.workingYear);
+    const csv = [
+      'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+      `1,22/09/${anio},Asiento RJ septiembre,1010101,Caja,1000,0`,
+      `1,22/09/${anio},Asiento RJ septiembre,3010100,Capital,0,1000`,
+    ].join('\n');
+    const preview = servicio.previewJournalImport({ text: csv, imported: true });
+    servicio.confirmJournalImport({ rows: preview.rows, imported: true });
+    servicio.setWorkingYear({ year: anio + 1 });
+    return anio;
+  }
+
+  it('muestra un asiento importado de otro año al filtrar por fecha de centralización', async () => {
+    const anio = sembrarAsientoRJ();
+    const { container } = renderizar(
+      `/accounting/system-journals?date_from=${anio}-01-01&date_to=${anio}-12-31`,
+    );
+
+    await screen.findByText(/Mostrando/);
+    expect(container.textContent).toContain('Mostrando 1–1 de 1 asiento');
+    expect(container.textContent).toContain('Asiento RJ septiembre');
+    expect(screen.getByText('Importado')).toBeDefined();
+  });
+
+  it('redirige la ruta del libro diario a asientos del sistema conservando el rango', async () => {
+    const anio = sembrarAsientoRJ();
+    const { container } = renderizar(
+      `/reports/journal-book?date_from=${anio}-01-01&date_to=${anio}-12-31`,
+    );
+
+    await screen.findByText(/Mostrando/);
+    expect(container.textContent).toContain('Asientos Contables del Sistema');
+    expect(container.textContent).toContain('Asiento RJ septiembre');
+    expect(screen.getByText('Importado')).toBeDefined();
+  });
+
+  it('mantiene el año de trabajo como alcance cuando no hay filtro de fechas', async () => {
+    sembrarAsientoRJ();
+    const { container } = renderizar('/accounting/system-journals');
+
+    await screen.findByText(/No se encontraron asientos contables/);
+    expect(container.textContent).not.toContain('Asiento RJ septiembre');
+  });
+
   it('filtra por tipo de documento usando el código doctype', async () => {
     const anio = Number((servicio.getSnapshot() as Snapshot).settings.workingYear);
     servicio.createDocument({

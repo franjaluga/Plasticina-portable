@@ -133,6 +133,8 @@ export function TaxBalancePage() {
       filename: `balance-tributario-${year}-${month}.pdf`,
       title: 'Balance tributario de 8 columnas',
       successMessage: 'PDF del balance tributario generado correctamente.',
+      headerIndex: 3,
+      amountColumns: [2, 3, 4, 5, 6, 7, 8, 9],
     }).catch(() => {});
   };
 

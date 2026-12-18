@@ -66,6 +66,8 @@ export function NiifIncomeStatementPage() {
       filename: `estado-resultados-${kind}-${year}-${String(month).padStart(2, '0')}.pdf`,
       title: kind === 'naturaleza' ? 'Estado de resultados por naturaleza' : 'Estado de resultados por función',
       successMessage: 'PDF del estado de resultados generado correctamente.',
+      headerIndex: 4,
+      amountColumns: years.map((_, index) => index + 1),
     }).catch(() => {});
   };
 

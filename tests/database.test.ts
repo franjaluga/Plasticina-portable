@@ -1031,64 +1031,6 @@ describe('servicio de base de datos', () => {
     expect(() => servicio.exportRows({ kind: 'desconocido' })).toThrow(/Tipo de exportación no soportado/);
   });
 
-  it('ordena el libro diario por fecha y luego por número de asiento', () => {
-    const anio = inicial.settings.workingYear;
-    const asiento = (fecha: string, descripcion: string) => servicio.createManualJournal({
-      date: fecha,
-      description: descripcion,
-      entries: [
-        { accountCode: '1010101', debit: 1000, credit: 0 },
-        { accountCode: '3010100', debit: 0, credit: 1000 },
-      ],
-    });
-    asiento(`${anio}-01-10`, 'Primero ingresado con fecha mayor');
-    asiento(`${anio}-01-05`, 'Retroactivo B');
-    asiento(`${anio}-01-05`, 'Retroactivo C');
-
-    const numerosEnOrden = (filas: unknown[][]): number[] => {
-      const orden: number[] = [];
-      for (const fila of filas) {
-        const nro = Number(fila[0]);
-        if (orden[orden.length - 1] !== nro) orden.push(nro);
-      }
-      return orden;
-    };
-
-    const filas = servicio.exportRows({ kind: 'journal-book', params: {} }) as unknown[][];
-    expect(numerosEnOrden(filas.slice(1))).toEqual([2, 3, 1]);
-
-    const texto = servicio.exportCsv({ kind: 'journal-book', params: {} }) as string;
-    const lineas = texto.replace(/^\uFEFF/, '').split('\r\n').slice(1);
-    expect(numerosEnOrden(lineas.map((linea) => linea.split(';')))).toEqual([2, 3, 1]);
-  });
-
-  it('filtra el libro diario por rango de fechas inclusivo', () => {
-    const anio = inicial.settings.workingYear;
-    const asiento = (fecha: string, descripcion: string) => servicio.createManualJournal({
-      date: fecha,
-      description: descripcion,
-      entries: [
-        { accountCode: '1010101', debit: 1000, credit: 0 },
-        { accountCode: '3010100', debit: 0, credit: 1000 },
-      ],
-    });
-    asiento(`${anio}-01-05`, 'FUERA antes');
-    asiento(`${anio}-01-10`, 'DENTRO inicio');
-    asiento(`${anio}-01-15`, 'DENTRO medio');
-    asiento(`${anio}-01-20`, 'DENTRO fin');
-    asiento(`${anio}-01-25`, 'FUERA despues');
-
-    const params = { date_from: `${anio}-01-10`, date_to: `${anio}-01-20` };
-    const glosas = (filas: unknown[][]) => [...new Set(filas.slice(1).map((fila) => fila[2]))];
-    expect(glosas(servicio.exportRows({ kind: 'journal-book', params }))).toEqual([
-      'DENTRO inicio', 'DENTRO medio', 'DENTRO fin',
-    ]);
-    const texto = servicio.exportCsv({ kind: 'journal-book', params }) as string;
-    expect(texto).toContain('DENTRO medio');
-    expect(texto).not.toContain('FUERA antes');
-    expect(texto).not.toContain('FUERA despues');
-  });
-
   it('exporta el libro mayor fila a fila con saldo acumulado y totales', () => {
     const anio = inicial.settings.workingYear;
     const movimiento = (fecha: string, descripcion: string, debeCaja: number, haberCaja: number) => servicio.createManualJournal({
@@ -1452,7 +1394,28 @@ describe('servicio de base de datos', () => {
     expect(nuevo?.imported).toBe(false);
   });
 
-  it('el CSV del libro diario no exporta el atributo imported', () => {
+  it('exporta asientos importados de otro año cuando se filtra por fecha de centralización', () => {
+    const anio = inicial.settings.workingYear;
+    const csv = [
+      'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
+      `1,22/09/${anio},Asiento RJ septiembre,1010101,Caja,1000,0`,
+      `1,22/09/${anio},Asiento RJ septiembre,3010100,Capital,0,1000`,
+    ].join('\n');
+    const preview = servicio.previewJournalImport({ text: csv, imported: true }) as any;
+    servicio.confirmJournalImport({ rows: preview.rows, imported: true });
+    servicio.setWorkingYear({ year: anio + 1 });
+
+    const sinFiltro = servicio.exportCsv({ kind: 'system-journals', params: {} }) as string;
+    expect(sinFiltro).not.toContain('Asiento RJ septiembre');
+
+    const filtrado = servicio.exportCsv({
+      kind: 'system-journals',
+      params: { date_from: `${anio}-01-01`, date_to: `${anio}-12-31` },
+    }) as string;
+    expect(filtrado).toContain('Asiento RJ septiembre');
+  });
+
+  it('el CSV de asientos del sistema no exporta el atributo imported', () => {
     const anio = inicial.settings.workingYear;
     const csv = [
       'N° Asiento,Fecha,Glosa / Descripción,Código Cuenta,Nombre Cuenta,Debe,Haber',
@@ -1462,8 +1425,8 @@ describe('servicio de base de datos', () => {
     const preview = servicio.previewJournalImport({ text: csv }) as any;
     servicio.confirmJournalImport({ rows: preview.rows, imported: true });
 
-    const libro = servicio.exportCsv({ kind: 'journal-book' }) as string;
-    expect(libro.split('\r\n')[0]).toBe('\uFEFFN° Asiento;Fecha;Glosa / Descripción;Código Cuenta;Nombre Cuenta;Debe;Haber');
+    const libro = servicio.exportCsv({ kind: 'system-journals' }) as string;
+    expect(libro.split('\r\n')[0]).toBe('\uFEFFAsiento ID;Fecha;Glosa;Doc V/C ID;Estado;Codigo Cuenta;Componente;Debe;Haber');
     expect(libro).not.toContain('Importado');
     expect(libro).not.toContain('imported');
   });

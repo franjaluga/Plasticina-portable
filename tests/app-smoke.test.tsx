@@ -994,7 +994,7 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('Comprobación tributaria');
     expect(container.textContent).toContain('Especiales Financieros');
     expect(container.textContent).toContain('Especiales Tributarios');
-    expect(container.textContent).toContain('Libro Diario');
+    expect(container.textContent).not.toContain('Libro Diario');
     expect(container.textContent).toContain('Libro Mayor');
     expect(container.textContent).toContain('Libro de Caja 14D');
     expect(container.textContent).toContain('Libro de Compras y Ventas');
@@ -1007,7 +1007,6 @@ describe('recorrido de vistas de la aplicación', () => {
     const texto = container.textContent ?? '';
     const orden = [
       'Cobros y pagos',
-      'Libro Diario',
       'Libro Mayor',
       'Libro de Compras y Ventas',
       'Asientos del Sistema',
@@ -1090,11 +1089,13 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).not.toContain('Actualizar Asiento');
   });
 
-  it('ofrece Exportar PDF junto al CSV en el libro diario', async () => {
+  it('redirige el libro diario a asientos del sistema conservando el rango', async () => {
     const anio = servicio.getSnapshot().settings.workingYear;
     const { container } = renderizar(`/reports/journal-book?date_from=${anio}-01-01&date_to=${anio}-12-31`);
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Exportar PDF' })).toBeTruthy());
+    expect(container.textContent).toContain('Asientos Contables del Sistema');
     expect(container.textContent).toContain('Exportar CSV');
+    expect(container.textContent).not.toContain('Libro Diario Contable');
   });
 });

@@ -10,8 +10,6 @@ const ROW_H = 11;
 const HEADER_H = 15;
 const CHAR_W = 0.52;
 const BOTTOM_LIMIT = MARGIN + 14;
-const JOURNAL_GAP = 6;
-const JOURNAL_LINE_PAD = 3;
 
 const CHAR_MAP: Record<string, string> = {
   '\u00A0': ' ',
@@ -53,9 +51,49 @@ function journalAmountText(value: PdfCell): string {
   return typeof value === 'number' ? thousandsFormatter.format(value) : cellText(value);
 }
 
-function displayText(value: PdfCell, colIndex: number, grouped: boolean, amountColumns?: number[]): string {
-  const esMonto = (grouped && (colIndex === 5 || colIndex === 6)) || amountColumns?.includes(colIndex) === true;
-  return esMonto ? journalAmountText(value) : cellText(value);
+const fixedFormatters = new Map<number, Intl.NumberFormat>();
+
+function fixedFormatter(decimals: number): Intl.NumberFormat {
+  let formatter = fixedFormatters.get(decimals);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('es-CL', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    fixedFormatters.set(decimals, formatter);
+  }
+  return formatter;
+}
+
+const RATIO_FORMATS = new Set(['porcentaje', 'dinero', 'dias', 'veces']);
+
+function ratioFormatOf(
+  row: ReadonlyArray<PdfCell> | undefined,
+  ratioFormatColumn?: number,
+): string | null {
+  if (ratioFormatColumn === undefined || !row) return null;
+  const label = cellText(row[ratioFormatColumn]).trim();
+  return RATIO_FORMATS.has(label) ? label : null;
+}
+
+function ratioAmountText(value: number, formato: string): string {
+  if (formato === 'porcentaje') return `${fixedFormatter(2).format(value * 100)}%`;
+  if (formato === 'dinero') return `$${fixedFormatter(0).format(value)}`;
+  if (formato === 'dias') return fixedFormatter(1).format(value);
+  return fixedFormatter(2).format(value);
+}
+
+function displayText(
+  value: PdfCell,
+  colIndex: number,
+  row: ReadonlyArray<PdfCell> | undefined,
+  amountColumns?: number[],
+  ratioFormatColumn?: number,
+): string {
+  const esMonto = amountColumns?.includes(colIndex) === true;
+  if (!esMonto || typeof value !== 'number') return cellText(value);
+  const formato = ratioFormatOf(row, ratioFormatColumn);
+  return formato ? ratioAmountText(value, formato) : journalAmountText(value);
 }
 
 function esTextoNumerico(texto: string): boolean {
@@ -84,10 +122,10 @@ function textOp(font: string, size: number, x: number, y: number, text: string):
 function columnWidths(
   rows: ReadonlyArray<ReadonlyArray<PdfCell>>,
   cols: number,
-  grouped: boolean,
   usableW: number,
   protectedCols: boolean[],
   amountColumns?: number[],
+  ratioFormatColumn?: number,
 ): number[] {
   const widths = Array.from({ length: cols }, () => 0);
   const textWeights: Array<{ index: number; weight: number }> = [];
@@ -98,7 +136,7 @@ function columnWidths(
       for (let r = 1; r < rows.length; r += 1) {
         const value = rows[r]?.[i];
         if (esCeldaProtegida(value)) {
-          maxPt = Math.max(maxPt, displayText(value, i, grouped, amountColumns).length * BODY_FONT * 0.56);
+          maxPt = Math.max(maxPt, displayText(value, i, rows[r], amountColumns, ratioFormatColumn).length * BODY_FONT * 0.56);
         }
       }
       widths[i] = maxPt + 6;
@@ -161,51 +199,15 @@ function protectedColumns(rows: ReadonlyArray<ReadonlyArray<PdfCell>>, cols: num
   return flags;
 }
 
-interface DisplayRow {
-  cells: ReadonlyArray<PdfCell>;
-  bold?: boolean;
-}
-
 interface DisplayBlock {
-  rows: DisplayRow[];
-}
-
-function journalBlocks(dataRows: ReadonlyArray<ReadonlyArray<PdfCell>>): DisplayBlock[] {
-  const blocks: DisplayBlock[] = [];
-  let current: Array<ReadonlyArray<PdfCell>> = [];
-  let key = '';
-  let debe = 0;
-  let haber = 0;
-  const flush = () => {
-    if (current.length === 0) return;
-    const numero = cellText(current[0][0]);
-    blocks.push({
-      rows: [
-        ...current.map((cells) => ({ cells })),
-        { cells: ['', '', `Subtotal asiento N° ${numero}`, '', '', debe, haber], bold: true },
-      ],
-    });
-    current = [];
-    key = '';
-    debe = 0;
-    haber = 0;
-  };
-  for (const row of dataRows) {
-    const rowKey = [0, 1, 2].map((i) => cellText(row[i])).join('\u0001');
-    if (current.length > 0 && rowKey !== key) flush();
-    key = rowKey;
-    current.push(row);
-    debe += Number(row[5]) || 0;
-    haber += Number(row[6]) || 0;
-  }
-  flush();
-  return blocks;
+  rows: Array<{ cells: ReadonlyArray<PdfCell> }>;
 }
 
 export interface BuildPdfOptions {
-  groupJournals?: boolean;
   orientation?: 'portrait' | 'landscape';
   amountColumns?: number[];
+  headerIndex?: number;
+  ratioFormatColumn?: number;
 }
 
 export function buildPdfReport(
@@ -213,22 +215,28 @@ export function buildPdfReport(
   title: string,
   options?: BuildPdfOptions,
 ): Uint8Array {
-  const header = rows[0] ?? [];
+  const headerIndex = Math.max(0, Math.min(options?.headerIndex ?? 0, Math.max(0, rows.length - 1)));
+  const header = rows[headerIndex] ?? [];
   const cols = Math.max(1, header.length);
-  const grouped = options?.groupJournals ?? false;
   const amountColumns = options?.amountColumns;
+  const ratioFormatColumn = options?.ratioFormatColumn;
   const portrait = options?.orientation === 'portrait';
   const pageW = portrait ? 595 : 842;
   const pageH = portrait ? 842 : 595;
   const usableW = pageW - MARGIN * 2;
-  const dataRows = rows.slice(1);
-  const blocks: DisplayBlock[] = grouped
-    ? journalBlocks(dataRows)
-    : dataRows.map((cells) => ({ rows: [{ cells }] }));
+  const preambleSource = rows.slice(0, headerIndex);
+  const preambleRows = preambleSource.length > 0 && (preambleSource[0]?.length ?? 0) === 1
+    ? preambleSource.slice(1)
+    : preambleSource;
+  const preamble = preambleRows
+    .map((row) => row.map((cell) => cellText(cell)).filter((text) => text.trim() !== '').join(' \xb7 '))
+    .filter((text) => text.trim() !== '');
+  const dataRows = rows.slice(headerIndex + 1);
+  const blocks: DisplayBlock[] = dataRows.map((cells) => ({ rows: [{ cells }] }));
   const widthRows = [header, ...blocks.flatMap((block) => block.rows.map((row) => row.cells))];
   const numeric = numericColumns(widthRows, cols);
   const protectedCols = protectedColumns(widthRows, cols);
-  const widths = columnWidths(widthRows, cols, grouped, usableW, protectedCols, amountColumns);
+  const widths = columnWidths(widthRows, cols, usableW, protectedCols, amountColumns, ratioFormatColumn);
   const starts: number[] = [];
   widths.reduce((acc, w) => {
     starts.push(acc);
@@ -245,7 +253,11 @@ export function buildPdfReport(
     if (first) {
       stream += textOp('F2', 13, MARGIN, y - 13, title);
       stream += textOp('F1', 8, MARGIN, y - 29, `Generado el ${date(today())}`);
-      y -= 37;
+      const fit = Math.max(1, Math.floor((usableW - 6) / (8 * CHAR_W)));
+      preamble.forEach((line, index) => {
+        stream += textOp('F1', 8, MARGIN, y - 45 - index * 13, truncate(line, fit));
+      });
+      y -= 37 + preamble.length * 13;
     }
     stream += `0.92 g ${num(MARGIN)} ${num(y - HEADER_H)} ${num(usableW)} ${HEADER_H} re f 0 g\n`;
     for (let i = 0; i < cols; i += 1) {
@@ -262,16 +274,15 @@ export function buildPdfReport(
     stream = '';
     cursor = headerBlock(false, top);
   };
-  const maxBlockRows = Math.floor(
-    (top - HEADER_H - BOTTOM_LIMIT - (grouped ? JOURNAL_LINE_PAD * 3 : 0)) / ROW_H,
-  );
+  const maxBlockRows = Math.floor((top - HEADER_H - BOTTOM_LIMIT) / ROW_H);
   const hLine = (y: number) => {
     stream += `0.8 g 0.5 w ${num(MARGIN)} ${num(y)} m ${num(MARGIN + usableW)} ${num(y)} l S 0 g\n`;
   };
 
-  const drawRow = (row: DisplayRow) => {
+  const drawRow = (row: { cells: ReadonlyArray<PdfCell> }) => {
     const cells = Array.from({ length: cols }, (_, i) => row.cells[i]);
-    const texts = cells.map((c, i) => displayText(c, i, grouped, amountColumns));
+    const texts = cells.map((c, i) => displayText(c, i, row.cells, amountColumns, ratioFormatColumn));
+    const formatoRatio = ratioFormatOf(row.cells, ratioFormatColumn);
     const isSeparator = texts.every((t) => t.trim() === '---');
     const isGroup = texts[0].trim() !== '' && texts.slice(1).every((t) => t.trim() === '');
     const baseline = cursor - 8;
@@ -279,13 +290,13 @@ export function buildPdfReport(
       hLine(baseline + 3);
     } else {
       for (let i = 0; i < cols; i += 1) {
-        const colMonto = (grouped && (i === 5 || i === 6)) || amountColumns?.includes(i) === true;
-        if (colMonto && (cells[i] === 0 || cells[i] === '0')) continue;
+        const colMonto = amountColumns?.includes(i) === true;
+        if (colMonto && !formatoRatio && (cells[i] === 0 || cells[i] === '0')) continue;
         const fit = Math.max(1, Math.floor((widths[i] - 6) / (BODY_FONT * CHAR_W)));
         const protegida = esCeldaProtegida(cells[i]);
         const text = protegida ? texts[i] : truncate(texts[i], fit);
         if (!text) continue;
-        const font = row.bold || (isGroup && i === 0) ? 'F2' : 'F1';
+        const font = isGroup && i === 0 ? 'F2' : 'F1';
         let size = BODY_FONT;
         if (protegida) {
           const availPt = Math.max(widths[i] - 6, 1);
@@ -300,42 +311,16 @@ export function buildPdfReport(
     cursor -= ROW_H;
   };
 
-  blocks.forEach((block, blockIndex) => {
-    const blockH = block.rows.length * ROW_H + (grouped ? JOURNAL_LINE_PAD * 3 : 0);
-    const drawBlockRow = (row: DisplayRow, rowIndex: number) => {
-      const esSubtotal = grouped && rowIndex === block.rows.length - 1;
-      if (esSubtotal) {
-        cursor -= JOURNAL_LINE_PAD;
-        hLine(cursor + JOURNAL_LINE_PAD / 2);
-      }
-      drawRow(row);
-      if (esSubtotal) {
-        cursor -= JOURNAL_LINE_PAD;
-        hLine(cursor + JOURNAL_LINE_PAD / 2);
-      }
-    };
+  blocks.forEach((block) => {
+    const blockH = block.rows.length * ROW_H;
     if (block.rows.length <= maxBlockRows) {
       if (cursor - blockH < BOTTOM_LIMIT) newPage();
-      if (grouped) {
-        cursor -= JOURNAL_LINE_PAD;
-        hLine(cursor + JOURNAL_LINE_PAD / 2);
-      }
-      block.rows.forEach(drawBlockRow);
+      block.rows.forEach(drawRow);
     } else {
-      if (grouped) {
-        if (cursor - ROW_H - JOURNAL_LINE_PAD < BOTTOM_LIMIT) newPage();
-        cursor -= JOURNAL_LINE_PAD;
-        hLine(cursor + JOURNAL_LINE_PAD / 2);
-      }
-      block.rows.forEach((row, rowIndex) => {
-        const extra = grouped && rowIndex === block.rows.length - 1 ? JOURNAL_LINE_PAD : 0;
-        if (cursor - ROW_H - extra < BOTTOM_LIMIT) newPage();
-        drawBlockRow(row, rowIndex);
+      block.rows.forEach((row) => {
+        if (cursor - ROW_H < BOTTOM_LIMIT) newPage();
+        drawRow(row);
       });
-    }
-    if (grouped && blockIndex < blocks.length - 1) {
-      if (cursor - JOURNAL_GAP < BOTTOM_LIMIT) newPage();
-      else cursor -= JOURNAL_GAP;
     }
   });
   if (blocks.length === 0) {
@@ -389,9 +374,10 @@ export interface PdfExportRequest {
   filename: string;
   title: string;
   successMessage?: string;
-  groupJournals?: boolean;
   orientation?: 'portrait' | 'landscape';
   amountColumns?: number[];
+  headerIndex?: number;
+  ratioFormatColumn?: number;
 }
 
 type RunExportRows = (
@@ -408,9 +394,10 @@ export async function exportPdfReport(
 ): Promise<void> {
   const rows = await run('exportRows', { kind: request.kind, params: request.params });
   const bytes = buildPdfReport(rows, request.title, {
-    groupJournals: request.groupJournals,
     orientation: request.orientation,
     amountColumns: request.amountColumns,
+    headerIndex: request.headerIndex,
+    ratioFormatColumn: request.ratioFormatColumn,
   });
   const blob = new Blob([bytes], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);

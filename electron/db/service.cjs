@@ -3842,9 +3842,12 @@ function createService(db) {
     const documentTypeId = documentTypeRaw === null || documentTypeRaw === '' ? null : Number(documentTypeRaw);
     const rut = String(param(params, ['rut'], '')).toLowerCase();
     const folioRef = String(param(params, ['folioRef', 'folio_ref'], '')).trim().toLowerCase();
+    const hasDateRange = Boolean(dateFrom || dateTo);
+    const explicitYear = param(params, ['year'], null);
+    const effectiveYear = explicitYear !== null ? year : (hasDateRange ? null : year);
     return snap.journals
       .filter((journal) => journal.ownerId === owner.id)
-      .filter((journal) => Number.isInteger(year) ? journal.year === year : true)
+      .filter((journal) => Number.isInteger(effectiveYear) ? journal.year === effectiveYear : true)
       .filter((journal) => journal.entryNumber >= entryFrom && journal.entryNumber <= entryTo)
       .filter((journal) => {
         const date = closingDate(journal, snap);
@@ -3917,34 +3920,6 @@ function createService(db) {
         journal.vcDocumentId || journal.refDocPayed || '',
       ]);
     });
-    return rows;
-  }
-
-  function journalBookRows(snap, params) {
-    const owner = activeOwnerFrom(snap);
-    const dateFrom = String(param(params, ['dateFrom', 'date_from'], ''));
-    const dateTo = String(param(params, ['dateTo', 'date_to'], ''));
-    const rows = [['N° Asiento', 'Fecha', 'Glosa / Descripción', 'Código Cuenta', 'Nombre Cuenta', 'Debe', 'Haber']];
-    if (!owner) return rows;
-    snap.journals
-      .filter((journal) => journal.ownerId === owner.id)
-      .filter((journal) => (dateFrom ? journal.date >= dateFrom : true))
-      .filter((journal) => (dateTo ? journal.date <= dateTo : true))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.entryNumber - b.entryNumber || a.id - b.id)
-      .forEach((journal) => {
-        const entries = snap.journalEntries.filter((entry) => entry.journalId === journal.id);
-        entries.forEach((entry) => {
-          rows.push([
-            journal.entryNumber,
-            utils.formatDate(journal.date),
-            journal.description || 'Sin descripción',
-            entry.accountCode,
-            accountName(snap, owner.id, entry.accountCode),
-            entry.debit,
-            entry.credit,
-          ]);
-        });
-      });
     return rows;
   }
 
@@ -5172,9 +5147,6 @@ function createService(db) {
         break;
       case 'journals':
         rows = journalRows(snap, source.params);
-        break;
-      case 'journal-book':
-        rows = journalBookRows(snap, source.params);
         break;
       case 'journal-import-template':
         rows = journalImportTemplateRows(snap);

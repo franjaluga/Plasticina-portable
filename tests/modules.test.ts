@@ -133,11 +133,11 @@ describe('persistencia de módulos', () => {
 
   it('conserva la selección en las copias JSON', () => {
     const servicio = createService(createDatabase(':memory:'));
-    servicio.setEnabledModules({ modules: ['documents', 'journal-book'] });
+    servicio.setEnabledModules({ modules: ['documents', 'ledger'] });
     const texto = servicio.exportJson();
     servicio.setEnabledModules({ modules: ['payments'] });
 
     const importado = servicio.importJson({ text: texto });
-    expect(importado.settings.enabledModules).toEqual(['documents', 'journal-book']);
+    expect(importado.settings.enabledModules).toEqual(['documents', 'ledger']);
   });
 });
