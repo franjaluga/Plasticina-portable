@@ -70,7 +70,7 @@ const sections: HubSection[] = [
         meta: 'Mes/año · Compras o ventas',
       },
       {
-        title: 'Asientos del Sistema',
+        title: 'Libro diario (asientos del sistema)',
         description: 'Consulta, filtros y exportación CSV de los asientos contables del sistema.',
         href: '/accounting/system-journals',
         icon: 'queue-list',

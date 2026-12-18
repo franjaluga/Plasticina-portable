@@ -3,6 +3,8 @@ import { date, today } from './format';
 
 export type PdfCell = string | number | null | undefined;
 
+export type PdfColumnAlign = 'left' | 'center' | 'right';
+
 const MARGIN = 36;
 const BODY_FONT = 7.5;
 const HEADER_FONT = 8;
@@ -203,11 +205,59 @@ interface DisplayBlock {
   rows: Array<{ cells: ReadonlyArray<PdfCell> }>;
 }
 
+export function prepararFilasLibroDiarioPdf(
+  rows: ReadonlyArray<ReadonlyArray<PdfCell>>,
+): Array<Array<PdfCell>> {
+  if (rows.length === 0) return [];
+  const sinEstado = (row: ReadonlyArray<PdfCell>): Array<PdfCell> => [
+    row[0] ?? '',
+    row[1] ?? '',
+    row[2] ?? '',
+    row[3] ?? '',
+    row[5] ?? '',
+    row[6] ?? '',
+    row[7] ?? '',
+    row[8] ?? '',
+  ];
+  const resultado: Array<Array<PdfCell>> = [
+    ['N° Asiento', 'Fecha', 'Glosa', 'Doc Ref', 'Cód. Cta.', 'Cuenta contable', 'Debe', 'Haber'],
+  ];
+  let debe = 0;
+  let haber = 0;
+  let enGrupo = false;
+  const cerrarGrupo = () => {
+    if (!enGrupo) return;
+    resultado.push(['', '', 'Subtotal', '', '', '', debe, haber]);
+    debe = 0;
+    haber = 0;
+    enGrupo = false;
+  };
+  for (const row of rows.slice(1)) {
+    const textos = row.map((cell) => cellText(cell));
+    if (textos.length > 0 && textos.every((text) => text.trim() === '---')) {
+      cerrarGrupo();
+      resultado.push(Array.from({ length: 8 }, () => '---'));
+      continue;
+    }
+    resultado.push(sinEstado(row));
+    enGrupo = true;
+    debe += Number(row[7]) || 0;
+    haber += Number(row[8]) || 0;
+  }
+  cerrarGrupo();
+  return resultado;
+}
+
 export interface BuildPdfOptions {
   orientation?: 'portrait' | 'landscape';
   amountColumns?: number[];
   headerIndex?: number;
   ratioFormatColumn?: number;
+  alignRight?: boolean;
+  columnAlign?: Array<PdfColumnAlign>;
+  groupBySeparator?: boolean;
+  blockSpacingRows?: number;
+  delimitedRowLabel?: string;
 }
 
 export function buildPdfReport(
@@ -220,6 +270,13 @@ export function buildPdfReport(
   const cols = Math.max(1, header.length);
   const amountColumns = options?.amountColumns;
   const ratioFormatColumn = options?.ratioFormatColumn;
+  const alignRight = options?.alignRight === true;
+  const columnAlign = options?.columnAlign;
+  const delimitedRowLabel = options?.delimitedRowLabel;
+  const groupBySeparator = options?.groupBySeparator === true;
+  const blockSpacingRows = groupBySeparator
+    ? Math.max(0, Math.floor(options?.blockSpacingRows ?? 0))
+    : 0;
   const portrait = options?.orientation === 'portrait';
   const pageW = portrait ? 595 : 842;
   const pageH = portrait ? 842 : 595;
@@ -232,7 +289,24 @@ export function buildPdfReport(
     .map((row) => row.map((cell) => cellText(cell)).filter((text) => text.trim() !== '').join(' \xb7 '))
     .filter((text) => text.trim() !== '');
   const dataRows = rows.slice(headerIndex + 1);
-  const blocks: DisplayBlock[] = dataRows.map((cells) => ({ rows: [{ cells }] }));
+  const esFilaSeparadora = (cells: ReadonlyArray<PdfCell>): boolean =>
+    cells.length > 0 && cells.map((cell) => cellText(cell)).every((text) => text.trim() === '---');
+  let blocks: DisplayBlock[];
+  if (groupBySeparator) {
+    blocks = [];
+    let actual: Array<ReadonlyArray<PdfCell>> = [];
+    for (const cells of dataRows) {
+      if (esFilaSeparadora(cells)) {
+        if (actual.length > 0) blocks.push({ rows: actual.map((celdas) => ({ cells: celdas })) });
+        actual = [];
+        continue;
+      }
+      actual.push(cells);
+    }
+    if (actual.length > 0) blocks.push({ rows: actual.map((celdas) => ({ cells: celdas })) });
+  } else {
+    blocks = dataRows.map((cells) => ({ rows: [{ cells }] }));
+  }
   const widthRows = [header, ...blocks.flatMap((block) => block.rows.map((row) => row.cells))];
   const numeric = numericColumns(widthRows, cols);
   const protectedCols = protectedColumns(widthRows, cols);
@@ -262,7 +336,12 @@ export function buildPdfReport(
     stream += `0.92 g ${num(MARGIN)} ${num(y - HEADER_H)} ${num(usableW)} ${HEADER_H} re f 0 g\n`;
     for (let i = 0; i < cols; i += 1) {
       const text = truncate(cellText(header[i]), Math.max(1, Math.floor((widths[i] - 6) / (HEADER_FONT * CHAR_W))));
-      if (text) stream += textOp('F2', HEADER_FONT, starts[i] + 3, y - 11, text);
+      if (!text) continue;
+      let x = starts[i] + 3;
+      const textW = text.length * HEADER_FONT * 0.56;
+      if (columnAlign?.[i] === 'right') x = starts[i] + widths[i] - 3 - textW;
+      else if (columnAlign?.[i] === 'center') x = starts[i] + (widths[i] - textW) / 2;
+      stream += textOp('F2', HEADER_FONT, x, y - 11, text);
     }
     return y - HEADER_H;
   };
@@ -285,10 +364,16 @@ export function buildPdfReport(
     const formatoRatio = ratioFormatOf(row.cells, ratioFormatColumn);
     const isSeparator = texts.every((t) => t.trim() === '---');
     const isGroup = texts[0].trim() !== '' && texts.slice(1).every((t) => t.trim() === '');
+    const isDelimited =
+      delimitedRowLabel !== undefined && texts.some((t) => t.trim() === delimitedRowLabel);
     const baseline = cursor - 8;
     if (isSeparator) {
       hLine(baseline + 3);
     } else {
+      if (isDelimited) {
+        hLine(baseline + 6);
+        hLine(baseline - 3);
+      }
       for (let i = 0; i < cols; i += 1) {
         const colMonto = amountColumns?.includes(i) === true;
         if (colMonto && !formatoRatio && (cells[i] === 0 || cells[i] === '0')) continue;
@@ -296,7 +381,7 @@ export function buildPdfReport(
         const protegida = esCeldaProtegida(cells[i]);
         const text = protegida ? texts[i] : truncate(texts[i], fit);
         if (!text) continue;
-        const font = isGroup && i === 0 ? 'F2' : 'F1';
+        const font = isDelimited || (isGroup && i === 0) ? 'F2' : 'F1';
         let size = BODY_FONT;
         if (protegida) {
           const availPt = Math.max(widths[i] - 6, 1);
@@ -304,23 +389,29 @@ export function buildPdfReport(
           if (neededPt > availPt) size = Math.max(4.5, availPt / (text.length * 0.56));
         }
         let x = starts[i] + 3;
-        if (numeric[i]) x = starts[i] + widths[i] - 3 - text.length * size * 0.56;
+        const align = columnAlign?.[i] ?? (alignRight || numeric[i] ? 'right' : 'left');
+        const textW = text.length * size * 0.56;
+        if (align === 'right') x = starts[i] + widths[i] - 3 - textW;
+        else if (align === 'center') x = starts[i] + (widths[i] - textW) / 2;
         stream += textOp(font, size, x, baseline, text);
       }
     }
     cursor -= ROW_H;
   };
 
-  blocks.forEach((block) => {
-    const blockH = block.rows.length * ROW_H;
+  blocks.forEach((block, blockIndex) => {
+    const spacingH = blockIndex < blocks.length - 1 ? blockSpacingRows * ROW_H : 0;
+    const blockH = block.rows.length * ROW_H + spacingH;
     if (block.rows.length <= maxBlockRows) {
       if (cursor - blockH < BOTTOM_LIMIT) newPage();
       block.rows.forEach(drawRow);
+      cursor -= spacingH;
     } else {
       block.rows.forEach((row) => {
         if (cursor - ROW_H < BOTTOM_LIMIT) newPage();
         drawRow(row);
       });
+      cursor -= spacingH;
     }
   });
   if (blocks.length === 0) {
@@ -378,6 +469,12 @@ export interface PdfExportRequest {
   amountColumns?: number[];
   headerIndex?: number;
   ratioFormatColumn?: number;
+  alignRight?: boolean;
+  columnAlign?: Array<PdfColumnAlign>;
+  groupBySeparator?: boolean;
+  blockSpacingRows?: number;
+  delimitedRowLabel?: string;
+  transformRows?: (rows: ExportRows) => ReadonlyArray<ReadonlyArray<PdfCell>>;
 }
 
 type RunExportRows = (
@@ -392,12 +489,18 @@ export async function exportPdfReport(
   flash: Flash,
   request: PdfExportRequest,
 ): Promise<void> {
-  const rows = await run('exportRows', { kind: request.kind, params: request.params });
+  const filasCrudas = await run('exportRows', { kind: request.kind, params: request.params });
+  const rows = request.transformRows ? request.transformRows(filasCrudas) : filasCrudas;
   const bytes = buildPdfReport(rows, request.title, {
     orientation: request.orientation,
     amountColumns: request.amountColumns,
     headerIndex: request.headerIndex,
     ratioFormatColumn: request.ratioFormatColumn,
+    alignRight: request.alignRight,
+    columnAlign: request.columnAlign,
+    groupBySeparator: request.groupBySeparator,
+    blockSpacingRows: request.blockSpacingRows,
+    delimitedRowLabel: request.delimitedRowLabel,
   });
   const blob = new Blob([bytes], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);

@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { buildPdfReport } from '../src/lib/pdfReport';
+import { buildPdfReport, prepararFilasLibroDiarioPdf } from '../src/lib/pdfReport';
 
 const requireDesdeAqui = createRequire(import.meta.url);
 const { createDatabase } = requireDesdeAqui('../electron/db/connection.cjs') as {
@@ -22,14 +22,26 @@ function streamsPdf(texto: string): string[] {
   return [...texto.matchAll(/stream\n([\s\S]*?)endstream/g)].map((m) => m[1]);
 }
 
-function opsStream(stream: string): Array<{ y: number; texto: string }> {
-  const ops: Array<{ y: number; texto: string }> = [];
+function opsStream(stream: string): Array<{ font: string; x: number; y: number; texto: string }> {
+  const ops: Array<{ font: string; x: number; y: number; texto: string }> = [];
   for (const linea of stream.split('\n')) {
-    const y = /1 0 0 1 [\d.]+ ([\d.]+) Tm/.exec(linea)?.[1];
+    const posicion = /BT \/(\w+) [\d.]+ Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm/.exec(linea);
     const texto = /\((.*)\) Tj/.exec(linea)?.[1];
-    if (y !== undefined && texto !== undefined) ops.push({ y: Number(y), texto });
+    if (posicion !== null && texto !== undefined) {
+      ops.push({ font: posicion[1], x: Number(posicion[2]), y: Number(posicion[3]), texto });
+    }
   }
   return ops;
+}
+
+function lineasH(stream: string): number[] {
+  return [...stream.matchAll(/0\.8 g 0\.5 w [\d.]+ (\d+(?:\.\d+)?) m [\d.]+ \1 l S/g)].map((m) => Number(m[1]));
+}
+
+function xDe(stream: string, marcador: string): number {
+  const op = opsStream(stream).find((item) => item.texto === marcador);
+  if (op === undefined) throw new Error(`No se encontró el texto: ${marcador}`);
+  return op.x;
 }
 
 function baselineDe(stream: string, marcador: string): number {
@@ -184,6 +196,139 @@ describe('generación de PDF ultraligera', () => {
     };
     expect(textosEn('1010101')).not.toContain('0');
     expect(textosEn('3010100')).not.toContain('0');
+  });
+
+  it('el PDF del libro diario quita Estado y agrega subtotal tras cada asiento', () => {
+    const filas: Array<Array<string | number>> = [
+      ['Asiento ID', 'Fecha', 'Glosa', 'Doc V/C ID', 'Estado', 'Codigo Cuenta', 'Componente', 'Debe', 'Haber'],
+      [1, '22/09/2026', 'Apertura', '', 'Cuadrado', '1010101', 'Caja', 1000000, 0],
+      [1, '22/09/2026', 'Apertura', '', 'Cuadrado', '3010100', 'Capital', 0, 1000000],
+      ['---', '---', '---', '---', '---', '---', '---', '---', '---'],
+      [2, '23/09/2026', 'Gasto', 7, 'Cuadrado', '4010110', 'Gasto', 250000, 0],
+      [2, '23/09/2026', 'Gasto', 7, 'Cuadrado', '1010101', 'Caja', 0, 250000],
+    ];
+    const preparadas = prepararFilasLibroDiarioPdf(filas);
+    expect(preparadas[0]).toEqual(['N° Asiento', 'Fecha', 'Glosa', 'Doc Ref', 'Cód. Cta.', 'Cuenta contable', 'Debe', 'Haber']);
+    expect(preparadas.flat()).not.toContain('Asiento ID');
+    expect(preparadas.flat()).not.toContain('Doc V/C ID');
+    expect(preparadas.flat()).not.toContain('Codigo Cuenta');
+    expect(preparadas.flat()).not.toContain('Componente');
+    expect(preparadas.flat()).not.toContain('Estado');
+    expect(preparadas.flat()).not.toContain('Cuadrado');
+    expect(preparadas.filter((fila) => fila[2] === 'Subtotal')).toEqual([
+      ['', '', 'Subtotal', '', '', '', 1000000, 1000000],
+      ['', '', 'Subtotal', '', '', '', 250000, 250000],
+    ]);
+    const indicesSubtotal = preparadas.flatMap((fila, indice) => (fila[2] === 'Subtotal' ? [indice] : []));
+    expect(preparadas[indicesSubtotal[0] + 1]).toEqual(Array(8).fill('---'));
+    expect(indicesSubtotal[1]).toBe(preparadas.length - 1);
+
+    const texto = textoPdf(buildPdfReport(preparadas, 'Asientos contables del sistema', {
+      amountColumns: [6, 7],
+      alignRight: true,
+    }));
+    expect(texto).toContain('(Subtotal)');
+    expect(texto).toContain('(1.000.000)');
+    expect(texto).toContain('(250.000)');
+    expect(texto).not.toContain('Cuadrado');
+  });
+
+  it('alignRight mueve el cuerpo a la derecha sin mover los encabezados', () => {
+    const filas: Array<Array<string | number>> = [
+      ['Glosa', 'Monto'],
+      ['Movimiento', 1000],
+    ];
+    const normal = textoPdf(buildPdfReport(filas, 'Título'));
+    const aLaDerecha = textoPdf(buildPdfReport(filas, 'Título', { alignRight: true }));
+    const [streamNormal] = streamsPdf(normal);
+    const [streamDerecha] = streamsPdf(aLaDerecha);
+    expect(xDe(streamDerecha, 'Movimiento')).toBeGreaterThan(xDe(streamNormal, 'Movimiento'));
+    expect(xDe(streamDerecha, 'Glosa')).toBe(xDe(streamNormal, 'Glosa'));
+  });
+
+  it('columnAlign centra y ordena cuerpo y encabezados por columna', () => {
+    const filas: Array<Array<string | number>> = [
+      ['Nro', 'Glosa', 'Monto'],
+      [123456, 'Movimiento', 1000],
+      [987654321, 'Otro', 2000],
+    ];
+    const normal = textoPdf(buildPdfReport(filas, 'Título'));
+    const alineado = textoPdf(buildPdfReport(filas, 'Título', {
+      columnAlign: ['center', 'left', 'right'],
+    }));
+    const [streamNormal] = streamsPdf(normal);
+    const [streamAlineado] = streamsPdf(alineado);
+    expect(xDe(streamAlineado, 'Nro')).toBeGreaterThan(xDe(streamNormal, 'Nro'));
+    expect(xDe(streamAlineado, '123456')).toBeLessThan(xDe(streamNormal, '123456'));
+    expect(xDe(streamAlineado, 'Movimiento')).toBe(xDe(streamNormal, 'Movimiento'));
+    expect(xDe(streamAlineado, 'Glosa')).toBe(xDe(streamNormal, 'Glosa'));
+  });
+
+  it('el subtotal del libro diario va en negrilla delimitado arriba y abajo', () => {
+    const filas: Array<Array<string | number>> = [
+      ['Asiento ID', 'Fecha', 'Glosa', 'Doc V/C ID', 'Estado', 'Codigo Cuenta', 'Componente', 'Debe', 'Haber'],
+      [1, '22/09/2026', 'Apertura', '', 'Cuadrado', '1010101', 'Caja', 1000000, 0],
+      [1, '22/09/2026', 'Apertura', '', 'Cuadrado', '3010100', 'Capital', 0, 1000000],
+      ['---', '---', '---', '---', '---', '---', '---', '---', '---'],
+      [2, '23/09/2026', 'Gasto', 7, 'Cuadrado', '4010110', 'Gasto', 250000, 0],
+      [2, '23/09/2026', 'Gasto', 7, 'Cuadrado', '1010101', 'Caja', 0, 250000],
+    ];
+    const preparadas = prepararFilasLibroDiarioPdf(filas);
+    const texto = textoPdf(buildPdfReport(preparadas, 'Asientos contables del sistema', {
+      amountColumns: [6, 7],
+      columnAlign: ['center', 'center', 'left', 'center', 'center', 'left', 'right', 'right'],
+      groupBySeparator: true,
+      blockSpacingRows: 1,
+      delimitedRowLabel: 'Subtotal',
+    }));
+    const [stream] = streamsPdf(texto);
+    const ops = opsStream(stream);
+    const subtotal = ops.find((op) => op.texto === 'Subtotal');
+    if (subtotal === undefined) throw new Error('No se encontró la fila Subtotal');
+    expect(subtotal.font).toBe('F2');
+    const montosSubtotal = ops.filter((op) => op.texto === '1.000.000' && op.y === subtotal.y);
+    expect(montosSubtotal).toHaveLength(2);
+    expect(montosSubtotal.every((op) => op.font === 'F2')).toBe(true);
+    const lineas = lineasH(stream);
+    expect(lineas).toHaveLength(4);
+    expect(lineas.some((y) => y > subtotal.y && y <= subtotal.y + 8)).toBe(true);
+    expect(lineas.some((y) => y < subtotal.y && y >= subtotal.y - 3)).toBe(true);
+  });
+
+  it('ningún asiento del libro diario queda cortado entre páginas y hay espacio entre ellos', () => {
+    const filas: Array<Array<string | number>> = [
+      ['N° Asiento', 'Fecha', 'Glosa', 'Doc Ref', 'Cód. Cta.', 'Cuenta contable', 'Debe', 'Haber'],
+    ];
+    for (let n = 1; n <= 30; n += 1) {
+      if (n > 1) filas.push(Array(8).fill('---'));
+      filas.push([n, '22/09/2026', `Inicio ${n}`, '', '1010101', 'Caja', 100, 0]);
+      filas.push([n, '22/09/2026', `Detalle ${n}`, '', '3010100', 'Capital', 0, 100]);
+      filas.push(['', '', 'Subtotal', '', '', '', 100, 100]);
+    }
+    const texto = textoPdf(buildPdfReport(filas, 'Asientos contables del sistema', {
+      amountColumns: [6, 7],
+      columnAlign: ['center', 'center', 'left', 'center', 'center', 'left', 'right', 'right'],
+      groupBySeparator: true,
+      blockSpacingRows: 1,
+      delimitedRowLabel: 'Subtotal',
+    }));
+    const streams = streamsPdf(texto);
+    expect(streams.length).toBeGreaterThanOrEqual(2);
+    const paginas = streams.map((stream) => opsStream(stream));
+    for (let n = 1; n <= 30; n += 1) {
+      const pagina = paginas.findIndex((ops) => ops.some((op) => op.texto === `Inicio ${n}`));
+      expect(pagina).toBeGreaterThanOrEqual(0);
+      const inicio = paginas[pagina].find((op) => op.texto === `Inicio ${n}`)!;
+      const subtotal = paginas[pagina].find((op) => op.texto === 'Subtotal' && op.y === inicio.y - 22);
+      expect(subtotal).toBeDefined();
+      if (n < 30) {
+        const paginaSiguiente = paginas.findIndex((ops) => ops.some((op) => op.texto === `Inicio ${n + 1}`));
+        if (paginaSiguiente === pagina) {
+          const inicioSiguiente = paginas[pagina].find((op) => op.texto === `Inicio ${n + 1}`)!;
+          expect(inicioSiguiente.y).toBe(inicio.y - 22 - 22);
+        }
+      }
+    }
   });
 
   it('formatea los ratios según el formato de cada fila', () => {

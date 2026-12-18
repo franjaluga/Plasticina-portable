@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../src/app/routes';
 import { AppProvider } from '../src/state/AppContext';
 import { ThemeProvider } from '../src/state/ThemeContext';
@@ -103,6 +103,41 @@ describe('paginación de asientos contables del sistema', () => {
       ),
     );
     expect(container.textContent).not.toContain('Mostrando');
+  });
+
+  async function nombreAlDescargarPdf(ruta: string): Promise<string> {
+    let nombre = '';
+    URL.createObjectURL = vi.fn(() => 'blob:capturado') as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn() as typeof URL.revokeObjectURL;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      nombre = this.download;
+    });
+    renderizar(ruta);
+    fireEvent.click(await screen.findByRole('button', { name: 'Exportar PDF' }));
+    await waitFor(() => expect(nombre).not.toBe(''));
+    return nombre;
+  }
+
+  it('el PDF se llama con el intervalo de fechas seguido de libro-diario', async () => {
+    sembrarAsientos(1);
+    const anio = Number((servicio.getSnapshot() as Snapshot).settings.workingYear);
+    const nombre = await nombreAlDescargarPdf(
+      `/accounting/system-journals?date_from=${anio}-01-01&date_to=${anio}-12-31`,
+    );
+    expect(nombre).toBe(`${anio}-01-01-${anio}-12-31-libro-diario.pdf`);
+  });
+
+  it('el PDF usa solo la fecha existente y, sin fechas, solo libro-diario', async () => {
+    sembrarAsientos(1);
+    const anio = Number((servicio.getSnapshot() as Snapshot).settings.workingYear);
+    expect(await nombreAlDescargarPdf(`/accounting/system-journals?date_from=${anio}-01-01`)).toBe(
+      `${anio}-01-01-libro-diario.pdf`,
+    );
+  });
+
+  it('el PDF sin filtro de fechas se llama solo libro-diario', async () => {
+    sembrarAsientos(1);
+    expect(await nombreAlDescargarPdf('/accounting/system-journals')).toBe('libro-diario.pdf');
   });
 
   function sembrarAsientoRJ() {

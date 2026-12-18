@@ -1009,7 +1009,7 @@ describe('recorrido de vistas de la aplicación', () => {
       'Cobros y pagos',
       'Libro Mayor',
       'Libro de Compras y Ventas',
-      'Asientos del Sistema',
+      'Libro diario (asientos del sistema)',
       'Auditoría Ventas y Compras',
       'Estado de situación financiera',
       'Estado de resultados',

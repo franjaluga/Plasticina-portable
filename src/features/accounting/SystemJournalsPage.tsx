@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ConfirmButton, DataTable, Field, PageHeader, Select, inputClass } from '../../components';
 import type { DataTableColumn, SelectOption } from '../../components';
 import { date } from '../../lib/format';
-import { exportPdfReport } from '../../lib/pdfReport';
+import { exportPdfReport, prepararFilasLibroDiarioPdf } from '../../lib/pdfReport';
 import { activeOwner, systemJournals } from '../../lib/selectors';
 import type { JournalRow } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -213,13 +213,20 @@ export function SystemJournalsPage() {
   };
 
   const handleDownloadPdf = () => {
+    const fechas = [applied.date_from, applied.date_to].filter((valor) => valor.trim() !== '');
+    const filename = [...fechas, 'libro-diario'].join('-') + '.pdf';
     void exportPdfReport(run, flash, {
       kind: 'system-journals',
       params: Object.fromEntries(searchParams.entries()),
-      filename: 'asientos-sistema.pdf',
+      filename,
       title: 'Asientos contables del sistema',
       successMessage: 'PDF de asientos del sistema generado correctamente.',
-      amountColumns: [7, 8],
+      amountColumns: [6, 7],
+      columnAlign: ['center', 'center', 'left', 'center', 'center', 'left', 'right', 'right'],
+      groupBySeparator: true,
+      blockSpacingRows: 1,
+      delimitedRowLabel: 'Subtotal',
+      transformRows: prepararFilasLibroDiarioPdf,
     }).catch(() => {});
   };
 
