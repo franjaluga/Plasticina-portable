@@ -31,5 +31,13 @@
 - UI, mensajes de error y tests en español; 2 espacios; sin comentarios en código nuevo.
 - Mutaciones desde componentes: `void run('nombreMetodo', payload).catch(() => {})`; `run` ya refresca el snapshot y muestra errores.
 - `api` es un Proxy tipado en `src/api/client.ts`; añadir un método implica actualizar `src/types/api.ts`, `electron/ipc/router.cjs` y `electron/db/service.cjs`.
-- `sessionStorage` solo transporta estado entre pantallas: `plasticina.importPreview`, `plasticina.batchProcessed`, `plasticina.batchWarnings`, `plasticina.lastManualJournal`.
+- `sessionStorage` solo transporta estado entre pantallas: `plasticina.importPreview`, `plasticina.journalImportPreview`, `plasticina.journalImportResult`, `plasticina.batchProcessed`, `plasticina.batchWarnings`, `plasticina.lastManualJournal`.
 - El esquema y las reglas contables (cuadratura, cuentas por componente, períodos, pagos) están en `electron/db/service.cjs`; no reimplementarlas en React.
+
+## Forma de trabajo eficiente
+
+- Ordenar por capas y cambios chicos: test focal primero, cambio mínimo en la capa correcta, verificación según alcance. No mezclar esquema + UI + refactor en un mismo cambio.
+- Dónde tocar: UI en `src/features/` + `src/app/routes.tsx`; reglas contables solo en `electron/db/service.cjs` y `electron/db/repositories/` (nunca reimplementar en React); método IPC nuevo en `src/types/api.ts`, `electron/ipc/router.cjs` y `electron/db/service.cjs`; esquema v-siguiente en `schema.cjs` + `migration.cjs` + `connection.cjs`.
+- Trampa `better-sqlite3`: el binario sirve para Node o Electron, no ambos. `npm test`/`npm start` recompilan solos, pero `npx vitest` y `test:watch` no; tras `npm start`, hacer `npm run rebuild:node` antes de testear. Un error `NODE_MODULE_VERSION` es mismatch de ABI, no falla del cambio. No correr test y start en paralelo.
+- Verificación mínima según alcance: UI → `typecheck` + `lint` + test focal; backend/IPC → `npm test`; build → `npm run build` (nunca `vite build` solo: perdería `prepare-file-protocol`).
+- Mejoras incrementales, en este orden: 1) test de paridad IPC (`api.ts` ↔ `router.cjs` ↔ `service.cjs`); 2) tests de equivalencia pantalla (`src/lib/selectors.ts`) vs exportación (`service.cjs`); 3) medir tamaño/tiempo del Snapshot completo antes de paginarlo; 4) centralizar claves de `sessionStorage` en un módulo tipado; 5) parametrizar previews de importación ventas/compras. Recién después, extraer bloques de `service.cjs`/`CashBookPage.tsx` ya cubiertos por tests.
