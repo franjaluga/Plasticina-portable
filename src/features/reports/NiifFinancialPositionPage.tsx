@@ -1,6 +1,6 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, Field, PageHeader, Select } from '../../components';
-import { currentYear, monthEnd, monthOptions, number, today, yearOptions } from '../../lib/format';
+import { currentYear, monthEnd, monthName, monthOptions, number, today, yearOptions } from '../../lib/format';
 import { exportPdfReport } from '../../lib/pdfReport';
 import { activeOwner, financialPositionNiif } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -68,7 +68,9 @@ export function NiifFinancialPositionPage() {
       kind: 'niif-financial-position',
       params: { year, month, compare },
       filename: `estado-situacion-financiera-${year}-${String(month).padStart(2, '0')}.pdf`,
-      title: 'Estado de situación financiera',
+      title: `Estado de situación financiera - ${monthName(month)} ${year}`,
+      showGeneratedDate: false,
+      showZeroAmounts: true,
       successMessage: 'PDF del estado de situación financiera generado correctamente.',
       headerIndex: 4,
       amountColumns: years.map((_, index) => index + 1),
@@ -131,12 +133,14 @@ export function NiifFinancialPositionPage() {
             ))}
           </tr>
         ))}
-        <tr className="border-t border-slate-200 bg-slate-50/40">
-          <td className="py-2 pr-4 pl-4 text-sm font-semibold text-slate-800">Total {sectionLabel(key).toLowerCase()}</td>
-          {totals.map((total, index) => (
-            <td key={index} className="py-2 text-right font-mono text-sm font-semibold text-slate-900 whitespace-nowrap tabular-nums">{number(total)}</td>
-          ))}
-        </tr>
+        {key !== 'patrimonio' && (
+          <tr className="border-t border-slate-200 bg-slate-50/40">
+            <td className="py-2 pr-4 pl-4 text-sm font-semibold text-slate-800">Total {sectionLabel(key).toLowerCase()}</td>
+            {totals.map((total, index) => (
+              <td key={index} className="py-2 text-right font-mono text-sm font-semibold text-slate-900 whitespace-nowrap tabular-nums">{number(total)}</td>
+            ))}
+          </tr>
+        )}
       </>
     );
   };

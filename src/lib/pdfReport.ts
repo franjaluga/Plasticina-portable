@@ -130,7 +130,7 @@ function columnWidths(
   ratioFormatColumn?: number,
 ): number[] {
   const widths = Array.from({ length: cols }, () => 0);
-  const textWeights: Array<{ index: number; weight: number }> = [];
+  const textCols: Array<{ index: number; natural: number }> = [];
   let protectedTotal = 0;
   for (let i = 0; i < cols; i += 1) {
     if (protectedCols[i]) {
@@ -149,12 +149,14 @@ function columnWidths(
       for (let r = 1; r < sample; r += 1) {
         weight = Math.max(weight, Math.min(cellText(rows[r]?.[i]).length, 40));
       }
-      textWeights.push({ index: i, weight: Math.max(6, Math.min(42, weight || 6)) });
+      const chars = Math.max(6, Math.min(42, weight || 6));
+      textCols.push({ index: i, natural: Math.max(24, chars * BODY_FONT * 0.58 + 8) });
     }
   }
   const minTextW = 24;
-  if (protectedTotal > 0 && usableW - protectedTotal < textWeights.length * minTextW) {
-    const availProtected = Math.max(usableW - textWeights.length * minTextW, 0);
+  const minTextTotal = textCols.length * minTextW;
+  if (protectedTotal > 0 && protectedTotal + minTextTotal > usableW) {
+    const availProtected = Math.max(usableW - minTextTotal, 0);
     const scale = availProtected / protectedTotal;
     for (let i = 0; i < cols; i += 1) {
       if (protectedCols[i]) widths[i] *= scale;
@@ -162,9 +164,12 @@ function columnWidths(
     protectedTotal = availProtected;
   }
   const remaining = Math.max(usableW - protectedTotal, 0);
-  const totalWeight = textWeights.reduce((sum, item) => sum + item.weight, 0) || 1;
-  for (const item of textWeights) {
-    widths[item.index] = (item.weight / totalWeight) * remaining;
+  const currentNaturalTotal = textCols.reduce((sum, item) => sum + item.natural, 0);
+  if (currentNaturalTotal <= remaining || currentNaturalTotal === 0) {
+    for (const item of textCols) widths[item.index] = item.natural;
+  } else {
+    const scale = remaining / currentNaturalTotal;
+    for (const item of textCols) widths[item.index] = Math.max(minTextW, item.natural * scale);
   }
   return widths;
 }
@@ -275,6 +280,7 @@ export interface BuildPdfOptions {
   showGeneratedDate?: boolean;
   spanGroupRows?: boolean;
   groupRowFont?: string;
+  showZeroAmounts?: boolean;
 }
 
 export function buildPdfReport(
@@ -291,6 +297,7 @@ export function buildPdfReport(
   const columnAlign = options?.columnAlign;
   const delimitedRowLabel = options?.delimitedRowLabel;
   const showGeneratedDate = options?.showGeneratedDate !== false;
+  const showZeroAmounts = options?.showZeroAmounts === true;
   const spanGroupRows = options?.spanGroupRows === true;
   const groupRowFont = options?.groupRowFont ?? 'F2';
   const groupBySeparator = options?.groupBySeparator === true;
@@ -410,7 +417,7 @@ export function buildPdfReport(
       }
       for (let i = 0; i < cols; i += 1) {
         const colMonto = amountColumns?.includes(i) === true;
-        if (colMonto && !formatoRatio && (cells[i] === 0 || cells[i] === '0')) continue;
+        if (colMonto && !formatoRatio && !showZeroAmounts && (cells[i] === 0 || cells[i] === '0')) continue;
         const fit = Math.max(1, Math.floor((widths[i] - 6) / (BODY_FONT * CHAR_W)));
         const protegida = esCeldaProtegida(cells[i]);
         const text = protegida ? texts[i] : truncate(texts[i], fit);
@@ -512,6 +519,7 @@ export interface PdfExportRequest {
   showGeneratedDate?: boolean;
   spanGroupRows?: boolean;
   groupRowFont?: string;
+  showZeroAmounts?: boolean;
   transformRows?: (rows: ExportRows) => ReadonlyArray<ReadonlyArray<PdfCell>>;
 }
 
@@ -542,6 +550,7 @@ export async function exportPdfReport(
     showGeneratedDate: request.showGeneratedDate,
     spanGroupRows: request.spanGroupRows,
     groupRowFont: request.groupRowFont,
+    showZeroAmounts: request.showZeroAmounts,
   });
   const blob = new Blob([bytes], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
