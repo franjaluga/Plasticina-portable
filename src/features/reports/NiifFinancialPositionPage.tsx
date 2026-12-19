@@ -68,7 +68,7 @@ export function NiifFinancialPositionPage() {
       kind: 'niif-financial-position',
       params: { year, month, compare },
       filename: `estado-situacion-financiera-${year}-${String(month).padStart(2, '0')}.pdf`,
-      title: `Estado de situación financiera - ${monthName(month)} ${year}`,
+      title: `Estado de situación financiera a ${monthName(month)} ${year}`,
       showGeneratedDate: false,
       showZeroAmounts: true,
       successMessage: 'PDF del estado de situación financiera generado correctamente.',

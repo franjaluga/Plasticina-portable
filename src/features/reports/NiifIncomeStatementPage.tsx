@@ -1,6 +1,6 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Field, PageHeader, Select } from '../../components';
-import { currentYear, monthEnd, monthOptions, number, today, yearOptions } from '../../lib/format';
+import { currentYear, monthEnd, monthName, monthOptions, number, today, yearOptions } from '../../lib/format';
 import { exportPdfReport } from '../../lib/pdfReport';
 import { activeOwner, incomeStatementNiif } from '../../lib/selectors';
 import type { NiifErrKind } from '../../lib/niifErr';
@@ -60,11 +60,14 @@ export function NiifIncomeStatementPage() {
   };
 
   const handleDownloadPdf = () => {
+    const baseTitle = kind === 'naturaleza' ? 'Estado de resultados por naturaleza' : 'Estado de resultados por función';
     void exportPdfReport(run, flash, {
       kind: 'niif-income-statement',
       params: { year, month, kind, compare },
       filename: `estado-resultados-${kind}-${year}-${String(month).padStart(2, '0')}.pdf`,
-      title: kind === 'naturaleza' ? 'Estado de resultados por naturaleza' : 'Estado de resultados por función',
+      title: `${baseTitle} a ${monthName(month)} ${year}`,
+      showGeneratedDate: false,
+      showZeroAmounts: true,
       successMessage: 'PDF del estado de resultados generado correctamente.',
       headerIndex: 4,
       amountColumns: years.map((_, index) => index + 1),
