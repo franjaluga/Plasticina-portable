@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Field, FormActions, PageHeader, inputClass } from '../../components';
-import { monthBounds, today } from '../../lib/format';
+import { date, monthBounds, today } from '../../lib/format';
 import { exportPdfReport } from '../../lib/pdfReport';
 import { useApp } from '../../state/AppContext';
 
@@ -66,7 +66,8 @@ export function LedgerContextPage() {
       kind: 'ledger',
       params: params(),
       filename: `libro-${dateFrom}-${dateTo}.pdf`,
-      title: 'Libro Mayor',
+      title: `Libro Mayor - ${date(dateFrom)} al ${date(dateTo)}`,
+      showGeneratedDate: false,
       successMessage: 'PDF del libro contable generado correctamente.',
       amountColumns: [4, 5, 6],
     }).catch(() => {});

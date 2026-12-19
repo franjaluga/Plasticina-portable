@@ -98,7 +98,8 @@ export function LedgerPage() {
       kind: 'ledger',
       params: { date_from: form.dateFrom, date_to: form.dateTo, accountCode: form.accountCode || undefined },
       filename: `libro-${form.dateFrom}-${form.dateTo}.pdf`,
-      title: 'Libro Mayor',
+      title: `Libro Mayor - ${date(form.dateFrom)} al ${date(form.dateTo)}`,
+      showGeneratedDate: false,
       successMessage: 'PDF del libro mayor generado correctamente.',
       amountColumns: [4, 5, 6],
     }).catch(() => {});
