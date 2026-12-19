@@ -100,7 +100,7 @@ export function LedgerPage() {
       filename: `libro-${form.dateFrom}-${form.dateTo}.pdf`,
       title: 'Libro Mayor',
       successMessage: 'PDF del libro mayor generado correctamente.',
-      amountColumns: [6, 7, 8],
+      amountColumns: [4, 5, 6],
     }).catch(() => {});
   };
 

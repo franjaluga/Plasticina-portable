@@ -4082,7 +4082,7 @@ function createService(db) {
     const dateTo = String(param(params, ['dateTo', 'date_to'], ''));
     const legacyYear = param(params, ['year'], null);
     const legacyMonth = param(params, ['month'], null);
-    const rows = [['Asiento ID', 'Fecha', 'Número', 'Glosa', 'Cuenta', 'Componente', 'Debe', 'Haber', 'Saldo']];
+    const rows = [['N° Asiento', 'Fecha', 'Glosa', 'Cuenta', 'Debe', 'Haber', 'Saldo']];
     if (!owner) return rows;
     const entries = [];
     snap.journalEntries.forEach((entry) => {
@@ -4111,20 +4111,18 @@ function createService(db) {
       totalDebit += entry.debit;
       totalCredit += entry.credit;
       rows.push([
-        journal.id,
-        journal.date,
         journal.entryNumber,
+        journal.date,
         journal.description || 'Sin descripción',
         entry.accountCode,
-        entry.componentName,
         entry.debit,
         entry.credit,
         saldo,
       ]);
     });
     if (entries.length > 0) {
-      rows.push(Array(9).fill('---'));
-      rows.push(['', '', '', 'TOTALES', '', '', totalDebit, totalCredit, saldo]);
+      rows.push(Array(7).fill('---'));
+      rows.push(['', '', 'TOTALES', '', totalDebit, totalCredit, saldo]);
     }
     return rows;
   }

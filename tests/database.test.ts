@@ -1049,21 +1049,21 @@ describe('servicio de base de datos', () => {
 
     const params = { date_from: `${anio}-01-10`, date_to: `${anio}-01-20`, accountCode: '1010101' };
     const filas = servicio.exportRows({ kind: 'ledger', params }) as unknown[][];
-    expect(filas[0]).toEqual(['Asiento ID', 'Fecha', 'Número', 'Glosa', 'Cuenta', 'Componente', 'Debe', 'Haber', 'Saldo']);
+    expect(filas[0]).toEqual(['N° Asiento', 'Fecha', 'Glosa', 'Cuenta', 'Debe', 'Haber', 'Saldo']);
     const datos = filas.slice(1, 4);
-    expect(datos.map((fila) => fila[3])).toEqual(['DENTRO inicio', 'DENTRO medio', 'DENTRO fin']);
-    expect(datos.map((fila) => fila[6])).toEqual([1000, 0, 250]);
-    expect(datos.map((fila) => fila[7])).toEqual([0, 400, 0]);
-    expect(datos.map((fila) => fila[8])).toEqual([1000, 600, 850]);
-    expect(filas[4]).toEqual(Array(9).fill('---'));
-    expect(filas[5][3]).toBe('TOTALES');
-    expect(filas[5].slice(6)).toEqual([1250, 400, 850]);
+    expect(datos.map((fila) => fila[2])).toEqual(['DENTRO inicio', 'DENTRO medio', 'DENTRO fin']);
+    expect(datos.map((fila) => fila[4])).toEqual([1000, 0, 250]);
+    expect(datos.map((fila) => fila[5])).toEqual([0, 400, 0]);
+    expect(datos.map((fila) => fila[6])).toEqual([1000, 600, 850]);
+    expect(filas[4]).toEqual(Array(7).fill('---'));
+    expect(filas[5][2]).toBe('TOTALES');
+    expect(filas[5].slice(4)).toEqual([1250, 400, 850]);
 
     const legado = servicio.exportRows({
       kind: 'ledger',
       params: { year: anio, month: 1, accountCode: '1010101' },
     }) as unknown[][];
-    expect(legado.slice(1, 6).map((fila) => fila[3])).toEqual([
+    expect(legado.slice(1, 6).map((fila) => fila[2])).toEqual([
       'FUERA antes', 'DENTRO inicio', 'DENTRO medio', 'DENTRO fin', 'FUERA despues',
     ]);
 

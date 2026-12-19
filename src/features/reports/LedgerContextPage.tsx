@@ -68,7 +68,7 @@ export function LedgerContextPage() {
       filename: `libro-${dateFrom}-${dateTo}.pdf`,
       title: 'Libro Mayor',
       successMessage: 'PDF del libro contable generado correctamente.',
-      amountColumns: [6, 7, 8],
+      amountColumns: [4, 5, 6],
     }).catch(() => {});
   };
 
