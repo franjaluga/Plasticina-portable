@@ -127,14 +127,35 @@ export function TaxBalancePage() {
   };
 
   const handleDownloadPdf = () => {
+    const periodo = `01/01/${year} al ${periodEnd.slice(8, 10)}/${String(month).padStart(2, '0')}/${year}`;
     void exportPdfReport(run, flash, {
       kind: 'tax-balance',
       params: { year, month, withArt100 },
       filename: `balance-tributario-${year}-${month}.pdf`,
       title: 'Balance tributario de 8 columnas',
+      subtitle: `Periodo comercial: ${periodo}`,
+      showGeneratedDate: false,
       successMessage: 'PDF del balance tributario generado correctamente.',
-      headerIndex: 3,
+      headerIndex: 2,
       amountColumns: [2, 3, 4, 5, 6, 7, 8, 9],
+      columnGroups: [
+        { label: 'Sumas', from: 2, to: 3 },
+        { label: 'Saldos', from: 4, to: 5 },
+        { label: 'Inventario', from: 6, to: 7 },
+        { label: 'Resultados', from: 8, to: 9 },
+      ],
+      columnAlign: ['left', 'left', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right'],
+      wrapText: true,
+      showZeroAmounts: true,
+      transformRows: (rows) => {
+        const filtered = rows.filter((row, index) => !(index === 2 && String(row[0]) === 'Periodo Comercial'));
+        return filtered.map((row, index) => {
+          if (index === 2) {
+            return ['Código', 'Cuenta Contable', 'Débito', 'Crédito', 'Deudor', 'Acreedor', 'Activo', 'Pasivo', 'Pérdida', 'Ganancia'];
+          }
+          return row;
+        });
+      },
     }).catch(() => {});
   };
 
