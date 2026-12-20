@@ -147,6 +147,7 @@ export function TaxBalancePage() {
       columnAlign: ['left', 'left', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right'],
       wrapText: true,
       showZeroAmounts: true,
+      grid: true,
       transformRows: (rows) => {
         const filtered = rows.filter((row, index) => !(index === 2 && String(row[0]) === 'Periodo Comercial'));
         return filtered.map((row, index) => {

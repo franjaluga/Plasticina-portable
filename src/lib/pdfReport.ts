@@ -32,9 +32,13 @@ function encodeText(text: string): string {
   let out = '';
   for (const ch of text) {
     const mapped = CHAR_MAP[ch];
-    if (mapped !== undefined) out += mapped;
-    else if (ch.codePointAt(0)! <= 255) out += ch;
-    else out += '?';
+    if (mapped !== undefined) {
+      out += mapped;
+    } else {
+      const code = ch.codePointAt(0);
+      if (code !== undefined && code <= 255) out += ch;
+      else out += '?';
+    }
   }
   return out.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 }
@@ -117,6 +121,10 @@ function num(value: number): string {
   return String(Math.round(value * 100) / 100);
 }
 
+function approxTextWidth(text: string, fontSize: number): number {
+  return text.length * fontSize * CHAR_W;
+}
+
 function textOp(font: string, size: number, x: number, y: number, text: string): string {
   return `BT /${font} ${num(size)} Tf 1 0 0 1 ${num(x)} ${num(y)} Tm (${encodeText(text)}) Tj ET\n`;
 }
@@ -132,13 +140,15 @@ function columnWidths(
   const widths = Array.from({ length: cols }, () => 0);
   const textCols: Array<{ index: number; natural: number }> = [];
   let protectedTotal = 0;
+
   for (let i = 0; i < cols; i += 1) {
     if (protectedCols[i]) {
-      let maxPt = cellText(rows[0]?.[i]).length * HEADER_FONT * 0.56;
+      let maxPt = approxTextWidth(cellText(rows[0]?.[i]), HEADER_FONT);
       for (let r = 1; r < rows.length; r += 1) {
         const value = rows[r]?.[i];
         if (esCeldaProtegida(value)) {
-          maxPt = Math.max(maxPt, displayText(value, i, rows[r], amountColumns, ratioFormatColumn).length * BODY_FONT * 0.56);
+          const txt = displayText(value, i, rows[r], amountColumns, ratioFormatColumn);
+          maxPt = Math.max(maxPt, approxTextWidth(txt, BODY_FONT));
         }
       }
       widths[i] = maxPt + 6;
@@ -153,6 +163,7 @@ function columnWidths(
       textCols.push({ index: i, natural: Math.max(24, chars * BODY_FONT * 0.58 + 8) });
     }
   }
+
   const minTextW = 24;
   const minTextTotal = textCols.length * minTextW;
   if (protectedTotal > 0 && protectedTotal + minTextTotal > usableW) {
@@ -163,6 +174,7 @@ function columnWidths(
     }
     protectedTotal = availProtected;
   }
+
   const remaining = Math.max(usableW - protectedTotal, 0);
   const currentNaturalTotal = textCols.reduce((sum, item) => sum + item.natural, 0);
   if (currentNaturalTotal <= remaining || currentNaturalTotal === 0) {
@@ -171,6 +183,7 @@ function columnWidths(
     const scale = remaining / currentNaturalTotal;
     for (const item of textCols) widths[item.index] = Math.max(minTextW, item.natural * scale);
   }
+
   return widths;
 }
 
@@ -243,6 +256,7 @@ export function prepararFilasLibroDiarioPdf(
   let debe = 0;
   let haber = 0;
   let enGrupo = false;
+
   const cerrarGrupo = () => {
     if (!enGrupo) return;
     resultado.push(['', '', '', 'Subtotal', debe, haber]);
@@ -250,6 +264,7 @@ export function prepararFilasLibroDiarioPdf(
     haber = 0;
     enGrupo = false;
   };
+
   for (const row of rows.slice(1)) {
     const textos = row.map((cell) => cellText(cell));
     if (textos.length > 0 && textos.every((text) => text.trim() === '---')) {
@@ -263,6 +278,7 @@ export function prepararFilasLibroDiarioPdf(
     debe += Number(row[7]) || 0;
     haber += Number(row[8]) || 0;
   }
+
   cerrarGrupo();
   return resultado;
 }
@@ -290,6 +306,7 @@ export interface BuildPdfOptions {
   subtitle?: string;
   columnGroups?: Array<PdfColumnGroup>;
   wrapText?: boolean;
+  grid?: boolean;
 }
 
 function wrapByChars(text: string, maxChars: number): string[] {
@@ -300,6 +317,7 @@ function wrapByChars(text: string, maxChars: number): string[] {
   const words = clean.split(/\s+/);
   const lines: string[] = [];
   let current = '';
+
   for (const word of words) {
     if (!current) {
       if (word.length <= fit) {
@@ -351,17 +369,26 @@ export function buildPdfReport(
   const subtitle = options?.subtitle?.trim() ? options.subtitle.trim() : '';
   const columnGroups = options?.columnGroups ?? [];
   const wrapText = options?.wrapText === true;
+  const grid = options?.grid === true;
   const portrait = options?.orientation === 'portrait';
   const pageW = portrait ? 595 : 842;
   const pageH = portrait ? 842 : 595;
   const usableW = pageW - MARGIN * 2;
+
   const preambleSource = rows.slice(0, headerIndex);
-  const preambleRows = preambleSource.length > 0 && (preambleSource[0]?.length ?? 0) === 1
-    ? preambleSource.slice(1)
-    : preambleSource;
+  const preambleRows =
+    preambleSource.length > 0 && (preambleSource[0]?.length ?? 0) === 1
+      ? preambleSource.slice(1)
+      : preambleSource;
   const preamble = preambleRows
-    .map((row) => row.map((cell) => cellText(cell)).filter((text) => text.trim() !== '').join(' \xb7 '))
+    .map((row) =>
+      row
+        .map((cell) => cellText(cell))
+        .filter((text) => text.trim() !== '')
+        .join(' \xb7 '),
+    )
     .filter((text) => text.trim() !== '');
+
   const dataRows = rows.slice(headerIndex + 1);
   const esFilaSeparadora = (cells: ReadonlyArray<PdfCell>): boolean =>
     cells.length > 0 && cells.map((cell) => cellText(cell)).every((text) => text.trim() === '---');
@@ -369,7 +396,9 @@ export function buildPdfReport(
     const textos = cells.map((cell) => cellText(cell));
     return textos.length > 0 && textos[0].trim() !== '' && textos.slice(1).every((text) => text.trim() === '');
   };
-  const esFilaNota = (cells: ReadonlyArray<PdfCell>): boolean => cells.length === 1 && cellText(cells[0]).trim() !== '';
+  const esFilaNota = (cells: ReadonlyArray<PdfCell>): boolean =>
+    cells.length === 1 && cellText(cells[0]).trim() !== '';
+
   let blocks: DisplayBlock[];
   if (groupBySeparator) {
     blocks = [];
@@ -386,20 +415,77 @@ export function buildPdfReport(
   } else {
     blocks = dataRows.map((cells) => ({ rows: [{ cells }] }));
   }
+
   const filasDeBloques = blocks.flatMap((block) => block.rows.map((row) => row.cells));
   const filasDeContenido = filasDeBloques.filter((cells) => !esFilaNota(cells));
   const widthRows = [
     header,
     ...(spanGroupRows ? filasDeContenido.filter((cells) => !esFilaGrupo(cells)) : filasDeContenido),
   ];
+
   const numeric = numericColumns(widthRows, cols);
   const protectedCols = protectedColumns(widthRows, cols);
   const widths = columnWidths(widthRows, cols, usableW, protectedCols, amountColumns, ratioFormatColumn);
+  const minNumericW = 52;
+
+  if (grid) {
+    const amountSet = new Set(amountColumns ?? []);
+    const amountIndexes = widths.map((_, i) => i).filter((i) => amountSet.has(i));
+    const codeIndexes = widths.map((_, i) => i).filter((i) => protectedCols[i] && !amountSet.has(i));
+    const textIndexes = widths.map((_, i) => i).filter((i) => !protectedCols[i]);
+
+    for (const i of codeIndexes) widths[i] = Math.max(widths[i], 48);
+
+    if (amountIndexes.length > 0) {
+      const uniformAmount = Math.max(minNumericW, ...amountIndexes.map((i) => widths[i]));
+      for (const i of amountIndexes) widths[i] = uniformAmount;
+    }
+
+    const fixedTotal = [...codeIndexes, ...amountIndexes].reduce((sum, i) => sum + widths[i], 0);
+    const remainingText = usableW - fixedTotal;
+    const minTextTotal = textIndexes.length * 90;
+
+    if (textIndexes.length > 0) {
+      if (remainingText >= minTextTotal) {
+        const textNatural = textIndexes.reduce((sum, i) => sum + widths[i], 0);
+        if (textNatural > 0 && Math.abs(textNatural - remainingText) > 1) {
+          for (const i of textIndexes) widths[i] = remainingText * (widths[i] / textNatural);
+        } else if (textNatural === 0) {
+          for (const i of textIndexes) widths[i] = remainingText / textIndexes.length;
+        }
+      } else {
+        const needed = minTextTotal - remainingText;
+        if (amountIndexes.length > 0 && needed > 0) {
+          const reducible = amountIndexes.reduce(
+            (sum, i) => sum + Math.max(0, widths[i] - minNumericW),
+            0,
+          );
+          const take = Math.min(needed, reducible);
+          if (take > 0 && reducible > 0) {
+            for (const i of amountIndexes) {
+              widths[i] -= take * (Math.max(0, widths[i] - minNumericW) / reducible);
+            }
+          }
+        }
+        const afterFixed = [...codeIndexes, ...amountIndexes].reduce((sum, i) => sum + widths[i], 0);
+        const finalRemaining = usableW - afterFixed;
+        for (const i of textIndexes) widths[i] = Math.max(40, finalRemaining / textIndexes.length);
+      }
+    }
+
+    const totalNow = widths.reduce((sum, w) => sum + w, 0);
+    if (totalNow > 0 && Math.abs(totalNow - usableW) > 0.5) {
+      const scale = usableW / totalNow;
+      for (let i = 0; i < cols; i += 1) widths[i] *= scale;
+    }
+  }
+
   const starts: number[] = [];
   widths.reduce((acc, w) => {
     starts.push(acc);
     return acc + w;
   }, MARGIN);
+
   const hasGroups = columnGroups.length > 0;
   const headerHeight = HEADER_H * (hasGroups ? 2 : 1);
 
@@ -407,6 +493,13 @@ export function buildPdfReport(
   let stream = '';
   const top = pageH - MARGIN;
   let totalPages = 1;
+
+  const hLine = (y: number, from = MARGIN, to = MARGIN + usableW, width = 0.5, gray = 0.8) => {
+    stream += `${num(gray)} g ${num(width)} w ${num(from)} ${num(y)} m ${num(to)} ${num(y)} l S 0 g\n`;
+  };
+  const vLine = (x: number, y1: number, y2: number, width = 0.5, gray = 0.8) => {
+    stream += `${num(gray)} g ${num(width)} w ${num(x)} ${num(Math.min(y1, y2))} m ${num(x)} ${num(Math.max(y1, y2))} l S 0 g\n`;
+  };
 
   const headerBlock = (first: boolean, yTop: number) => {
     let y = yTop;
@@ -428,51 +521,77 @@ export function buildPdfReport(
       const infoOffset = (subtitle ? 16 : 0) + (showGeneratedDate ? 16 : 0);
       y -= 21 + infoOffset + preamble.length * 13;
     }
+
     stream += `0.92 g ${num(MARGIN)} ${num(y - headerHeight)} ${num(usableW)} ${headerHeight} re f 0 g\n`;
+
     if (hasGroups) {
       const groupTop = y;
       const groupBottom = y - HEADER_H;
       const subTop = groupBottom;
       const covered = new Set<number>();
+
+      if (grid) {
+        hLine(y, MARGIN, MARGIN + usableW, 0.6, 0.6);
+        hLine(y - headerHeight, MARGIN, MARGIN + usableW, 0.6, 0.6);
+        for (let i = 0; i <= cols; i += 1) {
+          const x = i === cols ? MARGIN + usableW : starts[i];
+          const strong = i === 0 || i === cols || i === 2 || i === 4 || i === 6 || i === 8;
+          vLine(x, y, y - headerHeight, strong ? 0.6 : 0.35, strong ? 0.65 : 0.85);
+        }
+      }
+
       for (const group of columnGroups) {
         const from = Math.max(0, Math.min(cols - 1, group.from));
         const to = Math.max(from, Math.min(cols - 1, group.to));
         for (let i = from; i <= to; i += 1) covered.add(i);
         const x = starts[from];
         const w = starts[to] + widths[to] - starts[from];
-        const label = truncate(cellText(group.label), Math.max(1, Math.floor((w - 6) / (HEADER_FONT * CHAR_W))));
+        const label = cellText(group.label).trim();
         if (label) {
-          const textW = label.length * HEADER_FONT * 0.56;
-          const tx = x + (w - textW) / 2;
+          const textW = approxTextWidth(label, HEADER_FONT);
+          const tx = x + Math.max(3, (w - textW) / 2);
           stream += textOp('F2', HEADER_FONT, tx, groupTop - 11, label);
         }
-        stream += `0.75 g 0.5 w ${num(x)} ${num(groupBottom)} m ${num(x)} ${num(groupTop)} l S 0 g\n`;
-        stream += `0.75 g 0.5 w ${num(x + w)} ${num(groupBottom)} m ${num(x + w)} ${num(groupTop)} l S 0 g\n`;
-        stream += `0.75 g 0.5 w ${num(x)} ${num(groupBottom)} m ${num(x + w)} ${num(groupBottom)} l S 0 g\n`;
+        hLine(groupBottom, x, x + w, 0.5, 0.7);
       }
+
       for (let i = 0; i < cols; i += 1) {
-        const text = truncate(cellText(header[i]), Math.max(1, Math.floor((widths[i] - 6) / (HEADER_FONT * CHAR_W))));
-        if (!text) continue;
-        const textW = text.length * HEADER_FONT * 0.56;
-        const centeredY = y - headerHeight + (headerHeight - HEADER_FONT) / 2 + 1;
-        const baseline = covered.has(i) ? subTop - 11 : centeredY;
-        let x = starts[i] + 3;
+        const raw = cellText(header[i]).trim();
+        if (!raw) continue;
         const align = columnAlign?.[i] ?? (covered.has(i) ? 'center' : 'left');
-        if (align === 'right') x = starts[i] + widths[i] - 3 - textW;
+        const maxW = widths[i] - 8;
+        let size = HEADER_FONT;
+        let text = raw;
+        if (approxTextWidth(raw, size) > maxW) {
+          size = Math.max(5.8, maxW / Math.max(1, raw.length * CHAR_W));
+        }
+        if (approxTextWidth(raw, size) > maxW) {
+          const fit = Math.max(1, Math.floor(maxW / (size * CHAR_W)));
+          text = raw.slice(0, fit);
+        }
+        const textW = approxTextWidth(text, size);
+        const centeredY = y - headerHeight + (headerHeight - size) / 2 + 1;
+        const baseline = covered.has(i) ? subTop - 11 : centeredY;
+        let x = starts[i] + 4;
+        if (align === 'right') x = starts[i] + widths[i] - 4 - textW;
         else if (align === 'center') x = starts[i] + (widths[i] - textW) / 2;
-        stream += textOp('F2', HEADER_FONT, x, baseline, text);
+        stream += textOp('F2', size, x, baseline, text);
       }
     } else {
       for (let i = 0; i < cols; i += 1) {
-        const text = truncate(cellText(header[i]), Math.max(1, Math.floor((widths[i] - 6) / (HEADER_FONT * CHAR_W))));
+        const text = truncate(
+          cellText(header[i]),
+          Math.max(1, Math.floor((widths[i] - 6) / (HEADER_FONT * CHAR_W))),
+        );
         if (!text) continue;
         let x = starts[i] + 3;
-        const textW = text.length * HEADER_FONT * 0.56;
+        const textW = approxTextWidth(text, HEADER_FONT);
         if (columnAlign?.[i] === 'right') x = starts[i] + widths[i] - 3 - textW;
         else if (columnAlign?.[i] === 'center') x = starts[i] + (widths[i] - textW) / 2;
         stream += textOp('F2', HEADER_FONT, x, y - 11, text);
       }
     }
+
     return y - headerHeight;
   };
 
@@ -483,10 +602,8 @@ export function buildPdfReport(
     stream = '';
     cursor = headerBlock(false, top);
   };
-  const maxBlockRows = Math.floor((top - HEADER_H - BOTTOM_LIMIT) / ROW_H);
-  const hLine = (y: number) => {
-    stream += `0.8 g 0.5 w ${num(MARGIN)} ${num(y)} m ${num(MARGIN + usableW)} ${num(y)} l S 0 g\n`;
-  };
+
+  const maxBlockHeight = top - headerHeight - BOTTOM_LIMIT;
 
   const measureRow = (row: { cells: ReadonlyArray<PdfCell> }) => {
     const cells = Array.from({ length: cols }, (_, i) => row.cells[i]);
@@ -496,15 +613,50 @@ export function buildPdfReport(
     const isGroup = texts[0].trim() !== '' && texts.slice(1).every((t) => t.trim() === '');
     const isDelimited = delimitedRowLabel !== undefined && texts.some((t) => t.trim() === delimitedRowLabel);
     const isNote = esFilaNota(row.cells);
-    if (isSeparator) return { height: ROW_H, isSeparator, isGroup, isDelimited, isNote, cells, texts, formatoRatio, linesByCol: [] as string[][] };
+
+    if (isSeparator) {
+      return {
+        height: ROW_H,
+        isSeparator,
+        isGroup,
+        isDelimited,
+        isNote,
+        cells,
+        texts,
+        formatoRatio,
+        linesByCol: [] as string[][],
+        mergedLabel: false,
+      };
+    }
+
     if (isNote) {
       const fit = Math.max(1, Math.floor((usableW - 6) / (BODY_FONT * CHAR_W)));
       const lines = wrapText ? wrapByChars(cellText(row.cells[0]), fit) : [truncate(cellText(row.cells[0]), fit)];
-      return { height: Math.max(ROW_H, lines.length * ROW_H), isSeparator, isGroup, isDelimited, isNote, cells, texts, formatoRatio, linesByCol: [lines] };
+      return {
+        height: Math.max(ROW_H, lines.length * ROW_H),
+        isSeparator,
+        isGroup,
+        isDelimited,
+        isNote,
+        cells,
+        texts,
+        formatoRatio,
+        linesByCol: [lines],
+        mergedLabel: false,
+      };
     }
-    const mergedLabel = wrapText && !isGroup && cols > 1 && texts[0].trim() !== '' && texts[1].trim() === '' && texts.slice(2).some((t) => t.trim() !== '' || cells.slice(2).some((c) => typeof c === 'number'));
+
+    const mergedLabel =
+      wrapText &&
+      !isGroup &&
+      cols > 1 &&
+      texts[0].trim() !== '' &&
+      texts[1].trim() === '' &&
+      (texts.slice(2).some((t) => t.trim() !== '') || cells.slice(2).some((c) => typeof c === 'number'));
+
     const linesByCol: string[][] = [];
     let maxLines = 1;
+
     for (let i = 0; i < cols; i += 1) {
       if (mergedLabel && i === 1) {
         linesByCol.push(['']);
@@ -520,96 +672,147 @@ export function buildPdfReport(
         linesByCol.push([texts[i]]);
         continue;
       }
-      const width = mergedLabel && i === 0 ? (widths[0] + widths[1] - 6) : (widths[i] - 6);
+      const width = mergedLabel && i === 0 ? widths[0] + widths[1] - 6 : widths[i] - 6;
       const fit = Math.max(1, Math.floor(width / (BODY_FONT * CHAR_W)));
       const lines = wrapText ? wrapByChars(texts[i], fit) : [truncate(texts[i], fit)];
       linesByCol.push(lines);
       if (lines.length > maxLines) maxLines = lines.length;
     }
-    return { height: Math.max(ROW_H, maxLines * ROW_H), isSeparator, isGroup, isDelimited, isNote, cells, texts, formatoRatio, linesByCol, mergedLabel };
+
+    return {
+      height: Math.max(ROW_H, maxLines * ROW_H),
+      isSeparator,
+      isGroup,
+      isDelimited,
+      isNote,
+      cells,
+      texts,
+      formatoRatio,
+      linesByCol,
+      mergedLabel,
+    };
   };
 
   const drawMeasuredRow = (m: ReturnType<typeof measureRow>) => {
-    const { cells, texts, formatoRatio, isSeparator, isGroup, isDelimited, isNote, linesByCol, height } = m;
-    const mergedLabel = (m as { mergedLabel?: boolean }).mergedLabel === true;
+    const { cells, texts, formatoRatio, isSeparator, isGroup, isDelimited, isNote, linesByCol, height, mergedLabel } = m;
+    const topY = cursor;
+    const bottomY = cursor - height;
     const baselineTop = cursor - 8;
+
     if (isSeparator) {
       hLine(baselineTop + 3);
       cursor -= ROW_H;
       return;
     }
+
     if (isNote) {
+      if (grid) {
+        stream += `0.97 g ${num(MARGIN)} ${num(bottomY)} ${num(usableW)} ${num(height)} re f 0 g\n`;
+        hLine(topY, MARGIN, MARGIN + usableW, 0.5, 0.75);
+        hLine(bottomY, MARGIN, MARGIN + usableW, 0.5, 0.75);
+        vLine(MARGIN, topY, bottomY, 0.5, 0.75);
+        vLine(MARGIN + usableW, topY, bottomY, 0.5, 0.75);
+      }
       const lines = linesByCol[0] || [''];
       lines.forEach((line, index) => {
         if (!line) return;
-        stream += textOp('F1', BODY_FONT, MARGIN, baselineTop - index * ROW_H, line);
+        stream += textOp('F1', BODY_FONT, MARGIN + 3, baselineTop - index * ROW_H, line);
       });
       cursor -= height;
       return;
     }
+
     if (spanGroupRows && isGroup) {
       const fitSpan = Math.max(1, Math.floor((usableW - 6) / (BODY_FONT * CHAR_W)));
       const textSpan = truncate(texts[0], fitSpan);
       if (textSpan) stream += textOp(groupRowFont, BODY_FONT, starts[0] + 3, baselineTop, textSpan);
+      if (grid) {
+        hLine(bottomY, MARGIN, MARGIN + usableW, 0.4, 0.82);
+      }
       cursor -= height;
       return;
     }
-    if (isDelimited) {
+
+    const isTotalLabel = mergedLabel;
+    const isGrandTotal = isTotalLabel && /sumas iguales/i.test(texts[0]);
+
+    if (grid) {
+      if (isTotalLabel) {
+        stream += `0.95 g ${num(MARGIN)} ${num(bottomY)} ${num(usableW)} ${num(height)} re f 0 g\n`;
+      }
+      hLine(topY, MARGIN, MARGIN + usableW, isGrandTotal ? 0.8 : 0.4, isTotalLabel ? 0.55 : 0.82);
+      hLine(bottomY, MARGIN, MARGIN + usableW, isGrandTotal ? 0.8 : 0.4, isGrandTotal ? 0.45 : 0.82);
+      for (let i = 0; i <= cols; i += 1) {
+        if (mergedLabel && i === 1) continue;
+        const x = i === cols ? MARGIN + usableW : starts[i];
+        const strong = i === 0 || i === cols || i === 2 || i === 4 || i === 6 || i === 8;
+        vLine(x, topY, bottomY, strong ? 0.6 : 0.35, strong ? 0.65 : 0.85);
+      }
+    } else if (isDelimited) {
       hLine(baselineTop + 6);
-      hLine(cursor - height);
+      hLine(bottomY);
     }
+
     for (let i = 0; i < cols; i += 1) {
       if (mergedLabel && i === 1) continue;
       const colMonto = amountColumns?.includes(i) === true;
       if (colMonto && !formatoRatio && !showZeroAmounts && (cells[i] === 0 || cells[i] === '0')) continue;
       const protegida = esCeldaProtegida(cells[i]);
-      const font = isDelimited || (isGroup && i === 0) || mergedLabel ? 'F2' : 'F1';
+      const font = isDelimited || (isGroup && i === 0) || isTotalLabel ? 'F2' : 'F1';
       let size = BODY_FONT;
       const rawText = texts[i] ?? '';
       if (protegida) {
         const availPt = Math.max(widths[i] - 6, 1);
-        const neededPt = rawText.length * BODY_FONT * 0.56;
-        if (neededPt > availPt) size = Math.max(4.5, availPt / (rawText.length * 0.56));
+        const neededPt = approxTextWidth(rawText, BODY_FONT);
+        if (neededPt > availPt) {
+          size = Math.max(4.5, availPt / Math.max(1, rawText.length * CHAR_W));
+        }
       }
-      const lines = protegida ? [rawText] : (linesByCol[i] || ['']);
-      const colW = mergedLabel && i === 0 ? (widths[0] + widths[1]) : widths[i];
+      const lines = protegida ? [rawText] : linesByCol[i] || [''];
+      const colW = mergedLabel && i === 0 ? widths[0] + widths[1] : widths[i];
       const colX = starts[i];
+
       lines.forEach((line, index) => {
         if (!line) return;
-        let x = colX + 3;
+        const pad = grid ? 4 : 3;
+        let x = colX + pad;
         const align = columnAlign?.[i] ?? (alignRight || numeric[i] ? 'right' : 'left');
-        const textW = line.length * size * 0.56;
-        if (!(mergedLabel && i === 0) && align === 'right') x = colX + colW - 3 - textW;
+        const textW = approxTextWidth(line, size);
+        if (!(mergedLabel && i === 0) && align === 'right') x = colX + colW - pad - textW;
         else if (!(mergedLabel && i === 0) && align === 'center') x = colX + (colW - textW) / 2;
         stream += textOp(font, size, x, baselineTop - index * ROW_H, line);
       });
     }
+
     cursor -= height;
   };
 
-  const drawRow = (row: { cells: ReadonlyArray<PdfCell> }) => {
-    drawMeasuredRow(measureRow(row));
-  };
-
   blocks.forEach((block, blockIndex) => {
+    const measuredRows = block.rows.map((row) => measureRow(row));
+    const rowsHeight = measuredRows.reduce((sum, item) => sum + item.height, 0);
     const spacingH = blockIndex < blocks.length - 1 ? blockSpacingRows * ROW_H : 0;
-    const blockH = block.rows.length * ROW_H + spacingH;
-    if (block.rows.length <= maxBlockRows) {
-      if (cursor - blockH < BOTTOM_LIMIT) newPage();
-      block.rows.forEach(drawRow);
+    const totalBlockH = rowsHeight + spacingH;
+
+    if (rowsHeight <= maxBlockHeight) {
+      if (cursor - totalBlockH < BOTTOM_LIMIT) newPage();
+      measuredRows.forEach(drawMeasuredRow);
       cursor -= spacingH;
     } else {
-      block.rows.forEach((row) => {
-        if (cursor - ROW_H < BOTTOM_LIMIT) newPage();
-        drawRow(row);
+      measuredRows.forEach((mRow) => {
+        if (cursor - mRow.height < BOTTOM_LIMIT) newPage();
+        drawMeasuredRow(mRow);
       });
       cursor -= spacingH;
     }
   });
+
   if (blocks.length === 0) {
     stream += textOp('F1', BODY_FONT, MARGIN, cursor - 8, '(sin datos)');
   }
   pageStreams.push(stream);
+
+  const encoder = new TextEncoder();
+  const byteLen = (s: string) => encoder.encode(s).length;
 
   const footer = (index: number) =>
     textOp('F1', BODY_FONT, MARGIN, 24, `Plasticina · Página ${index} de ${totalPages}`);
@@ -620,6 +823,7 @@ export function buildPdfReport(
   const pageObject = (page: number) => 6 + page * 2;
   const contentObject = (page: number) => 7 + page * 2;
   const objects: string[] = [];
+
   objects.push('<< /Type /Catalog /Pages 2 0 R >>');
   objects.push(
     `<< /Type /Pages /Kids [${contents.map((_, i) => `${pageObject(i)} 0 R`).join(' ')}] /Count ${contents.length} >>`,
@@ -627,20 +831,22 @@ export function buildPdfReport(
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>');
+
   contents.forEach((body, i) => {
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ${contentObject(i)} 0 R >>`,
     );
-    objects.push(`<< /Length ${body.length} >>\nstream\n${body}endstream`);
+    objects.push(`<< /Length ${byteLen(body)} >>\nstream\n${body}endstream`);
   });
 
   let pdf = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
   const offsets: number[] = [];
   objects.forEach((body, i) => {
-    offsets.push(pdf.length);
+    offsets.push(byteLen(pdf));
     pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
   });
-  const xrefAt = pdf.length;
+
+  const xrefAt = byteLen(pdf);
   pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   for (const offset of offsets) {
     pdf += `${String(offset).padStart(10, '0')} 00000 n \n`;
@@ -674,6 +880,7 @@ export interface PdfExportRequest {
   subtitle?: string;
   columnGroups?: Array<PdfColumnGroup>;
   wrapText?: boolean;
+  grid?: boolean;
   transformRows?: (rows: ExportRows) => ReadonlyArray<ReadonlyArray<PdfCell>>;
 }
 
@@ -705,8 +912,14 @@ export async function exportPdfReport(
     spanGroupRows: request.spanGroupRows,
     groupRowFont: request.groupRowFont,
     showZeroAmounts: request.showZeroAmounts,
+    subtitle: request.subtitle,
+    columnGroups: request.columnGroups,
+    wrapText: request.wrapText,
+    grid: request.grid,
   });
-  const blob = new Blob([bytes], { type: 'application/pdf' });
+
+  const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const blob = new Blob([arrayBuffer], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -715,5 +928,5 @@ export async function exportPdfReport(
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
-  flash('success', request.successMessage ?? 'PDF generado correctamente.');
+  flash('success', request.successMessage ?? `PDF "${request.filename}" generado correctamente.`);
 }
