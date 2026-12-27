@@ -137,6 +137,28 @@ function resolveCashBookClosingRule(versions, periodKey) {
   return sanitizeCashBookClosingRule(version ? version.closing : null);
 }
 
+function expenseOtherTaxesAmount(snap, document) {
+  const posting = (snap.journals || []).find(
+    (journal) => journal.ownerId === document.ownerId && journal.vcDocumentId === document.id,
+  );
+  if (!posting) return 0;
+  const accountByCode = new Map(
+    (snap.accounts || [])
+      .filter((account) => account.ownerId === document.ownerId)
+      .map((account) => [account.code, account]),
+  );
+  const gross = (snap.journalEntries || [])
+    .filter((entry) => entry.journalId === posting.id
+      && (entry.componentName === 'plusOthTax' || String(entry.componentName).startsWith('plusOthTax:')))
+    .filter((entry) => {
+      const account = accountByCode.get(entry.accountCode);
+      return account && account.category === 'perdida';
+    })
+    .reduce((sum, entry) => sum + (entry.debit !== 0 ? entry.debit : entry.credit), 0);
+  const headroom = Math.max(0, document.total - (document.net + document.exempt));
+  return Math.min(Math.max(0, gross), headroom, Math.max(0, document.plusOthTax));
+}
+
 function cashBookClosingIncluded(rule, kind) {
   if (kind === 'a' || kind === 'c') return rule.incluirAC;
   if (kind === 'b') return rule.incluirB;
@@ -5122,7 +5144,8 @@ function createService(db) {
               document.typeVc,
             );
             const amount = journal.totalDebit !== 0 ? journal.totalDebit : journal.totalCredit;
-            const baseTotal = document.net + document.exempt;
+            const baseTotal = document.net + document.exempt
+              + (rule.baseMode === 'prorrateada' ? expenseOtherTaxesAmount(snap, document) : 0);
             const prorated = (prior, next) => (
               document.total > 0
                 ? Math.round((baseTotal * next) / document.total) - Math.round((baseTotal * prior) / document.total)

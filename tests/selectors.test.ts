@@ -721,6 +721,53 @@ describe('selectores de documentos y contabilidad', () => {
     });
   });
 
+  it('prorratea otros impuestos solo si en el devengo fueron a gasto', () => {
+    const cuentas = [
+      cuenta('1010101', 'activo', 'Caja'),
+      cuenta('1010810', 'activo', 'ILA activo'),
+      cuenta('4010810', 'perdida', 'ILA gasto'),
+      cuenta('1010401', 'activo', 'Clientes'),
+    ];
+    const build = (
+      taxAccount: string,
+      withPosting = true,
+      extra?: { account: string; amount: number; code: string },
+    ) => instantanea({
+      accounts: cuentas,
+      documents: [documento(1, {
+        folio: 1,
+        net: 100,
+        exempt: 50,
+        vatRec: 19,
+        plusOthTax: extra ? 51 : 31,
+        total: extra ? 220 : 200,
+      })],
+      journals: [
+        ...(withPosting
+          ? [asiento(10, { vcDocumentId: 1, date: '2025-06-10', totalDebit: extra ? 220 : 200, totalCredit: extra ? 220 : 200 })]
+          : []),
+        asiento(1, { refDocPayed: 1, date: '2025-06-20', totalDebit: 100, totalCredit: 100 }),
+      ],
+      journalEntries: [
+        ...(withPosting
+          ? [
+            partida(20, 10, '1010401', 100, 0, 'net'),
+            partida(21, 10, taxAccount, 31, 0, 'plusOthTax:24'),
+            ...(extra ? [partida(22, 10, extra.account, extra.amount, 0, `plusOthTax:${extra.code}`)] : []),
+          ]
+          : []),
+        partida(1, 1, '1010101', 100, 0, 'bank'),
+        partida(2, 1, '1010401', 0, 100, 'total'),
+      ],
+    });
+
+    expect(cashBook(build('4010810'), 2025, 6).movements[0]).toMatchObject({ taxBase: 91 });
+    expect(cashBook(build('1010810'), 2025, 6).movements[0]).toMatchObject({ taxBase: 75 });
+    expect(cashBook(build('4010810', true, { account: '1010810', amount: 20, code: '27' }), 2025, 6).movements[0])
+      .toMatchObject({ taxBase: 82 });
+    expect(cashBook(build('4010810', false), 2025, 6).movements[0]).toMatchObject({ taxBase: 75 });
+  });
+
   it('pasa la base imponible 1:1 en un documento exento puro', () => {
     const captura = instantanea({
       documents: [

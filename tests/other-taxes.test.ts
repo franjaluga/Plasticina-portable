@@ -391,4 +391,48 @@ describe('otros impuestos v5', () => {
     const partida = (snapshot as Snapshot).journalEntries.find((entry) => entry.journalId === asiento.id && entry.componentName === 'plusOthTax')!;
     expect(partida).toMatchObject({ accountCode: '1010804', debit: 5000, credit: 0 });
   });
+
+  it('incluye en el prorrateo del 14D solo los otros impuestos contabilizados a gasto', () => {
+    const anio = inicial.settings.workingYear;
+    const cuentaGasto = inicial.accounts.find((item) => item.category === 'perdida')!.code;
+    servicio.createTaxPattern({
+      pattern: '99',
+      label: 'Impuesto a gasto prueba',
+      accountCode: cuentaGasto,
+      appliesTo: 'C',
+      rateBp: -1,
+      isActive: true,
+    });
+    servicio.setCashAccounts({ codes: ['1010101'] });
+
+    const pagar = (documentId: number) => servicio.recordPayment({
+      documentId, bankAccountCode: '1010101', amount: 62000, date: `${anio}-12-05`,
+    });
+
+    const gasto = servicio.createDocument(compra({
+      folio: 1,
+      plusOthTax: 5000,
+      total: 124000,
+      otherTaxes: [{ code: '99', rate: 5, amount: 5000 }],
+    })) as Snapshot;
+    const docGasto = gasto.documents[0];
+    servicio.postDocument({ id: docGasto.id, netAccount: cuentaGasto });
+    pagar(docGasto.id);
+
+    const activo = servicio.createDocument(compra({
+      folio: 2,
+      plusOthTax: 5000,
+      total: 124000,
+      otherTaxes: [{ code: '24', rate: 31.5, amount: 5000 }],
+    })) as Snapshot;
+    const docActivo = activo.documents.find((item) => item.folio === 2)!;
+    servicio.postDocument({ id: docActivo.id, netAccount: cuentaGasto });
+    pagar(docActivo.id);
+
+    const texto = servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    }) as string;
+    expect(texto).toContain('-62000;-52500');
+    expect(texto).toContain('-62000;-50000');
+  });
 });
