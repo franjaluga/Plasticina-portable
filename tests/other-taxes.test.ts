@@ -435,4 +435,37 @@ describe('otros impuestos v5', () => {
     expect(texto).toContain('-62000;-52500');
     expect(texto).toContain('-62000;-50000');
   });
+
+  it('los impuestos retenidos solo reducen el total exigible en el 14D', () => {
+    const anio = inicial.settings.workingYear;
+    servicio.setCashAccounts({ codes: ['1010101'] });
+
+    const creado = servicio.createDocument(compra({
+      folio: 3,
+      minusOthTax: 9000,
+      total: 110000,
+    })) as Snapshot;
+    const documento = creado.documents.find((item) => item.folio === 3)!;
+    const contabilizado = servicio.postDocument({
+      id: documento.id,
+      netAccount: '4010210',
+    }) as Snapshot;
+    const asiento = contabilizado.journals.find((journal) => journal.vcDocumentId === documento.id)!;
+    const partida = contabilizado.journalEntries.find(
+      (entry) => entry.journalId === asiento.id && entry.componentName === 'minusOthTax',
+    )!;
+    expect(partida).toMatchObject({ accountCode: '1010804', debit: 0, credit: 9000 });
+
+    servicio.recordPayment({
+      documentId: documento.id,
+      bankAccountCode: '1010101',
+      amount: 110000,
+      date: `${anio}-12-05`,
+    });
+
+    const texto = servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    }) as string;
+    expect(texto).toContain('-110000;-100000');
+  });
 });

@@ -768,6 +768,24 @@ describe('selectores de documentos y contabilidad', () => {
     expect(cashBook(build('4010810', false), 2025, 6).movements[0]).toMatchObject({ taxBase: 75 });
   });
 
+  it('los impuestos retenidos solo reducen el denominador del prorrateo', () => {
+    const captura = instantanea({
+      documents: [documento(1, {
+        folio: 1, net: 1000, exempt: 0, vatRec: 190, plusOthTax: 0, minusOthTax: 90, total: 1100,
+      })],
+      journals: [
+        asiento(1, { refDocPayed: 1, date: '2025-06-20', totalDebit: 550, totalCredit: 550 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 550, 0, 'bank'),
+        partida(2, 1, '1010401', 0, 550, 'total'),
+      ],
+    });
+
+    const libro = cashBook(captura, 2025, 6);
+    expect(libro.movements[0]).toMatchObject({ flowTotal: 550, taxBase: 500 });
+  });
+
   it('pasa la base imponible 1:1 en un documento exento puro', () => {
     const captura = instantanea({
       documents: [
