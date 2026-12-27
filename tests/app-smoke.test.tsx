@@ -976,6 +976,45 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(eliminar.querySelector('svg')?.getAttribute('class')).toContain('w-3.5');
   });
 
+  it('guarda las reglas del 14D desde la página de contexto, recalculando el histórico', async () => {
+    renderizar('/reports/cash-book/context');
+    expect(await screen.findByRole('heading', { name: 'Reglas del Libro de Caja 14D' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Compras' }));
+    expect(screen.queryByLabelText('33 Compras: incluir en el 14D')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Ventas' }));
+
+    expect(screen.queryByLabelText('33 Ventas: incluir en el 14D')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar regla 33 Ventas' }));
+    expect(screen.getByRole('button', { name: 'Editar regla 34 Ventas' })).toHaveProperty('disabled', true);
+    const incluirVenta = await screen.findByLabelText('33 Ventas: incluir en el 14D');
+    fireEvent.click(incluirVenta);
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar regla 33 Ventas' }));
+    await waitFor(() => expect(document.body.textContent).toContain('1 regla modificada'));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar reglas' }));
+    expect(await screen.findByRole('heading', { name: 'Guardar reglas del 14D' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, recalcular y guardar' }));
+
+    await waitFor(() => {
+      const reglas = servicio.getSnapshot().settings.cashBookRules;
+      expect(reglas).toHaveLength(1);
+      expect(reglas[0].effectiveFrom).toBeNull();
+      expect(reglas[0].byKey['33:V'].incluir).toBe(false);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar regla 33 Ventas' }));
+    fireEvent.click(await screen.findByLabelText('33 Ventas: incluir en el 14D'));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar regla 33 Ventas' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar reglas' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sí, recalcular y guardar' }));
+    await waitFor(() => {
+      const reglas = servicio.getSnapshot().settings.cashBookRules;
+      expect(reglas).toHaveLength(2);
+      expect(reglas[1].effectiveFrom).toBeNull();
+      expect(reglas[1].byKey['33:V'].incluir).toBe(true);
+    });
+  });
+
   it('redirige la ruta anterior de reportes al centro de análisis', async () => {
     expect(redireccion.destino).toBe('/reports/analytics');
     const { container } = renderizar(redireccion.ruta);
@@ -988,15 +1027,17 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('en el Ejercicio');
     expect(container.textContent).not.toContain('Contexto');
     expect(screen.getByRole('button', { name: 'Libros y control' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Balance 8 columnas' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tributario (Chile)' })).toBeTruthy();
     expect(container.textContent).toContain('Gestión de cobros y pagos');
     expect(container.textContent).toContain('Libros contables y control');
-    expect(container.textContent).toContain('Comprobación tributaria');
+    expect(container.textContent).not.toContain('Comprobación tributaria');
     expect(container.textContent).toContain('Especiales Financieros');
-    expect(container.textContent).toContain('Especiales Tributarios');
+    expect(container.textContent).toContain('Tributario (Chile)');
+    expect(container.textContent).not.toContain('Especiales Tributarios');
     expect(container.textContent).not.toContain('Libro Diario');
     expect(container.textContent).toContain('Libro Mayor');
     expect(container.textContent).toContain('Libro de Caja 14D');
+    expect(container.textContent).not.toContain('Reglas del Libro de Caja 14D');
     expect(container.textContent).toContain('Libro de Compras y Ventas');
     expect(container.textContent).toContain('Balance de 8 columnas');
     expect(container.textContent).toContain('Auditoría Ventas y Compras');
@@ -1013,8 +1054,8 @@ describe('recorrido de vistas de la aplicación', () => {
       'Auditoría Ventas y Compras',
       'Estado de situación financiera',
       'Estado de resultados',
-      'Balance de 8 columnas',
       'Ratios financieros',
+      'Balance de 8 columnas',
       'Libro de Caja 14D',
     ];
     let posicion = 0;

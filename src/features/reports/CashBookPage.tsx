@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AccountPicker,
@@ -16,6 +16,7 @@ import {
   accountsFor,
   activeOwner,
   cashBook,
+  cashBookRateLabel,
 } from '../../lib/selectors';
 import type {
   CashBookClosingRow,
@@ -84,6 +85,9 @@ export function CashBookPage() {
     () => (snapshot ? cashBook(snapshot, year, month) : null),
     [snapshot, year, month],
   );
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   if (!snapshot || !report) return <p className="p-6 text-sm text-slate-500">Cargando…</p>;
 
@@ -520,12 +524,18 @@ export function CashBookPage() {
         </span>
       ),
     },
-    { key: 'destination', label: 'Destino', render: (row) => closingDestination[row.kind] },
+    {
+      key: 'destination',
+      label: 'Destino',
+      render: (row) => (row.kind === 'b'
+        ? `Base impuesto adicional ${cashBookRateLabel(report.closing.tasaBbp)}%`
+        : closingDestination[row.kind]),
+    },
     {
       key: 'specialDebit',
-      label: 'Débito especial 10%',
+      label: `Débito especial ${cashBookRateLabel(report.closing.tasaDbp)}%`,
       className: 'text-right',
-      render: (row) => (row.kind === 'd' ? money(row.repositionAmount * 0.1) : '—'),
+      render: (row) => (row.kind === 'd' ? money(row.repositionAmount * (report.closing.tasaDbp / 10000)) : '—'),
     },
     {
       key: 'actions',
@@ -1046,19 +1056,21 @@ export function CashBookPage() {
                   )}
                   {report.closing.adjustments.some((item) => item.kind === 'b') && (
                     <div className="rounded-lg border border-slate-200 px-3 py-2">
-                      <p className="text-xs font-semibold text-slate-700">Base impuesto adicional 40%</p>
+                      <p className="text-xs font-semibold text-slate-700">
+                        Base impuesto adicional {cashBookRateLabel(report.closing.tasaBbp)}%
+                      </p>
                       <p className="mt-1 font-mono text-sm font-bold text-slate-800">
                         Base: {money(report.closing.base40)}
                       </p>
                       <p className="mt-0.5 font-mono text-xs font-semibold text-slate-600">
-                        Impuesto adicional 40%: {money(report.closing.tax40)}
+                        Impuesto adicional {cashBookRateLabel(report.closing.tasaBbp)}%: {money(report.closing.tax40)}
                       </p>
                     </div>
                   )}
                 </div>
                 {report.closing.adjustments.some((item) => item.kind === 'd') && (
                   <p className="mt-3 text-xs text-slate-500">
-                    Base de gasto rechazado que afecta a los dueños: el valor y su débito especial del 10% se anotan
+                    Base de gasto rechazado que afecta a los dueños: el valor y su débito especial del {cashBookRateLabel(report.closing.tasaDbp)}% se anotan
                     por registro, sin totalizar.
                   </p>
                 )}

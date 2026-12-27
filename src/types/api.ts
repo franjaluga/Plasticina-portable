@@ -343,10 +343,44 @@ export interface TemplateItem {
 export type NiifEsfMapping = Record<string, string>;
 export type NiifErrMapping = Record<string, string>;
 
+export type CashBookBaseMode = 'prorrateada' | 'pagado' | 'cero';
+
+export interface CashBookRule {
+  incluir: boolean;
+  sentido: 'ingreso' | 'egreso';
+  tipoOperacion: 1 | 2;
+  registro: 'RV' | 'RC';
+  glosa: string;
+  baseMode: CashBookBaseMode;
+}
+
+export interface CashBookManualRule {
+  incluir: boolean;
+  exigirBase: boolean;
+  glosaFallback: string;
+}
+
+export interface CashBookClosingRule {
+  incluirAC: boolean;
+  incluirB: boolean;
+  incluirD: boolean;
+  tasaBbp: number;
+  tasaDbp: number;
+}
+
+export interface CashBookRulesVersion {
+  effectiveFrom: string | null;
+  savedAt: string;
+  byKey: Record<string, CashBookRule>;
+  manual: CashBookManualRule;
+  closing: CashBookClosingRule;
+}
+
 export interface Settings {
   workingYear: number;
   activeOwnerId: number | null;
   cashAccountCodes: string[];
+  cashBookRules?: CashBookRulesVersion[];
   niifEsfMapping: NiifEsfMapping;
   niifErrFuncionMapping: NiifErrMapping;
   niifErrNaturalezaMapping: NiifErrMapping;
@@ -640,6 +674,12 @@ export interface PlasticinaApi {
   confirmJournalImport(payload: { rows: Array<Record<string, string | number | null>>; createMissingAccounts?: boolean; imported?: boolean }): Promise<Snapshot>;
   importGenericCsv(payload: { text: string }): Promise<Snapshot>;
   setCashAccounts(payload: { codes: string[] }): Promise<Snapshot>;
+  setCashBookRules(payload: {
+    recalcular: boolean;
+    byKey: Record<string, CashBookRule>;
+    manual: CashBookManualRule;
+    closing: CashBookClosingRule;
+  }): Promise<Snapshot>;
   setCashBookTaxBase(payload: { entryId: number; taxBase: number | null }): Promise<Snapshot>;
   setCashBookTaxBaseExpanded(payload: {
     entryId: number;

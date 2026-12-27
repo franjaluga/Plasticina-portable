@@ -117,14 +117,14 @@ export function Select({
     if (!item) return;
     onValueChange(item.value);
     hide();
-    triggerRef.current?.focus();
+    triggerRef.current?.focus({ preventScroll: true });
   }, [items, onValueChange, hide]);
 
   const onTriggerClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     if (disabled) return;
     if (open) hide(); else show();
-    triggerRef.current?.focus();
+    triggerRef.current?.focus({ preventScroll: true });
   };
 
   const onTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {

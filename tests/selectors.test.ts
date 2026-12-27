@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   cashBook,
+  cashBookDocumentTypeCatalogue,
+  defaultCashBookRule,
   documentBookGroups,
   documentRows,
   filterDocuments,
@@ -810,6 +812,163 @@ describe('selectores de documentos y contabilidad', () => {
     expect(libro.closing.adjustments.find((item) => item.kind === 'd')?.repositionAmount).toBe(2000);
     expect(libro.totals.taxableInflow).toBe(0);
     expect(libro.totals.taxableOutflow).toBe(0);
+  });
+
+  it('excluye el tipo 52 del catálogo de documentos del 14D', () => {
+    const captura = instantanea({
+      documentTypes: [tipoDocumento(33, 'Factura Electrónica'), tipoDocumento(52, 'Guía de Despacho')],
+      documents: [documento(1, { documentTypeId: 52 })],
+    });
+    const codigos = cashBookDocumentTypeCatalogue(captura).map((item) => item.doctype);
+    expect(codigos).toContain(33);
+    expect(codigos).not.toContain(52);
+  });
+
+  it('aplica reglas personalizadas por tipo de documento y lado', () => {
+    const captura = instantanea({
+      settings: {
+        workingYear: 2025,
+        activeOwnerId: 1,
+        cashAccountCodes: ['1010101'],
+        niifEsfMapping: {},
+        niifErrFuncionMapping: {},
+        niifErrNaturalezaMapping: {},
+        cashBookRules: [{
+          effectiveFrom: null,
+          savedAt: '2025-06-01T00:00:00.000Z',
+          byKey: {
+            '33:V': {
+              ...defaultCashBookRule('V'),
+              sentido: 'egreso',
+              tipoOperacion: 2,
+              registro: 'RC',
+              glosa: 'Reversa personalizada',
+              baseMode: 'pagado',
+            },
+            '33:C': { ...defaultCashBookRule('C'), incluir: false },
+          },
+          manual: { incluir: true, exigirBase: true, glosaFallback: 'Asiento manual' },
+          closing: { incluirAC: true, incluirB: true, incluirD: true, tasaBbp: 4000, tasaDbp: 1000 },
+        }],
+      },
+      documents: [
+        documento(1, { folio: 1, net: 1000, total: 1190 }),
+        documento(2, { folio: 2, typeVc: 'C', net: 500, exempt: 0, total: 500 }),
+      ],
+      journals: [
+        asiento(1, { refDocPayed: 1, date: '2025-06-20', totalDebit: 1190, totalCredit: 1190 }),
+        asiento(2, { refDocPayed: 2, date: '2025-06-21', totalDebit: 500, totalCredit: 500 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 1190, 0, 'bank'),
+        partida(2, 1, '1010401', 0, 1190, 'total'),
+        partida(3, 2, '1010101', 0, 500, 'bank'),
+        partida(4, 2, '2010201', 500, 0, 'total'),
+      ],
+    });
+
+    const libro = cashBook(captura, 2025, 6);
+    expect(libro.movements).toHaveLength(1);
+    expect(libro.movements[0]).toMatchObject({
+      operationType: 2,
+      documentNumber: 1,
+      glosa: 'Reversa personalizada',
+      flowTotal: -1190,
+      taxBase: -1190,
+      registro: 'RC',
+    });
+    expect(libro.totals).toMatchObject({ inflow: 0, outflow: -1190, taxableOutflow: -1190 });
+    expect(libro.control).toHaveLength(1);
+    expect(libro.control[0].registro).toBe('RC');
+  });
+
+  it('respeta la vigencia de una versión de reglas y excluye siempre el devengo', () => {
+    const base = instantanea({
+      documents: [documento(1, { folio: 1, net: 1000, total: 1190 })],
+      journals: [
+        asiento(1, { refDocPayed: 1, date: '2025-06-20', totalDebit: 595, totalCredit: 595 }),
+        asiento(2, { refDocPayed: 1, date: '2025-07-20', totalDebit: 595, totalCredit: 595 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 595, 0, 'bank'),
+        partida(2, 1, '1010401', 0, 595, 'total'),
+        partida(3, 2, '1010101', 595, 0, 'bank'),
+        partida(4, 2, '1010401', 0, 595, 'total'),
+      ],
+    });
+    const conVigencia: Snapshot = {
+      ...base,
+      settings: {
+        ...base.settings,
+        cashBookRules: [{
+          effectiveFrom: '2025-07',
+          savedAt: '2025-06-15T00:00:00.000Z',
+          byKey: { '33:V': { ...defaultCashBookRule('V'), incluir: false } },
+          manual: { incluir: true, exigirBase: true, glosaFallback: 'Asiento manual' },
+          closing: { incluirAC: true, incluirB: true, incluirD: true, tasaBbp: 4000, tasaDbp: 1000 },
+        }],
+      },
+    };
+    expect(cashBook(conVigencia, 2025, 6).movements).toHaveLength(1);
+    expect(cashBook(conVigencia, 2025, 7).movements).toHaveLength(0);
+
+    const devengo = instantanea({
+      documents: [documento(1, { folio: 7, net: 1000, total: 1190 })],
+      journals: [
+        asiento(1, { vcDocumentId: 1, date: '2025-06-10', totalDebit: 1190, totalCredit: 1190 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010401', 1190, 0, 'total'),
+        partida(2, 1, '4010110', 0, 1190, 'total'),
+      ],
+    });
+    expect(cashBook(devengo, 2025, 6).movements).toHaveLength(0);
+  });
+
+  it('aplica reglas de asientos manuales y de ajustes al cierre', () => {
+    const captura = instantanea({
+      settings: {
+        workingYear: 2025,
+        activeOwnerId: 1,
+        cashAccountCodes: ['1010101'],
+        niifEsfMapping: {},
+        niifErrFuncionMapping: {},
+        niifErrNaturalezaMapping: {},
+        cashBookRules: [{
+          effectiveFrom: null,
+          savedAt: '2025-06-01T00:00:00.000Z',
+          byKey: {},
+          manual: { incluir: true, exigirBase: false, glosaFallback: 'Movimiento interno' },
+          closing: { incluirAC: false, incluirB: true, incluirD: true, tasaBbp: 1000, tasaDbp: 500 },
+        }],
+      },
+      documents: [],
+      journals: [
+        asiento(1, { date: '2025-06-05', description: '' }),
+      ],
+      journalEntries: [
+        partida(1, 1, '1010101', 0, 5000, 'manual', null),
+        partida(2, 1, '50101', 5000, 0),
+      ],
+      closingAdjustments: [
+        { id: 1, ownerId: 1, sourceEntryId: 1, year: 2025, date: '2025-12-31', kind: 'a', amount: -5000 },
+        { id: 2, ownerId: 1, sourceEntryId: 1, year: 2025, date: '2025-12-31', kind: 'b', amount: -3000 },
+      ],
+    });
+
+    const libro = cashBook(captura, 2025, 6);
+    expect(libro.movements).toHaveLength(1);
+    expect(libro.movements[0]).toMatchObject({
+      glosa: 'Movimiento interno',
+      taxBaseUndetermined: false,
+    });
+
+    const diciembre = cashBook(captura, 2025, 12);
+    expect(diciembre.closing.adjustments.map((item) => item.kind)).toEqual(['b']);
+    expect(diciembre.closing.repositionAC).toBe(0);
+    expect(diciembre.closing.base40).toBe(3000);
+    expect(diciembre.closing.tax40).toBe(300);
+    expect(diciembre.closing.tasaDbp).toBe(500);
   });
 
   it('incluye asientos sin documento, aperturas y transferencias entre cuentas de efectivo', () => {

@@ -110,22 +110,6 @@ const sections: HubSection[] = [
     ],
   },
   {
-    id: 'balance',
-    navLabel: 'Balance 8 columnas',
-    title: 'Comprobación tributaria',
-    description: 'Cuadre de saldos, inventario y resultados del periodo.',
-    featured: true,
-    links: [
-      {
-        title: 'Balance de 8 columnas',
-        description: 'Balance tributario de 8 columnas: sumas, saldos, inventario y resultados por mes y año.',
-        href: '/reports/balance-context',
-        icon: 'scale',
-        meta: 'Mes/año',
-      },
-    ],
-  },
-  {
     id: 'especiales-financieros',
     navLabel: 'Especiales Financieros',
     title: 'Especiales Financieros',
@@ -142,12 +126,19 @@ const sections: HubSection[] = [
     ],
   },
   {
-    id: 'especiales-tributarios',
-    navLabel: 'Especiales Tributarios',
-    title: 'Especiales Tributarios',
-    description: 'Reportes tributarios accesorios, de base percibida (régimen 14 D).',
+    id: 'tributario',
+    navLabel: 'Tributario (Chile)',
+    title: 'Tributario (Chile)',
+    description: 'Reportes tributarios chilenos: balance de comprobación tributaria y libro de caja en base percibida (régimen 14 D).',
     featured: true,
     links: [
+      {
+        title: 'Balance de 8 columnas',
+        description: 'Balance tributario de 8 columnas: sumas, saldos, inventario y resultados por mes y año.',
+        href: '/reports/balance-context',
+        icon: 'scale',
+        meta: 'Mes/año',
+      },
       {
         title: 'Libro de Caja 14D',
         description: 'Libro de caja con base percibida y control de documentos por mes y año.',

@@ -784,6 +784,88 @@ describe('servicio de base de datos', () => {
     expect(vacio).not.toContain('Asiento manual');
   });
 
+  it('guarda reglas del libro de caja por empresa y las aplica solo en el 14D', () => {
+    const anio = inicial.settings.workingYear;
+    expect(inicial.settings.cashBookRules).toEqual([]);
+    const reglaVenta = {
+      incluir: true, sentido: 'ingreso', tipoOperacion: 1,
+      registro: 'RV', glosa: 'Cobro personalizado', baseMode: 'pagado',
+    };
+    const manual = { incluir: true, exigirBase: true, glosaFallback: 'Asiento manual' };
+    const closing = { incluirAC: true, incluirB: true, incluirD: true, tasaBbp: 4000, tasaDbp: 1000 };
+    expect(() => servicio.setCashBookRules({ byKey: {}, manual, closing })).toThrow(/recalculan/);
+    expect(() => servicio.setCashBookRules({ recalcular: true, byKey: { '999:V': reglaVenta }, manual, closing }))
+      .toThrow(/no existe/);
+    expect(() => servicio.setCashBookRules({
+      recalcular: true,
+      byKey: { '33:V': { ...reglaVenta, glosa: '  ' } },
+      manual,
+      closing,
+    })).toThrow(/glosa/);
+    expect(() => servicio.setCashBookRules({
+      recalcular: true,
+      byKey: { '33:V': reglaVenta },
+      manual,
+      closing: { ...closing, tasaBbp: 10001 },
+    })).toThrow(/porcentajes/);
+
+    servicio.setCashAccounts({ codes: ['1010101'] });
+    servicio.createDocument(documento());
+    const id = (servicio.getSnapshot() as Snapshot).documents[0].id;
+    servicio.postDocument({ id, netAccount: '4010110' });
+    servicio.recordPayment({
+      documentId: id, bankAccountCode: '1010101', amount: 119000, date: `${anio}-12-05`,
+    });
+    servicio.createManualJournal({
+      date: `${anio}-12-10`,
+      description: 'Aporte de capital',
+      entries: [
+        { accountCode: '1010101', debit: 5000, credit: 0 },
+        { accountCode: '3010100', debit: 0, credit: 5000 },
+      ],
+    });
+    const manualEntry = (servicio.getSnapshot() as Snapshot).journalEntries
+      .find((entry) => entry.accountCode === '1010101' && entry.debit === 5000)!;
+    servicio.setCashBookTaxBase({ entryId: manualEntry.id, taxBase: 5000 });
+
+    const guardadas = servicio.setCashBookRules({
+      recalcular: true,
+      byKey: { '33:V': reglaVenta },
+      manual,
+      closing,
+    }) as Snapshot;
+    expect(guardadas.settings.cashBookRules).toHaveLength(1);
+    expect(guardadas.settings.cashBookRules![0]).toMatchObject({
+      effectiveFrom: null,
+      byKey: { '33:V': { glosa: 'Cobro personalizado', baseMode: 'pagado' } },
+    });
+
+    const texto = servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    }) as string;
+    expect(texto).toContain('Cobro personalizado;119000;119000');
+    expect(texto).not.toContain('Cobro a clientes');
+
+    const json = servicio.exportJson() as string;
+    servicio.importJson({ text: json });
+    const restaurado = servicio.getSnapshot() as Snapshot;
+    expect(restaurado.settings.cashBookRules).toHaveLength(1);
+    expect(restaurado.settings.cashBookRules![0].byKey['33:V'].glosa).toBe('Cobro personalizado');
+
+    const sinRecalcular = servicio.setCashBookRules({
+      recalcular: false,
+      byKey: { '33:V': { ...reglaVenta, incluir: false } },
+      manual,
+      closing,
+    }) as Snapshot;
+    expect(sinRecalcular.settings.cashBookRules).toHaveLength(2);
+    expect(sinRecalcular.settings.cashBookRules![1].effectiveFrom).toMatch(/^\d{4}-\d{2}$/);
+    const textoSinVenta = servicio.exportCsv({
+      kind: 'cash-book', params: { month: 12, year: anio },
+    }) as string;
+    expect(textoSinVenta).not.toContain('Cobro personalizado');
+  });
+
   it('genera, edita y elimina ajustes al cierre art. 21 enlazados al movimiento origen', () => {
     const anio = servicio.getSnapshot().settings.workingYear;
     servicio.setCashAccounts({ codes: ['1010101'] });
@@ -1230,6 +1312,25 @@ describe('servicio de base de datos', () => {
     });
     expect(validation.valid).toBe(true);
     expect(validation.rows[0].__errors).toEqual([]);
+  });
+
+  it('rechaza documentos tipo 52 al crearlos y al importarlos', () => {
+    const anio = inicial.settings.workingYear;
+    expect(() => servicio.createDocument(documento({ documentTypeId: 52 })))
+      .toThrow(/guías de despacho/);
+
+    const csv = [
+      'Tipo Doc;RUT Receptor;Folio;Fecha Docto;Monto Exento;Monto Neto;Monto IVA;Monto Total',
+      `52;11111111-1;9;15/12/${anio};0;100000;19000;119000`,
+    ].join('\n');
+    const preview = servicio.previewImport({
+      kind: 'sales-boleta', text: csv, month: 12, year: anio,
+    });
+    expect(preview.valid).toBe(false);
+    expect(preview.rows[0].__errorFields.documentTypeId).toEqual(
+      expect.arrayContaining([expect.stringMatching(/guías de despacho/)]),
+    );
+    expect((servicio.getSnapshot() as Snapshot).documents).toHaveLength(0);
   });
 
   it('informa todas las filas rechazadas al confirmar una importación', () => {

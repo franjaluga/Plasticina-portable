@@ -8,6 +8,7 @@ const METHODS = [
   'setWorkingYear',
   'setEnabledModules',
   'setCashAccounts',
+  'setCashBookRules',
   'setCashBookTaxBase',
   'setCashBookTaxBaseExpanded',
   'setUtmYear',

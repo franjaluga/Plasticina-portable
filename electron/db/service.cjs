@@ -34,7 +34,6 @@ const DOCTYPE_NAMES = {
   34: 'Factura Exenta',
   39: 'Boleta Electrónica',
   41: 'Boleta Exenta',
-  52: 'Guía de Despacho',
   56: 'Nota de Débito Electrónica',
   61: 'Nota de Crédito Electrónica',
   110: 'Factura de Exportación',
@@ -48,6 +47,106 @@ function isCreditNoteDocument(document) {
 
 function signedDocumentAmount(document, amount) {
   return isCreditNoteDocument(document) ? -amount : amount;
+}
+
+function cashBookDefaultRule(side) {
+  return side === 'V'
+    ? {
+      incluir: true, sentido: 'ingreso', tipoOperacion: 1,
+      registro: 'RV', glosa: 'Cobro a clientes', baseMode: 'prorrateada',
+    }
+    : {
+      incluir: true, sentido: 'egreso', tipoOperacion: 2,
+      registro: 'RC', glosa: 'Pago a Proveedores', baseMode: 'prorrateada',
+    };
+}
+
+function cashBookDefaultManualRule() {
+  return { incluir: true, exigirBase: true, glosaFallback: 'Asiento manual' };
+}
+
+function cashBookDefaultClosingRule() {
+  return {
+    incluirAC: true, incluirB: true, incluirD: true, tasaBbp: 4000, tasaDbp: 1000,
+  };
+}
+
+function sanitizeCashBookRule(raw, side) {
+  const base = cashBookDefaultRule(side);
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    incluir: typeof raw.incluir === 'boolean' ? raw.incluir : base.incluir,
+    sentido: raw.sentido === 'ingreso' || raw.sentido === 'egreso' ? raw.sentido : base.sentido,
+    tipoOperacion: raw.tipoOperacion === 1 || raw.tipoOperacion === 2 ? raw.tipoOperacion : base.tipoOperacion,
+    registro: raw.registro === 'RV' || raw.registro === 'RC' ? raw.registro : base.registro,
+    glosa: typeof raw.glosa === 'string' && raw.glosa.trim() !== '' ? raw.glosa : base.glosa,
+    baseMode: ['prorrateada', 'pagado', 'cero'].includes(raw.baseMode) ? raw.baseMode : base.baseMode,
+  };
+}
+
+function sanitizeCashBookManualRule(raw) {
+  const base = cashBookDefaultManualRule();
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    incluir: typeof raw.incluir === 'boolean' ? raw.incluir : base.incluir,
+    exigirBase: typeof raw.exigirBase === 'boolean' ? raw.exigirBase : base.exigirBase,
+    glosaFallback: typeof raw.glosaFallback === 'string' && raw.glosaFallback.trim() !== ''
+      ? raw.glosaFallback
+      : base.glosaFallback,
+  };
+}
+
+function sanitizeCashBookClosingRule(raw) {
+  const base = cashBookDefaultClosingRule();
+  if (!raw || typeof raw !== 'object') return base;
+  const tasa = (value, fallback) => (Number.isInteger(value) && value >= 0 && value <= 10000 ? value : fallback);
+  return {
+    incluirAC: typeof raw.incluirAC === 'boolean' ? raw.incluirAC : base.incluirAC,
+    incluirB: typeof raw.incluirB === 'boolean' ? raw.incluirB : base.incluirB,
+    incluirD: typeof raw.incluirD === 'boolean' ? raw.incluirD : base.incluirD,
+    tasaBbp: tasa(raw.tasaBbp, base.tasaBbp),
+    tasaDbp: tasa(raw.tasaDbp, base.tasaDbp),
+  };
+}
+
+function resolveCashBookVersion(versions, periodKey) {
+  if (!Array.isArray(versions)) return null;
+  let best = null;
+  versions.forEach((version) => {
+    if (!version || typeof version !== 'object') return;
+    if (version.effectiveFrom !== null && version.effectiveFrom !== undefined
+      && String(version.effectiveFrom) > String(periodKey)) return;
+    if (!best || String(version.savedAt || '') >= String(best.savedAt || '')) best = version;
+  });
+  return best;
+}
+
+function resolveCashBookRule(versions, periodKey, doctype, side) {
+  const version = resolveCashBookVersion(versions, periodKey);
+  const raw = version && version.byKey ? version.byKey[`${doctype}:${side}`] : null;
+  return sanitizeCashBookRule(raw, side);
+}
+
+function resolveCashBookManualRule(versions, periodKey) {
+  const version = resolveCashBookVersion(versions, periodKey);
+  return sanitizeCashBookManualRule(version ? version.manual : null);
+}
+
+function resolveCashBookClosingRule(versions, periodKey) {
+  const version = resolveCashBookVersion(versions, periodKey);
+  return sanitizeCashBookClosingRule(version ? version.closing : null);
+}
+
+function cashBookClosingIncluded(rule, kind) {
+  if (kind === 'a' || kind === 'c') return rule.incluirAC;
+  if (kind === 'b') return rule.incluirB;
+  if (kind === 'd') return rule.incluirD;
+  return true;
+}
+
+function cashBookRateLabel(bp) {
+  const pct = bp / 100;
+  return Number.isInteger(pct) ? String(pct) : String(pct).replace('.', ',');
 }
 const REQUIRED_HEADERS = {
   purchases: ['Tipo Doc', 'RUT Proveedor', 'Razon Social', 'Folio', 'Fecha Docto', 'Monto Total'],
@@ -356,6 +455,7 @@ function createService(db) {
     const rut = readText(utils.normalizeRut(pickValue(source, ['rut', 'RUT'], '')), 'RUT', 12, errors, true);
     const entityName = readText(pickValue(source, ['entityName', 'entity_name', 'entityname', 'razonsocial'], ''), 'Razón social', 100, errors, true);
     const documentTypeId = readInteger(pickValue(source, ['documentTypeId', 'document_type_id', 'documenttypeid', 'doctype'], null), 'Tipo de documento', 1, undefined, errors);
+    if (documentTypeId === 52) errors.push('Las guías de despacho (tipo de documento 52) no se controlan en la aplicación.');
     const folio = readInteger(pickValue(source, ['folio'], null), 'Folio', 1, undefined, errors);
     const date = readDate(pickValue(source, ['date', 'fecha'], ''), 'Fecha', errors);
     const net = readNumber(pickValue(source, ['net', 'neto'], 0), 'Monto Neto', errors, false);
@@ -752,6 +852,99 @@ function createService(db) {
       if (!codes.includes(code)) codes.push(code);
     });
     run(() => settingsRepo.set(db, `cash_accounts_${owner.id}`, JSON.stringify(codes)));
+    return snapshot();
+  }
+
+  function readStoredCashBookRuleVersions(ownerId) {
+    const raw = settingsRepo.get(db, `cash_book_rules_${ownerId}`);
+    if (raw === undefined || raw === null || String(raw).trim() === '') return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function validateCashBookRuleInput(raw, key) {
+    utils.assert(raw && typeof raw === 'object' && !Array.isArray(raw), `La regla ${key} no es válida.`);
+    utils.assert(typeof raw.incluir === 'boolean', `La regla ${key} debe indicar si el documento entra al libro de caja.`);
+    utils.assert(raw.sentido === 'ingreso' || raw.sentido === 'egreso', `La regla ${key} tiene un sentido no válido.`);
+    utils.assert(raw.tipoOperacion === 1 || raw.tipoOperacion === 2, `La regla ${key} tiene un tipo de operación no válido.`);
+    utils.assert(raw.registro === 'RV' || raw.registro === 'RC', `La regla ${key} tiene un registro no válido.`);
+    utils.assert(typeof raw.glosa === 'string' && raw.glosa.trim() !== '' && raw.glosa.trim().length <= 120,
+      `La regla ${key} debe tener una glosa de 1 a 120 caracteres.`);
+    utils.assert(['prorrateada', 'pagado', 'cero'].includes(raw.baseMode), `La regla ${key} tiene un modo de base no válido.`);
+    return {
+      incluir: raw.incluir,
+      sentido: raw.sentido,
+      tipoOperacion: raw.tipoOperacion,
+      registro: raw.registro,
+      glosa: raw.glosa.trim(),
+      baseMode: raw.baseMode,
+    };
+  }
+
+  function setCashBookRules(payload) {
+    const owner = requireActiveOwner();
+    const source = payload || {};
+    utils.assert(typeof source.recalcular === 'boolean', 'Indica si las reglas recalculan el histórico o solo rigen desde ahora.');
+    utils.assert(source.byKey && typeof source.byKey === 'object' && !Array.isArray(source.byKey),
+      'Las reglas por tipo de documento no son válidas.');
+    const byKey = {};
+    Object.entries(source.byKey).forEach(([key, raw]) => {
+      const match = /^(\d+):([VC])$/.exec(String(key));
+      utils.assert(match, `La clave de regla ${key} no es válida.`);
+      utils.assert(
+        mastersRepo.documentTypes.byDoctype(db, Number(match[1]))
+          || Object.prototype.hasOwnProperty.call(DOCTYPE_NAMES, Number(match[1])),
+        `El tipo de documento ${match[1]} no existe.`,
+      );
+      byKey[key] = validateCashBookRuleInput(raw, key);
+    });
+    utils.assert(source.manual && typeof source.manual === 'object' && !Array.isArray(source.manual),
+      'La regla de asientos manuales no es válida.');
+    utils.assert(typeof source.manual.incluir === 'boolean', 'La regla de asientos manuales debe indicar si entran al libro de caja.');
+    utils.assert(typeof source.manual.exigirBase === 'boolean', 'La regla de asientos manuales debe indicar si la base es obligatoria.');
+    utils.assert(
+      typeof source.manual.glosaFallback === 'string'
+        && source.manual.glosaFallback.trim() !== ''
+        && source.manual.glosaFallback.trim().length <= 120,
+      'La regla de asientos manuales debe tener una glosa de 1 a 120 caracteres.',
+    );
+    const manual = {
+      incluir: source.manual.incluir,
+      exigirBase: source.manual.exigirBase,
+      glosaFallback: source.manual.glosaFallback.trim(),
+    };
+    utils.assert(source.closing && typeof source.closing === 'object' && !Array.isArray(source.closing),
+      'La regla de ajustes al cierre no es válida.');
+    ['incluirAC', 'incluirB', 'incluirD'].forEach((field) => {
+      utils.assert(typeof source.closing[field] === 'boolean', `La regla de ajustes al cierre debe indicar ${field}.`);
+    });
+    ['tasaBbp', 'tasaDbp'].forEach((field) => {
+      utils.assert(Number.isInteger(source.closing[field]) && source.closing[field] >= 0 && source.closing[field] <= 10000,
+        'Las tasas de los ajustes al cierre deben ser porcentajes entre 0 y 100.');
+    });
+    const closing = {
+      incluirAC: source.closing.incluirAC,
+      incluirB: source.closing.incluirB,
+      incluirD: source.closing.incluirD,
+      tasaBbp: source.closing.tasaBbp,
+      tasaDbp: source.closing.tasaDbp,
+    };
+    const version = {
+      effectiveFrom: source.recalcular ? null : utils.today().slice(0, 7),
+      savedAt: new Date().toISOString(),
+      byKey,
+      manual,
+      closing,
+    };
+    const versions = readStoredCashBookRuleVersions(owner.id);
+    versions.push(version);
+    run(() => settingsRepo.set(db, `cash_book_rules_${owner.id}`, JSON.stringify(versions)));
     return snapshot();
   }
 
@@ -4884,12 +5077,15 @@ function createService(db) {
     let closingItems = [];
     let closingBase40 = 0;
     let closingTax40 = 0;
+    let closingRule = cashBookDefaultClosingRule();
     if (owner) {
       const cashCodes = new Set(Array.isArray(snap.settings.cashAccountCodes) ? snap.settings.cashAccountCodes : []);
       const documents = new Map();
       snap.documents.forEach((document) => {
         if (document.ownerId === owner.id) documents.set(document.id, document);
       });
+      const ruleVersions = Array.isArray(snap.settings.cashBookRules) ? snap.settings.cashBookRules : [];
+      closingRule = resolveCashBookClosingRule(ruleVersions, `${year}-12`);
       const controlIds = [];
       const paidSoFar = new Map();
       snap.journals
@@ -4919,26 +5115,34 @@ function createService(db) {
           if (document) {
             const entity = snap.entities.find((item) => item.id === document.entityId);
             const type = snap.documentTypes.find((item) => item.doctype === document.documentTypeId);
-            const sale = document.typeVc === 'V';
+            const rule = resolveCashBookRule(
+              ruleVersions,
+              journal.date.slice(0, 7),
+              document.documentTypeId,
+              document.typeVc,
+            );
             const amount = journal.totalDebit !== 0 ? journal.totalDebit : journal.totalCredit;
             const baseTotal = document.net + document.exempt;
+            const prorated = (prior, next) => (
+              document.total > 0
+                ? Math.round((baseTotal * next) / document.total) - Math.round((baseTotal * prior) / document.total)
+                : 0
+            );
             const priorPaid = (paidSoFar.get(document.id) || 0);
             const newPaid = priorPaid + amount;
-            const cumulativeTaxable = document.total > 0
-              ? Math.round((baseTotal * newPaid) / document.total)
-              : 0;
-            const priorTaxable = document.total > 0
-              ? Math.round((baseTotal * priorPaid) / document.total)
-              : 0;
+            const taxableUnsigned = rule.baseMode === 'prorrateada'
+              ? prorated(priorPaid, newPaid)
+              : (rule.baseMode === 'pagado' ? amount : 0);
             if (newPaid >= document.total) {
               paidSoFar.set(document.id, document.total);
             } else {
               paidSoFar.set(document.id, newPaid);
             }
-            const taxableSigned = cumulativeTaxable - priorTaxable;
-            const flow = sale ? amount : -amount;
-            const taxable = sale ? taxableSigned : -taxableSigned;
-            if (sale) {
+            if (!rule.incluir) return;
+            const sign = rule.sentido === 'ingreso' ? 1 : -1;
+            const flow = sign * amount;
+            const taxable = sign * taxableUnsigned;
+            if (rule.sentido === 'ingreso') {
               totals.inflow += flow;
               totals.taxableInflow += taxable;
             } else {
@@ -4949,24 +5153,26 @@ function createService(db) {
             correlative += 1;
             rows.push([
               correlative,
-              sale ? 1 : 2,
+              rule.tipoOperacion,
               document.folio,
               type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
               entity ? entity.rut : '',
               utils.formatDate(journal.date),
-              sale ? 'Cobro a clientes' : 'Pago a Proveedores',
+              rule.glosa,
               utils.round2(flow),
               utils.round2(taxable),
             ]);
             return;
           }
-          const glosa = String(journal.description || '').trim() || 'Asiento manual';
+          const manualRule = resolveCashBookManualRule(ruleVersions, journal.date.slice(0, 7));
+          if (!manualRule.incluir) return;
+          const glosa = String(journal.description || '').trim() || manualRule.glosaFallback;
           snap.journalEntries
             .filter((entry) => entry.journalId === journal.id && cashCodes.has(entry.accountCode))
             .sort((left, right) => left.id - right.id)
             .forEach((entry) => {
               const taxable = entry.taxBaseOverride === null ? 0 : utils.round2(entry.taxBaseOverride);
-              if (entry.taxBaseOverride === null && (entry.debit !== 0 || entry.credit !== 0)) undetermined += 1;
+              if (manualRule.exigirBase && entry.taxBaseOverride === null && (entry.debit !== 0 || entry.credit !== 0)) undetermined += 1;
               if (entry.debit !== 0) {
                 const flow = utils.round2(entry.debit);
                 totals.inflow += flow;
@@ -5005,12 +5211,12 @@ function createService(db) {
         });
       if (month === 12) {
         closingItems = (snap.closingAdjustments || [])
-          .filter((item) => item.ownerId === owner.id && item.year === year)
+          .filter((item) => item.ownerId === owner.id && item.year === year && cashBookClosingIncluded(closingRule, item.kind))
           .sort((left, right) => left.date.localeCompare(right.date) || left.id - right.id);
         closingBase40 = utils.round2(closingItems
           .filter((item) => item.kind === 'b')
           .reduce((sum, item) => sum + utils.round2(-item.amount), 0));
-        closingTax40 = utils.redondeoImpuesto(closingBase40 * 0.4);
+        closingTax40 = utils.redondeoImpuesto(closingBase40 * (closingRule.tasaBbp / 10000));
         closingItems
           .filter((item) => ['a', 'c'].includes(item.kind))
           .forEach((item) => {
@@ -5052,7 +5258,12 @@ function createService(db) {
         );
         const balance = utils.round2(document.total - paid);
         control.push([
-          sale ? 'RV' : 'RC',
+          resolveCashBookRule(
+            ruleVersions,
+            `${year}-${String(month).padStart(2, '0')}`,
+            document.documentTypeId,
+            document.typeVc,
+          ).registro,
           type ? type.name : systemRepo.documentTypeName(document.documentTypeId),
           entity ? entity.rut : '',
           entity ? entity.name : '',
@@ -5088,7 +5299,7 @@ function createService(db) {
     if (month === 12 && closingItems.length > 0) {
       rows.push([]);
       rows.push(['Ajustes al cierre (art. 21)']);
-      rows.push(['Fecha', 'Glosa', 'Monto origen', 'Reposición', 'Destino', 'Débito especial 10%']);
+      rows.push(['Fecha', 'Glosa', 'Monto origen', 'Reposición', 'Destino', `Débito especial ${cashBookRateLabel(closingRule.tasaDbp)}%`]);
       closingItems.forEach((item) => {
         const reposition = utils.round2(-item.amount);
         rows.push([
@@ -5097,12 +5308,13 @@ function createService(db) {
           utils.round2(item.amount),
           reposition,
           closingAdjustmentsRepo.DESTINATIONS[item.kind] || '',
-          item.kind === 'd' ? utils.redondeoImpuesto(reposition * 0.1) : '',
+          item.kind === 'd' ? utils.redondeoImpuesto(reposition * (closingRule.tasaDbp / 10000)) : '',
         ]);
       });
       if (closingItems.some((item) => item.kind === 'b')) {
-        rows.push(['Base impuesto adicional 40%', closingBase40]);
-        rows.push(['Impuesto adicional 40%', closingTax40]);
+        const rateLabel = cashBookRateLabel(closingRule.tasaBbp);
+        rows.push([`Base impuesto adicional ${rateLabel}%`, closingBase40]);
+        rows.push([`Impuesto adicional ${rateLabel}%`, closingTax40]);
       }
     }
     rows.push([]);
@@ -5327,6 +5539,7 @@ function createService(db) {
     setWorkingYear,
     setEnabledModules,
     setCashAccounts,
+    setCashBookRules,
     setCashBookTaxBase,
     setCashBookTaxBaseExpanded,
     updateClosingAdjustment,

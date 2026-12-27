@@ -135,6 +135,19 @@ function parseCashCodes(raw) {
   }
 }
 
+function parseCashBookRules(db, ownerId) {
+  if (ownerId === null || ownerId === undefined) return [];
+  const raw = settingsRepo.get(db, `cash_book_rules_${ownerId}`);
+  if (raw === undefined || raw === null || String(raw).trim() === '') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
+  } catch {
+    return [];
+  }
+}
+
 function cashAccountCodesFor(db, ownerId, accounts) {
   if (ownerId === null || ownerId === undefined) return [];
   const stored = parseCashCodes(settingsRepo.get(db, `cash_accounts_${ownerId}`));
@@ -372,12 +385,13 @@ function getSnapshot(db) {
       workingYear: Number.isInteger(workingYear) && workingYear >= 2000 ? workingYear : currentYear(),
       activeOwnerId: resolvedOwnerId,
       cashAccountCodes: cashAccountCodesFor(db, resolvedOwnerId, accounts),
+      cashBookRules: parseCashBookRules(db, resolvedOwnerId),
       niifEsfMapping: niifEsfMappingFor(db, resolvedOwnerId, accounts),
       niifErrFuncionMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'funcion'),
       niifErrNaturalezaMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'naturaleza'),
       utmValues: utmValuesFrom(settings),
       enabledModules: modulesModule.normalizeModules(settings.enabled_modules),
-      ownerSettings: Object.fromEntries(Object.keys(settings).filter((key) => key.startsWith('cash_accounts_') || key.startsWith('niif_')).map((key) => [key, settings[key]])),
+      ownerSettings: Object.fromEntries(Object.keys(settings).filter((key) => key.startsWith('cash_accounts_') || key.startsWith('niif_') || key.startsWith('cash_book_rules_')).map((key) => [key, settings[key]])),
     },
   };
 }
@@ -842,7 +856,7 @@ function normalizeSnapshot(raw) {
   const ownerSettingsRaw = pick(settings, ['ownerSettings'], null);
   const ownerSettings = ownerSettingsRaw && typeof ownerSettingsRaw === 'object' && !Array.isArray(ownerSettingsRaw)
     ? Object.fromEntries(Object.entries(ownerSettingsRaw)
-      .filter(([key]) => key.startsWith('cash_accounts_') || key.startsWith('niif_'))
+      .filter(([key]) => key.startsWith('cash_accounts_') || key.startsWith('niif_') || key.startsWith('cash_book_rules_'))
       .map(([key, value]) => [key, value === null || value === undefined ? null : String(value)]))
     : {};
   const utmValues = normalizeUtmValues(pick(settings, ['utmValues', 'utm_values'], {}));
@@ -1100,7 +1114,6 @@ function documentTypeName(doctype) {
     34: 'Factura Exenta',
     39: 'Boleta Electrónica',
     41: 'Boleta Exenta',
-    52: 'Guía de Despacho',
     56: 'Nota de Débito Electrónica',
     61: 'Nota de Crédito Electrónica',
     110: 'Factura de Exportación',

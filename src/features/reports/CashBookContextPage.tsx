@@ -5,6 +5,7 @@ import { Card, CardBody, CardHeader, Field, FormActions, PageHeader, Select } fr
 import { currentYear, monthName, monthOptions, today, yearOptions } from '../../lib/format';
 import { activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
+import { CashBookRulesPanel } from './CashBookRulesPanel';
 
 export function CashBookContextPage() {
   const { snapshot, busy, flash } = useApp();
@@ -20,6 +21,10 @@ export function CashBookContextPage() {
   const [touched, setTouched] = useState(false);
   const owner = snapshot ? activeOwner(snapshot) : null;
   const workingYear = snapshot?.settings.workingYear ?? currentYear();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   useEffect(() => {
     if (!snapshot || touched) return;
@@ -53,7 +58,7 @@ export function CashBookContextPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
       <PageHeader
         title="Libro de Caja 14D"
         subtitle="Selecciona el periodo para generar el libro de caja (base percibida)."
@@ -63,7 +68,7 @@ export function CashBookContextPage() {
       <Card>
         <CardHeader title="Periodo" />
         <CardBody>
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} className="max-w-xl">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Año" htmlFor="cashBookContextYear" required>
                 <Select
@@ -107,6 +112,8 @@ export function CashBookContextPage() {
           </form>
         </CardBody>
       </Card>
+
+      {owner && <CashBookRulesPanel key={owner.id} />}
     </div>
   );
 }

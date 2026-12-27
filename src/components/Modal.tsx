@@ -24,14 +24,14 @@ export function Modal({ open, onClose, title, children, footer, className = '', 
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
+    dialogRef.current?.focus({ preventScroll: true });
     const handler = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onCloseRef.current();
     };
     document.addEventListener('keydown', handler);
     return () => {
       document.removeEventListener('keydown', handler);
-      previous?.focus();
+      previous?.focus({ preventScroll: true });
     };
   }, [open]);
 
