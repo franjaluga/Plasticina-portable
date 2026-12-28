@@ -1041,6 +1041,83 @@ function roundCash(value: number): number {
   return Number(value.toFixed(2));
 }
 
+function proratedCashBookBase(baseTotal: number, total: number, priorPaid: number, nextPaid: number): number {
+  return total > 0
+    ? Math.round((baseTotal * nextPaid) / total) - Math.round((baseTotal * priorPaid) / total)
+    : 0;
+}
+
+export interface CashBookSimulationInput {
+  net: number;
+  exempt: number;
+  vatRec: number;
+  vatNoRec: number;
+  plusOthTax: number;
+  minusOthTax: number;
+  paidNow: number;
+  paidBefore: number;
+  otherTaxAsExpense: boolean;
+}
+
+export interface CashBookSimulationResult {
+  total: number;
+  otherTaxExpense: number;
+  proratableBase: number;
+  paidAccumulated: number;
+  percentBefore: number;
+  percentAccumulated: number;
+  flowTotal: number;
+  taxBase: number;
+  taxBaseUnsigned: number;
+}
+
+export function simulateCashBookRule(
+  rule: CashBookRule,
+  input: CashBookSimulationInput,
+): CashBookSimulationResult {
+  const total = roundCash(
+    input.net + input.exempt + input.vatRec + input.vatNoRec + input.plusOthTax - input.minusOthTax,
+  );
+  const headroom = Math.max(0, total - (input.net + input.exempt));
+  const otherTaxExpense = input.otherTaxAsExpense
+    ? Math.min(Math.max(0, input.plusOthTax), headroom)
+    : 0;
+  const proratableBase = roundCash(input.net + input.exempt + otherTaxExpense);
+  const paidBefore = Math.max(0, input.paidBefore);
+  const paidNow = Math.max(0, input.paidNow);
+  const paidAccumulated = paidBefore + paidNow;
+  const percentBefore = total > 0 ? (paidBefore / total) * 100 : 0;
+  const percentAccumulated = total > 0 ? (paidAccumulated / total) * 100 : 0;
+  if (!rule.incluir) {
+    return {
+      total,
+      otherTaxExpense,
+      proratableBase,
+      paidAccumulated,
+      percentBefore,
+      percentAccumulated,
+      flowTotal: 0,
+      taxBase: 0,
+      taxBaseUnsigned: 0,
+    };
+  }
+  const sign = rule.sentido === 'ingreso' ? 1 : -1;
+  const taxBaseUnsigned = rule.baseMode === 'prorrateada'
+    ? proratedCashBookBase(proratableBase, total, paidBefore, paidAccumulated)
+    : (rule.baseMode === 'pagado' ? paidNow : 0);
+  return {
+    total,
+    otherTaxExpense,
+    proratableBase,
+    paidAccumulated,
+    percentBefore,
+    percentAccumulated,
+    flowTotal: roundCash(sign * paidNow),
+    taxBase: roundCash(sign * taxBaseUnsigned),
+    taxBaseUnsigned,
+  };
+}
+
 export function cashBook(snapshot: Snapshot, year: number, month: number): CashBookReport {
   const owner = activeOwner(snapshot);
   const totals: CashBookTotals = {
@@ -1112,15 +1189,10 @@ export function cashBook(snapshot: Snapshot, year: number, month: number): CashB
         const amount = journal.totalDebit !== 0 ? journal.totalDebit : journal.totalCredit;
         const baseTotal = document.net + document.exempt
           + (rule.baseMode === 'prorrateada' ? expenseOtherTaxesAmount(snapshot, document) : 0);
-        const prorated = (prior: number, next: number) => (
-          document.total > 0
-            ? Math.round((baseTotal * next) / document.total) - Math.round((baseTotal * prior) / document.total)
-            : 0
-        );
         const priorPaid = paidSoFar.get(document.id) ?? 0;
         const newPaid = priorPaid + amount;
         const taxablePart = rule.baseMode === 'prorrateada'
-          ? prorated(priorPaid, newPaid)
+          ? proratedCashBookBase(baseTotal, document.total, priorPaid, newPaid)
           : (rule.baseMode === 'pagado' ? amount : 0);
         paidSoFar.set(document.id, newPaid >= document.total ? document.total : newPaid);
         if (!rule.incluir) return;

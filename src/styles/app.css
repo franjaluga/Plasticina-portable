@@ -620,3 +620,6 @@ button[disabled] { opacity:0.55; cursor:not-allowed }
 .group:hover .group-hover\:text-purple-600 { color:rgb(147 51 234 / 1) }
 .group:hover .group-hover\:text-sky-600 { color:rgb(2 132 199 / 1) }
 .group:hover .group-hover\:text-white { color:#ffffff }
+.simulation-modal-panel { max-height: calc(100vh - 2rem); }
+.simulation-modal-panel > :last-child { flex-shrink: 0; }
+.simulation-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

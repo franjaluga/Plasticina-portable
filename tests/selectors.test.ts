@@ -12,6 +12,7 @@ import {
   paidAmount,
   paymentsPending,
   pendingDocuments,
+  simulateCashBookRule,
   systemJournals,
   taxBalance,
 } from '../src/lib/selectors';
@@ -1078,6 +1079,78 @@ describe('selectores de documentos y contabilidad', () => {
       taxableOutflow: 0,
       taxableResult: 0,
     });
+  });
+
+  it('simula una regla del 14D: prorrateada a gasto vs. a activo y pago parcial', () => {
+    const compra = {
+      net: 100000, exempt: 0, vatRec: 19000, vatNoRec: 0,
+      plusOthTax: 5000, minusOthTax: 0, paidNow: 62000, paidBefore: 0,
+    };
+    const gasto = simulateCashBookRule(defaultCashBookRule('C'), { ...compra, otherTaxAsExpense: true });
+    expect(gasto).toMatchObject({
+      total: 124000, otherTaxExpense: 5000, proratableBase: 105000,
+      flowTotal: -62000, taxBase: -52500, taxBaseUnsigned: 52500,
+      percentBefore: 0, percentAccumulated: 50,
+    });
+    const activo = simulateCashBookRule(defaultCashBookRule('C'), { ...compra, otherTaxAsExpense: false });
+    expect(activo).toMatchObject({
+      total: 124000, otherTaxExpense: 0, proratableBase: 100000, taxBase: -50000,
+    });
+  });
+
+  it('simula una regla del 14D: pagado, cero, excluir, acumulado y retenidos', () => {
+    const base = {
+      net: 100000, exempt: 0, vatRec: 19000, vatNoRec: 0,
+      plusOthTax: 5000, minusOthTax: 0, paidNow: 62000, paidBefore: 0, otherTaxAsExpense: true,
+    };
+    expect(simulateCashBookRule(
+      { ...defaultCashBookRule('C'), baseMode: 'pagado' }, base,
+    )).toMatchObject({ taxBaseUnsigned: 62000, taxBase: -62000 });
+    expect(simulateCashBookRule(
+      { ...defaultCashBookRule('C'), baseMode: 'cero' }, base,
+    )).toMatchObject({ taxBaseUnsigned: 0, taxBase: 0, flowTotal: -62000 });
+    expect(simulateCashBookRule(
+      { ...defaultCashBookRule('C'), incluir: false }, base,
+    )).toMatchObject({ taxBase: 0, flowTotal: 0, proratableBase: 105000 });
+    expect(simulateCashBookRule(defaultCashBookRule('C'), {
+      ...base, paidNow: 31000, paidBefore: 31000,
+    })).toMatchObject({
+      paidAccumulated: 62000, percentBefore: 25, percentAccumulated: 50, taxBase: -26250,
+    });
+    expect(simulateCashBookRule(defaultCashBookRule('C'), {
+      net: 100000, exempt: 0, vatRec: 19000, vatNoRec: 0,
+      plusOthTax: 0, minusOthTax: 9000, paidNow: 110000, paidBefore: 0, otherTaxAsExpense: false,
+    })).toMatchObject({ total: 110000, proratableBase: 100000, taxBase: -100000 });
+    expect(simulateCashBookRule(defaultCashBookRule('V'), {
+      net: 100000, exempt: 0, vatRec: 0, vatNoRec: 0,
+      plusOthTax: 5000, minusOthTax: 4000, paidNow: 101000, paidBefore: 0, otherTaxAsExpense: true,
+    })).toMatchObject({ total: 101000, otherTaxExpense: 1000, taxBase: 101000 });
+  });
+
+  it('el simulador del 14D calza con el movimiento real cuando el otro impuesto va a gasto', () => {
+    const captura = instantanea({
+      accounts: [cuenta('1010101', 'activo', 'Caja'), cuenta('50101', 'perdida', 'Gasto')],
+      documents: [documento(1, {
+        typeVc: 'C', net: 100000, exempt: 0, vatRec: 19000, plusOthTax: 5000, total: 124000,
+      })],
+      journals: [
+        asiento(1, { vcDocumentId: 1, date: '2025-06-10' }),
+        asiento(2, { refDocPayed: 1, date: '2025-06-20', totalDebit: 62000, totalCredit: 62000 }),
+      ],
+      journalEntries: [
+        partida(1, 1, '50101', 5000, 0, 'plusOthTax'),
+        partida(2, 2, '1010101', 62000, 0, 'bank'),
+        partida(3, 2, '2010201', 0, 62000, 'total'),
+      ],
+    });
+    const movimiento = cashBook(captura, 2025, 6).movements[0];
+    const simulado = simulateCashBookRule(defaultCashBookRule('C'), {
+      net: 100000, exempt: 0, vatRec: 19000, vatNoRec: 0,
+      plusOthTax: 5000, minusOthTax: 0, paidNow: 62000, paidBefore: 0, otherTaxAsExpense: true,
+    });
+    expect(movimiento).toMatchObject({ flowTotal: -62000, taxBase: -52500 });
+    expect(simulado.flowTotal).toBe(movimiento.flowTotal);
+    expect(simulado.taxBase).toBe(movimiento.taxBase);
   });
 
   it('da forma a meses, años, montos y fechas', () => {

@@ -1015,6 +1015,36 @@ describe('recorrido de vistas de la aplicación', () => {
     });
   });
 
+  it('prueba una regla del 14D en el modal sin guardar cambios', async () => {
+    renderizar('/reports/cash-book/context');
+    expect(await screen.findByRole('heading', { name: 'Reglas del Libro de Caja 14D' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Compras' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Probar regla 33 Compras' }));
+    expect(await screen.findByRole('heading', { name: 'Probar regla 33 Compras' })).toBeTruthy();
+    expect(document.querySelector('.simulation-modal-panel')).not.toBeNull();
+    expect(document.querySelector('.simulation-modal-body')).not.toBeNull();
+    expect(document.body.textContent).toContain('$124.000');
+    expect(document.body.textContent).toContain('-$105.000');
+
+    const pagadoAhora = await screen.findByLabelText('Probar regla 33 Compras: pagado en este movimiento');
+    fireEvent.change(pagadoAhora, { target: { value: '62000' } });
+    await waitFor(() => expect(document.body.textContent).toContain('-$52.500'));
+    expect(document.body.textContent).toContain('50,0%');
+
+    fireEvent.click(screen.getByRole('radio', { name: /A activo/ }));
+    await waitFor(() => expect(document.body.textContent).toContain('-$50.000'));
+
+    fireEvent.click(screen.getByRole('radio', { name: /A gasto/ }));
+    await waitFor(() => expect(document.body.textContent).toContain('-$52.500'));
+
+    const cerrar = screen.getAllByRole('button', { name: 'Cerrar' });
+    fireEvent.click(cerrar[cerrar.length - 1]);
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Probar regla 33 Compras' })).toBeNull());
+    expect(document.body.textContent).toContain('Sin cambios');
+    expect(screen.getByRole('button', { name: 'Guardar reglas' })).toHaveProperty('disabled', true);
+  });
+
   it('redirige la ruta anterior de reportes al centro de análisis', async () => {
     expect(redireccion.destino).toBe('/reports/analytics');
     const { container } = renderizar(redireccion.ruta);
