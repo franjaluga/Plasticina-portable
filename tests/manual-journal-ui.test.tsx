@@ -24,6 +24,7 @@ describe('editor de asientos manuales con estética de 0.1.0', () => {
 
   beforeEach(() => {
     servicio = createService(createDatabase(':memory:'));
+    servicio.setCountry({ country: 'CL' });
     window.plasticina = {
       call: async (method, payload) => {
         if (method === 'getSnapshot') return servicio.getSnapshot();

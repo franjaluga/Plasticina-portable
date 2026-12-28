@@ -26,6 +26,7 @@ describe('grilla de revisión de asientos importados', () => {
 
   beforeEach(() => {
     servicio = createService(createDatabase(':memory:'));
+    servicio.setCountry({ country: 'CL' });
     window.plasticina = {
       call: async (method, payload) => {
         if (method === 'getSnapshot') return servicio.getSnapshot();

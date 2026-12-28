@@ -24,6 +24,7 @@ describe('paginación de asientos contables del sistema', () => {
 
   beforeEach(() => {
     servicio = createService(createDatabase(':memory:'));
+    servicio.setCountry({ country: 'CL' });
     window.plasticina = {
       call: async (method, payload) => {
         if (method === 'getSnapshot') return servicio.getSnapshot();

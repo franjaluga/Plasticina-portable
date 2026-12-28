@@ -7,6 +7,7 @@ const METHODS = [
   'convertContaRj',
   'setWorkingYear',
   'setEnabledModules',
+  'setCountry',
   'setCashAccounts',
   'setCashBookRules',
   'setCashBookTaxBase',

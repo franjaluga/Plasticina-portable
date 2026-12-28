@@ -376,8 +376,11 @@ export interface CashBookRulesVersion {
   closing: CashBookClosingRule;
 }
 
+export type CountryCode = 'CL' | 'other' | 'manual';
+
 export interface Settings {
   workingYear: number;
+  country?: CountryCode | null;
   activeOwnerId: number | null;
   cashAccountCodes: string[];
   cashBookRules?: CashBookRulesVersion[];
@@ -545,6 +548,7 @@ export interface PlasticinaApi {
   convertContaRj(payload: { bytes: ArrayBuffer }): Promise<ContaRjConversionResult>;
   setWorkingYear(payload: { year: number }): Promise<Snapshot>;
   setEnabledModules(payload: { modules: string[] }): Promise<Snapshot>;
+  setCountry(payload: { country: CountryCode }): Promise<Snapshot>;
   setUtmYear(payload: { year: number; values: Record<string, string | number> }): Promise<Snapshot>;
   previewQuickJournal(payload: { slug: string; year: number; month: number }): Promise<QuickJournalPreview>;
   quickJournalOverview(payload: { slug: string; year: number }): Promise<QuickJournalOverview>;

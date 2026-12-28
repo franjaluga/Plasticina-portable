@@ -33,6 +33,7 @@ export function WelcomePage() {
   const pendingCount = pendingDocuments(snapshot).length;
   const documentsEnabled = isModuleEnabled(snapshot.settings, 'documents');
   const manualJournalsEnabled = isModuleEnabled(snapshot.settings, 'manual-journals');
+  const quickJournalsEnabled = isModuleEnabled(snapshot.settings, 'quick-journals');
   const showImportador = documentsEnabled;
   const showReportes = hubModules().some((module) => isModuleEnabled(snapshot.settings, module.id));
   const cardCount = 1 + Number(showImportador) + Number(showReportes);
@@ -191,12 +192,14 @@ export function WelcomePage() {
                     <span>Ingresar nuevo asiento contable manual</span> →
                   </Link>
                 )}
-                <Link
-                  to="/accounting/quick-journals"
-                  className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
-                >
-                  <span>Ingresar nuevo asiento Rápidos</span> →
-                </Link>
+                {quickJournalsEnabled && (
+                  <Link
+                    to="/accounting/quick-journals"
+                    className="w-full text-xs font-semibold bg-indigo-50 text-indigo-700 p-2.5 rounded-lg hover:bg-indigo-600 hover:text-white transition flex items-center justify-between"
+                  >
+                    <span>Ingresar nuevo asiento Rápidos</span> →
+                  </Link>
+                )}
               </div>
             </div>
 

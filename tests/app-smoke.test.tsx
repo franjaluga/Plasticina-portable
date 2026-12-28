@@ -68,6 +68,7 @@ describe('recorrido de vistas de la aplicación', () => {
       },
     };
     sessionStorage.clear();
+    servicio.setCountry({ country: 'CL' });
   });
 
   function renderizar(ruta: string) {
@@ -80,6 +81,11 @@ describe('recorrido de vistas de la aplicación', () => {
         </ThemeProvider>
       </MemoryRouter>,
     );
+  }
+
+  function renderizarSinPais(ruta = '/') {
+    servicio = createService(createDatabase(':memory:'));
+    return renderizar(ruta);
   }
 
   function crearDocumentoPendiente(folio = 1): number {
@@ -276,6 +282,146 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).not.toContain('Asiento Manual');
   });
 
+  it('pide el país al abrir por primera vez y no permite continuar sin elegir', async () => {
+    const { unmount, container } = renderizarSinPais('/');
+
+    await waitFor(() => expect(screen.getByText('¿Qué configuración de región aplicarás?')).toBeTruthy());
+    const confirmar = screen.getByRole('button', { name: 'Confirmar y continuar' }) as HTMLButtonElement;
+    expect(confirmar.disabled).toBe(true);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByText('¿Qué configuración de región aplicarás?')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cerrar' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Otro país/ }));
+    expect(confirmar.disabled).toBe(false);
+    fireEvent.click(confirmar);
+
+    await waitFor(() => {
+      const actual = servicio.getSnapshot() as Snapshot;
+      expect(actual.settings.country).toBe('other');
+      expect(actual.settings.enabledModules).toContain('documents');
+      expect(actual.settings.enabledModules).toContain('audit');
+      expect(actual.settings.enabledModules).not.toContain('utm');
+      expect(actual.settings.enabledModules).not.toContain('quick-journals');
+      expect(actual.settings.enabledModules).not.toContain('cash-book');
+      expect(actual.settings.enabledModules).toContain('manual-journals');
+      expect(actual.settings.enabledModules).toContain('financial-ratios');
+    });
+    await waitFor(() => expect(screen.queryByText('¿Qué configuración de región aplicarás?')).toBeNull());
+    await waitFor(() => expect(container.textContent).toContain('1. Ingreso Manual'));
+    expect(container.textContent).toContain('Importadores');
+    expect(container.textContent).not.toContain('Ingresar nuevo asiento Rápidos');
+
+    unmount();
+    renderizar('/');
+    await waitFor(() => expect(screen.queryByText('¿Qué configuración de región aplicarás?')).toBeNull());
+  });
+
+  it('al elegir Chile mantiene los módulos tributarios chilenos', async () => {
+    renderizarSinPais('/');
+
+    await waitFor(() => expect(screen.getByText('¿Qué configuración de región aplicarás?')).toBeTruthy());
+    expect(screen.queryByText(/Incluye los módulos tributarios/)).toBeNull();
+    expect(screen.getByText('🇨🇱')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Chile\b/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar y continuar' }));
+
+    await waitFor(() => {
+      const actual = servicio.getSnapshot() as Snapshot;
+      expect(actual.settings.country).toBe('CL');
+      expect(actual.settings.enabledModules).toContain('documents');
+      expect(actual.settings.enabledModules).toContain('quick-journals');
+      expect(actual.settings.enabledModules).toContain('cash-book');
+    });
+    await waitFor(() => expect(screen.queryByText('¿Qué configuración de región aplicarás?')).toBeNull());
+  });
+
+  it('al configurar por mí mismo parte con todos los módulos y no vuelve a preguntar', async () => {
+    const { unmount } = renderizarSinPais('/');
+
+    await waitFor(() => expect(screen.getByText('¿Qué configuración de región aplicarás?')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /Prefiero configurar el sistema por mí mismo/ }));
+
+    await waitFor(() => {
+      const actual = servicio.getSnapshot() as Snapshot;
+      expect(actual.settings.country).toBe('manual');
+      expect(actual.settings.enabledModules).toContain('conta-rj-import');
+      expect(actual.settings.enabledModules).toContain('documents');
+      expect(actual.settings.enabledModules).toContain('quick-journals');
+    });
+    await waitFor(() => expect(screen.queryByText('¿Qué configuración de región aplicarás?')).toBeNull());
+
+    unmount();
+    renderizar('/');
+    await waitFor(() => expect(screen.queryByText('¿Qué configuración de región aplicarás?')).toBeNull());
+  });
+
+  it('reabre la configuración de región desde configuración y cancelar no cambia nada', async () => {
+    renderizar('/system/config?tab=modulos');
+
+    await waitFor(() => expect(screen.getByText('Módulos habilitados')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a configurar región' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: /^Chile\b/ }).getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((servicio.getSnapshot() as Snapshot).settings.country).toBe('CL');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a configurar región' }));
+    const dialogOtro = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogOtro).getByRole('button', { name: /Otro país/ }));
+    fireEvent.click(within(dialogOtro).getByRole('button', { name: 'Confirmar y continuar' }));
+
+    await waitFor(() => {
+      const actual = servicio.getSnapshot() as Snapshot;
+      expect(actual.settings.country).toBe('other');
+      expect(actual.settings.enabledModules).toContain('documents');
+      expect(actual.settings.enabledModules).toContain('audit');
+      expect(actual.settings.enabledModules).not.toContain('utm');
+      expect(actual.settings.enabledModules).not.toContain('quick-journals');
+      expect(actual.settings.enabledModules).not.toContain('cash-book');
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a configurar región' }));
+    const dialogManual = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogManual).getByRole('button', { name: /Prefiero configurar el sistema por mí mismo/ }));
+
+    await waitFor(() => {
+      const actual = servicio.getSnapshot() as Snapshot;
+      expect(actual.settings.country).toBe('manual');
+      expect(actual.settings.enabledModules).toContain('conta-rj-import');
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Configuración manual · actual/ }).getAttribute('aria-pressed')).toBe('true');
+    });
+  });
+
+  it('permite cambiar el país desde configuración y re-aplica su preset', async () => {
+    renderizar('/system/config?tab=modulos');
+
+    await waitFor(() => expect(screen.getByText('Módulos habilitados')).toBeTruthy());
+    expect(screen.getByText('País de uso')).toBeTruthy();
+    const aplicar = screen.getByRole('button', { name: 'Aplicar país' }) as HTMLButtonElement;
+    expect(aplicar.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /Otro país/ }));
+    expect(aplicar.disabled).toBe(false);
+    fireEvent.click(aplicar);
+
+    await waitFor(() => {
+      const actual = servicio.getSnapshot() as Snapshot;
+      expect(actual.settings.country).toBe('other');
+      expect(actual.settings.enabledModules).toContain('documents');
+      expect(actual.settings.enabledModules).not.toContain('quick-journals');
+      expect(actual.settings.enabledModules).toContain('ledger');
+    });
+  });
+
   it('permite deshabilitar un módulo desde configuración y bloquea su ruta', async () => {
     const { unmount, container } = renderizar('/system/config?tab=modulos');
 
@@ -313,7 +459,7 @@ describe('recorrido de vistas de la aplicación', () => {
 
     const inicio = renderizar('/');
     await waitFor(() => expect(inicio.container.textContent).toContain('1. Ingreso Manual'));
-    expect(inicio.container.textContent).toContain('Ingresar nuevo asiento Rápidos');
+    expect(inicio.container.textContent).not.toContain('Ingresar nuevo asiento Rápidos');
     inicio.unmount();
 
     const indice = renderizar('/accounting/quick-journals');
@@ -427,7 +573,7 @@ describe('recorrido de vistas de la aplicación', () => {
 
     await waitFor(() => expect(inicio.container.textContent).toContain('1. Asientos contables'));
     expect(inicio.container.textContent).toContain('Ingresar nuevo asiento contable manual');
-    expect(inicio.container.textContent).toContain('Ingresar nuevo asiento Rápidos');
+    expect(inicio.container.textContent).not.toContain('Ingresar nuevo asiento Rápidos');
     expect(inicio.container.textContent).not.toContain('Importador');
     expect(inicio.container.textContent).not.toContain('Gestión, Reportes y Análisis');
 

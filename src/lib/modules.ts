@@ -1,4 +1,6 @@
-import type { Settings } from '../types/api';
+import type { CountryCode, Settings } from '../types/api';
+
+export type { CountryCode };
 
 export type AppModuleId =
   | 'documents'
@@ -46,7 +48,7 @@ export const MODULE_GROUPS: AppModuleGroup[] = [
   {
     id: 'contabilidad',
     label: 'Contabilidad',
-    description: 'Asientos, libros y cobros o pagos de uso contable general.',
+    description: 'Asientos, libros, auditoría y cobros o pagos de uso contable general.',
   },
   {
     id: 'financiero',
@@ -120,7 +122,7 @@ export const MODULES: AppModuleDefinition[] = [
   },
   {
     id: 'audit',
-    group: 'tributario',
+    group: 'contabilidad',
     label: 'Auditoría de documentos y asientos',
     description: 'Revisión de documentos V/C, asientos y estado de cuadre.',
     routes: ['/accounting/audit', '/accounting/reports/audit'],
@@ -202,6 +204,32 @@ const MODULE_BY_ID = new Map(MODULES.map((module) => [module.id, module]));
 const VALID_IDS = new Set<AppModuleId>(MODULES.map((module) => module.id));
 export const ALL_MODULE_IDS: AppModuleId[] = MODULES.map((module) => module.id);
 export const DEFAULT_MODULE_IDS: AppModuleId[] = ALL_MODULE_IDS.filter((id) => id !== 'conta-rj-import');
+
+export const COUNTRY_PRESETS: Record<CountryCode, AppModuleId[]> = {
+  CL: [...DEFAULT_MODULE_IDS],
+  other: [
+    'documents',
+    'document-book-detail',
+    'tax-balance',
+    'audit',
+    'manual-journals',
+    'system-journals',
+    'ledger',
+    'payments',
+    'niif-financial-position',
+    'niif-income-statement',
+    'financial-ratios',
+  ],
+  manual: [...ALL_MODULE_IDS],
+};
+
+export function normalizeCountry(value: unknown): CountryCode | null {
+  return value === 'CL' || value === 'other' || value === 'manual' ? value : null;
+}
+
+export function presetModulesForCountry(country: CountryCode): AppModuleId[] {
+  return expandModules(COUNTRY_PRESETS[country]);
+}
 
 const PREFIX_RULES = MODULES.flatMap((module) => (
   module.routes.map((route) => ({ module: module.id, route }))

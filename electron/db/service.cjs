@@ -862,6 +862,17 @@ function createService(db) {
     return snapshot();
   }
 
+  function setCountry(payload) {
+    const country = modulesModule.normalizeCountry(payload && payload.country);
+    utils.assert(country !== null, 'El país seleccionado no es válido.');
+    const modules = modulesModule.expandModules(modulesModule.COUNTRY_PRESETS[country]);
+    run(() => {
+      settingsRepo.set(db, 'country', country);
+      settingsRepo.set(db, 'enabled_modules', JSON.stringify(modules));
+    });
+    return snapshot();
+  }
+
   function setCashAccounts(payload) {
     const owner = requireActiveOwner();
     const source = payload || {};
@@ -5561,6 +5572,7 @@ function createService(db) {
     convertContaRj,
     setWorkingYear,
     setEnabledModules,
+    setCountry,
     setCashAccounts,
     setCashBookRules,
     setCashBookTaxBase,

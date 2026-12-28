@@ -390,6 +390,7 @@ function getSnapshot(db) {
       niifErrFuncionMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'funcion'),
       niifErrNaturalezaMapping: niifErrMappingFor(db, resolvedOwnerId, accounts, 'naturaleza'),
       utmValues: utmValuesFrom(settings),
+      country: modulesModule.normalizeCountry(settings.country),
       enabledModules: modulesModule.normalizeModules(settings.enabled_modules),
       ownerSettings: Object.fromEntries(Object.keys(settings).filter((key) => key.startsWith('cash_accounts_') || key.startsWith('niif_') || key.startsWith('cash_book_rules_')).map((key) => [key, settings[key]])),
     },
@@ -860,6 +861,7 @@ function normalizeSnapshot(raw) {
       .map(([key, value]) => [key, value === null || value === undefined ? null : String(value)]))
     : {};
   const utmValues = normalizeUtmValues(pick(settings, ['utmValues', 'utm_values'], {}));
+  const country = modulesModule.normalizeCountry(pick(settings, ['country', 'country_code'], null));
   const enabledModules = modulesModule.normalizeModules(pick(settings, ['enabledModules', 'enabled_modules'], null));
   return {
     owners,
@@ -885,6 +887,7 @@ function normalizeSnapshot(raw) {
         : Number(activeOwnerIdRaw),
       cashAccountCodes,
       utmValues,
+      country,
       enabledModules,
       ownerSettings,
     },
@@ -1091,6 +1094,7 @@ function replace(db, rawSnapshot) {
     Object.entries(snapshot.settings.utmValues || {}).forEach(([key, value]) => {
       settingsRepo.set(db, key, value);
     });
+    if (snapshot.settings.country) settingsRepo.set(db, 'country', snapshot.settings.country);
     settingsRepo.set(db, 'enabled_modules', JSON.stringify(snapshot.settings.enabledModules));
     seedDefaultUtm(db);
     seedV4Data(db);

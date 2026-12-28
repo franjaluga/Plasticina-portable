@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { FlashMessages, Icon, Modal } from '../components';
+import { CountrySelector } from '../features/home/CountrySelector';
 import { ModuleDisabledPage } from '../features/home/ModuleDisabledPage';
 import { isModuleEnabled, moduleForPath } from '../lib/modules';
 import { THEMES } from '../lib/theme';
@@ -15,6 +16,7 @@ export function AppShell() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const isHome = location.pathname === '/';
+  const needsCountry = Boolean(snapshot && !snapshot.settings.country);
   const disabledModule = snapshot
     ? (() => {
       const moduleId = moduleForPath(location.pathname);
@@ -45,13 +47,15 @@ export function AppShell() {
             Reintentar
           </button>
         </div>
+      ) : needsCountry ? (
+        <CountrySelector />
       ) : disabledModule ? (
         <ModuleDisabledPage moduleId={disabledModule} />
       ) : (
         <Outlet />
       )}
 
-      {!isHome && (
+      {!needsCountry && !isHome && (
         <Link
           to="/"
           className="fixed right-4 top-[72px] z-30 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 text-on-accent shadow transition hover:bg-indigo-700"
@@ -63,6 +67,7 @@ export function AppShell() {
       )}
 
       {/* Contenedor flotante en la esquina inferior derecha con los botones juntos y separados por espacio */}
+      {!needsCountry && (
       <div className="fixed bottom-16 right-5 z-30 flex items-center gap-3">
         <button
           type="button"
@@ -84,6 +89,7 @@ export function AppShell() {
           <Icon name="help" className="h-5 w-5" />
         </button>
       </div>
+      )}
 
       <Modal open={themeOpen} title="Tema" onClose={() => setThemeOpen(false)}>
         <p className="mb-4 text-xs text-slate-500">Selecciona el color de la aplicación.</p>

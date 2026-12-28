@@ -6,13 +6,14 @@ import type { ClassNameProps } from './types';
 export interface ModalProps extends ClassNameProps {
   open: boolean;
   onClose: () => void;
+  dismissible?: boolean;
   title?: string;
   children: ReactNode;
   footer?: ReactNode;
   bodyClassName?: string;
 }
 
-export function Modal({ open, onClose, title, children, footer, className = '', bodyClassName }: ModalProps) {
+export function Modal({ open, onClose, dismissible = true, title, children, footer, className = '', bodyClassName }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
@@ -26,14 +27,14 @@ export function Modal({ open, onClose, title, children, footer, className = '', 
     const previous = document.activeElement as HTMLElement | null;
     dialogRef.current?.focus({ preventScroll: true });
     const handler = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseRef.current();
+      if (dismissible && event.key === 'Escape') onCloseRef.current();
     };
     document.addEventListener('keydown', handler);
     return () => {
       document.removeEventListener('keydown', handler);
       previous?.focus({ preventScroll: true });
     };
-  }, [open]);
+  }, [open, dismissible]);
 
   if (!open) return null;
 
@@ -41,7 +42,7 @@ export function Modal({ open, onClose, title, children, footer, className = '', 
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (dismissible && event.target === event.currentTarget) onClose();
       }}
     >
       <div
@@ -56,14 +57,16 @@ export function Modal({ open, onClose, title, children, footer, className = '', 
         {title !== undefined && (
           <div className="flex shrink-0 items-center justify-between gap-4 px-6 py-5 border-b border-slate-200">
             <h2 id={titleId} className="text-base font-bold text-slate-900">{title}</h2>
-            <button
-              type="button"
-              className="text-2xl leading-none text-slate-400 hover:text-slate-600"
-              aria-label="Cerrar"
-              onClick={onClose}
-            >
-              ×
-            </button>
+            {dismissible && (
+              <button
+                type="button"
+                className="text-2xl leading-none text-slate-400 hover:text-slate-600"
+                aria-label="Cerrar"
+                onClick={onClose}
+              >
+                ×
+              </button>
+            )}
           </div>
         )}
         <div className={bodyClassName ?? 'p-6 overflow-y-auto min-h-0'}>{children}</div>

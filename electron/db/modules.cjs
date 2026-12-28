@@ -27,6 +27,29 @@ const MODULE_DEPENDENCIES = {
 
 const DEFAULT_MODULES = MODULE_IDS.filter((id) => !DISABLED_BY_DEFAULT.has(id));
 
+const COUNTRY_PRESETS = {
+  CL: [...DEFAULT_MODULES],
+  other: [
+    'documents',
+    'document-book-detail',
+    'tax-balance',
+    'audit',
+    'manual-journals',
+    'system-journals',
+    'ledger',
+    'payments',
+    'niif-financial-position',
+    'niif-income-statement',
+    'financial-ratios',
+  ],
+  manual: [...MODULE_IDS],
+};
+
+function normalizeCountry(value) {
+  if (value === 'CL' || value === 'other' || value === 'manual') return value;
+  return null;
+}
+
 function expandModules(ids) {
   const selected = new Set(ids);
   let changed = true;
@@ -59,4 +82,4 @@ function normalizeModules(value) {
   return expandModules(ids);
 }
 
-module.exports = { MODULE_IDS, MODULE_DEPENDENCIES, DEFAULT_MODULES, expandModules, normalizeModules };
+module.exports = { MODULE_IDS, MODULE_DEPENDENCIES, DEFAULT_MODULES, COUNTRY_PRESETS, normalizeCountry, expandModules, normalizeModules };

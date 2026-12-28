@@ -26,6 +26,7 @@ describe('validación de la grilla de importación', () => {
 
   beforeEach(() => {
     servicio = createService(createDatabase(':memory:'));
+    servicio.setCountry({ country: 'CL' });
     window.plasticina = {
       call: async (method, payload) => servicio[method](payload ?? {}),
     };

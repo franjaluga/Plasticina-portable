@@ -34,6 +34,7 @@ describe('PDF del libro mayor y filtro de fechas', () => {
 
   beforeEach(() => {
     servicio = createService(createDatabase(':memory:'));
+    servicio.setCountry({ country: 'CL' });
     anio = servicio.getSnapshot().settings.workingYear;
     blobs = [];
     llamadas = [];
