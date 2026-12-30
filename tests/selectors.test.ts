@@ -581,6 +581,13 @@ describe('selectores de documentos y contabilidad', () => {
       amount: 2000,
       source: 'Estado de resultados por función NIIF Pyme, Ingresos de actividades ordinarias, del 01/01/2025 al 31/12/2025',
     });
+    const reemplazoDe = (id: string) => reporte.ratios.find((ratio) => ratio.id === id)!.reemplazo;
+    expect(reemplazoDe('razon_corriente')).toBe('$2.000 ÷ $800');
+    expect(reemplazoDe('prueba_acida')).toBe('($2.000 − $400) ÷ $800');
+    expect(reemplazoDe('capital_trabajo_neto')).toBe('$2.000 − $800');
+    expect(reemplazoDe('dias_cobro')).toBe('365 × $600 ÷ $2.000');
+    expect(reemplazoDe('cobertura_intereses')).toBe('($900 + $100 − $0) ÷ $100');
+    reporte.ratios.forEach((ratio) => expect(ratio.reemplazo).not.toContain('{'));
     reporte.ratios.forEach((ratio) => {
       expect(ratio.inputs.length).toBeGreaterThan(0);
       ratio.inputs.forEach((item) => expect(item.source).toContain('2025'));
@@ -599,6 +606,8 @@ describe('selectores de documentos y contabilidad', () => {
       amount: 0,
       source: 'Estado de resultados por función NIIF Pyme, Costos financieros, del 01/01/2025 al 31/12/2025',
     });
+    expect(cobertura.reemplazo).toContain('÷ $0');
+    expect(reporte.ratios.find((ratio) => ratio.id === 'rotacion_inventarios')!.reemplazo).toBe('$800 ÷ $0');
   });
 
   it('calcula los pagos pendientes descontando los abonos registrados', () => {

@@ -1,4 +1,4 @@
-import { monthEnd } from './format';
+import { money, monthEnd, number } from './format';
 import { FINANCIAL_RATIOS, type FinancialRatioFormat } from './financialRatios';
 import type {
   Account,
@@ -627,6 +627,7 @@ export interface FinancialRatioResult {
   groupId: string;
   label: string;
   formula: string;
+  reemplazo: string;
   format: FinancialRatioFormat;
   value: number | null;
   inputs: FinancialRatioInputResult[];
@@ -689,6 +690,12 @@ export function financialRatios(snapshot: Snapshot, year: number, month: number)
     dias_periodo: input('dias_periodo', 'Días del periodo', diasPeriodo, `Periodo acumulado del 01/01/${year} al ${fechaCierre}`),
   };
 
+  const reemplazo = (plantilla: string): string =>
+    plantilla.replace(/\{(\w+)\}/g, (_match, id: string) => {
+      const amount = inputs[id]?.amount ?? 0;
+      return id === 'dias_periodo' ? number(amount, 0) : money(amount);
+    });
+
   const divide = (numerator: number, denominator: number): number | null =>
     denominator === 0 ? null : Number((numerator / denominator).toFixed(4));
 
@@ -728,6 +735,7 @@ export function financialRatios(snapshot: Snapshot, year: number, month: number)
       groupId: def.groupId,
       label: def.label,
       formula: def.formula,
+      reemplazo: reemplazo(def.reemplazo),
       format: def.format,
       value: values[def.id] ?? null,
       inputs: def.inputIds.map((inputId) => inputs[inputId]).filter((item) => item !== undefined),

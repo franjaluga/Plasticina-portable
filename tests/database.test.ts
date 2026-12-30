@@ -1066,9 +1066,17 @@ describe('servicio de base de datos', () => {
     expect(texto).toContain(`del 01/01/${anio} al 31/12/${anio}`);
     expect(texto).toContain('Estado de situación financiera NIIF Pyme, sección Activos corrientes');
     expect(texto).toContain('Estado de resultados por función NIIF Pyme, Ingresos de actividades ordinarias');
+    expect(texto).toContain(`Fórmula;Reemplazo ${anio + 1};${anio + 1} · ESF al`);
     const linea = texto.split('\r\n').find((item) => item.startsWith('Liquidez;Razón corriente;veces;'));
     expect(linea).toBeTruthy();
-    expect(linea).toContain(';2;2;');
+    expect(linea).toContain(';$1.600 ÷ $800;2;2;');
+
+    const textoLimitado = servicio.exportCsv({
+      kind: 'financial-ratios',
+      params: { month: 12, year: anio + 1, compare: 5 },
+    }) as string;
+    expect(textoLimitado).toContain(`${anio} · ESF al 31/12/${anio}`);
+    expect(textoLimitado).not.toContain(`${anio - 1} · ESF al`);
   });
 
   it('exporta documentos a CSV en formato de libro agrupado', () => {

@@ -40,7 +40,7 @@ export function FinancialRatiosPage() {
   const minYear = owner
     ? (owner.startMonth <= month ? owner.startYear : owner.startYear + 1)
     : year;
-  const maxCompare = Math.max(0, year - minYear);
+  const maxCompare = Math.min(1, Math.max(0, year - minYear));
   const compare = Number.isInteger(rawCompare) ? Math.min(Math.max(rawCompare, 0), maxCompare) : 0;
   const years = Array.from({ length: compare + 1 }, (_, index) => year - index);
   const reports = years.map((reportYear) => financialRatios(snapshot, reportYear, month));
@@ -51,7 +51,7 @@ export function FinancialRatiosPage() {
     const nextMinYear = owner
       ? (owner.startMonth <= nextMonth ? owner.startYear : owner.startYear + 1)
       : nextYear;
-    const nextMaxCompare = Math.max(0, nextYear - nextMinYear);
+    const nextMaxCompare = Math.min(1, Math.max(0, nextYear - nextMinYear));
     const nextCompare = Math.min(Math.max(next.compare ?? compare, 0), nextMaxCompare);
     setSearchParams({ year: String(nextYear), month: String(nextMonth), compare: String(nextCompare) });
   };
@@ -81,7 +81,7 @@ export function FinancialRatiosPage() {
       title: 'Ratios financieros',
       successMessage: 'PDF de ratios financieros generado correctamente.',
       headerIndex: 4,
-      amountColumns: [3, ...years.map((_, index) => 4 + index)],
+      amountColumns: [3, ...years.map((_, index) => 5 + index)],
       ratioFormatColumn: 2,
     }).catch(() => {});
   };
@@ -185,6 +185,7 @@ export function FinancialRatiosPage() {
                     <tr className="text-xs text-slate-500 border-b border-slate-200">
                       <th className="text-left font-medium py-2 pr-4">Ratio</th>
                       <th className="text-left font-medium py-2 pr-4">Fórmula</th>
+                      <th className="text-left font-medium py-2 pr-4 whitespace-nowrap">Reemplazo {year}</th>
                       {yearHeaders.map((header) => (
                         <th key={header.year} className="text-right font-medium py-2 whitespace-nowrap">{header.label}</th>
                       ))}
@@ -195,6 +196,7 @@ export function FinancialRatiosPage() {
                       <tr key={ratio.id}>
                         <td className="py-2 pr-4 text-slate-800">{ratio.label}</td>
                         <td className="py-2 pr-4 text-xs text-slate-500">{ratio.formula}</td>
+                        <td className="py-2 pr-4 font-mono text-xs whitespace-nowrap text-slate-600">{ratio.reemplazo}</td>
                         {reports.map((report) => {
                           const current = report.ratios.find((item) => item.id === ratio.id);
                           return (

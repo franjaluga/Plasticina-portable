@@ -4815,7 +4815,7 @@ function createService(db) {
     const year = Number(param(params, ['year'], snap.settings.workingYear));
     const rawCompare = Number(param(params, ['compare'], 0));
     const minYear = owner ? (owner.startMonth <= month ? owner.startYear : owner.startYear + 1) : year;
-    const maxCompare = Math.max(0, year - minYear);
+    const maxCompare = Math.min(1, Math.max(0, year - minYear));
     const compare = Number.isInteger(rawCompare) ? Math.min(Math.max(rawCompare, 0), maxCompare) : 0;
     const years = Array.from({ length: compare + 1 }, (_, index) => year - index);
 
@@ -4841,6 +4841,42 @@ function createService(db) {
       ['Rentabilidad', 'ROE (rentabilidad del patrimonio)', 'porcentaje', 'Resultado del ejercicio ÷ Patrimonio total', ['resultado_ejercicio', 'patrimonio_total']],
       ['Cobertura', 'Cobertura de intereses', 'veces', '(Ganancias antes de impuesto + Costos financieros − Ingresos financieros) ÷ Costos financieros', ['ganancias_antes_impuesto', 'costos_financieros', 'ingresos_financieros']],
     ];
+
+    const reemplazoPlantillas = {
+      'Razón corriente': '{activo_corriente} ÷ {pasivo_corriente}',
+      'Prueba ácida': '({activo_corriente} − {inventarios}) ÷ {pasivo_corriente}',
+      'Razón de efectivo': '{efectivo_equivalentes} ÷ {pasivo_corriente}',
+      'Capital de trabajo neto': '{activo_corriente} − {pasivo_corriente}',
+      'Endeudamiento total': '{pasivo_total} ÷ {activo_total}',
+      'Deuda a patrimonio': '{pasivo_total} ÷ {patrimonio_total}',
+      'Concentración en el pasivo corriente': '{pasivo_corriente} ÷ {pasivo_total}',
+      'Rotación de cuentas por cobrar': '{ingresos_ordinarios} ÷ {deudores_comerciales}',
+      'Días de cobro': '{dias_periodo} × {deudores_comerciales} ÷ {ingresos_ordinarios}',
+      'Rotación de inventarios': '{costo_ventas} ÷ {inventarios}',
+      'Días de inventario': '{dias_periodo} × {inventarios} ÷ {costo_ventas}',
+      'Rotación de cuentas por pagar': '{costo_ventas} ÷ {acreedores_comerciales}',
+      'Días de pago': '{dias_periodo} × {acreedores_comerciales} ÷ {costo_ventas}',
+      'Rotación de activos totales': '{ingresos_ordinarios} ÷ {activo_total}',
+      'Margen bruto': '{ganancia_bruta} ÷ {ingresos_ordinarios}',
+      'Margen antes de impuestos': '{ganancias_antes_impuesto} ÷ {ingresos_ordinarios}',
+      'Margen neto': '{resultado_ejercicio} ÷ {ingresos_ordinarios}',
+      'ROA (rentabilidad del activo)': '{resultado_ejercicio} ÷ {activo_total}',
+      'ROE (rentabilidad del patrimonio)': '{resultado_ejercicio} ÷ {patrimonio_total}',
+      'Cobertura de intereses': '({ganancias_antes_impuesto} + {costos_financieros} − {ingresos_financieros}) ÷ {costos_financieros}',
+    };
+
+    const formatearMonto = (amount) => {
+      const value = Number(amount) || 0;
+      const texto = Math.abs(value).toLocaleString('es-CL', { maximumFractionDigits: 0 });
+      return value < 0 ? `-$${texto}` : `$${texto}`;
+    };
+    const formatearReemplazo = (plantilla, report) =>
+      plantilla.replace(/\{(\w+)\}/g, (_match, inputId) => {
+        const amount = report.inputs[inputId] ? report.inputs[inputId].amount : 0;
+        return inputId === 'dias_periodo'
+          ? Number(amount).toLocaleString('es-CL', { maximumFractionDigits: 0 })
+          : formatearMonto(amount);
+      });
 
     const compute = (reportYear) => {
       const dateFrom = `${reportYear}-01-01`;
@@ -5039,7 +5075,7 @@ function createService(db) {
       ['Empresa', owner ? owner.name : 'Sin Empresa'],
       ['RUT', owner ? owner.rut : 'N/A'],
       [],
-      ['Grupo', 'Ratio', 'Formato', 'Fórmula', ...yearHeaders, 'Fuente'],
+      ['Grupo', 'Ratio', 'Formato', 'Fórmula', `Reemplazo ${year}`, ...yearHeaders, 'Fuente'],
     ];
     defs.forEach((def) => {
       const [group, label, format, formula, inputIds] = def;
@@ -5048,6 +5084,7 @@ function createService(db) {
         label,
         format,
         formula,
+        formatearReemplazo(reemplazoPlantillas[label], reports[0]),
         ...reports.map((report) => {
           const value = report.values[label];
           return value === null || value === undefined ? '' : utils.round2(value);
