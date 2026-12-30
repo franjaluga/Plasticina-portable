@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { PageHeader } from '../../components';
 import { activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
+import { systemSecondaryButton } from './config/buttonClasses';
 import { TaxPatternsPanel } from './TaxPatternsPanel';
 
 export function OtherTaxPatternsPage() {
@@ -14,10 +15,7 @@ export function OtherTaxPatternsPage() {
         title="Patrones de otros impuestos"
         subtitle={owner ? `Empresa: ${owner.name} · RUT: ${owner.rut}` : undefined}
         actions={
-          <Link
-            to="/system/config?tab=tributario&sub=patrones"
-            className="inline-flex items-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-          >
+          <Link to="/system/config?tab=tributario&sub=patrones" className={`${systemSecondaryButton} inline-block`}>
             ← Volver
           </Link>
         }

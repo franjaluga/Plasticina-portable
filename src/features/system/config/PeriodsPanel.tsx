@@ -3,6 +3,7 @@ import { Card, CardBody, CardHeader, Modal, inputClass } from '../../../componen
 import { yearOptions } from '../../../lib/format';
 import { activeOwner } from '../../../lib/selectors';
 import { useApp } from '../../../state/AppContext';
+import { systemPrimaryButton, systemSecondaryButton } from './buttonClasses';
 
 export function PeriodsPanel() {
   const { snapshot, run, busy, flash } = useApp();
@@ -19,6 +20,17 @@ export function PeriodsPanel() {
       .sort((left, right) => right.year - left.year)
     : [];
   const selectedClosed = closedPeriods.some((period) => period.year === selectedYear);
+  const closedYears = new Set(closedPeriods.map((period) => period.year));
+  let nextClosableYear = owner?.startYear ?? selectedYear;
+  while (closedYears.has(nextClosableYear)) nextClosableYear += 1;
+  const canClose = !selectedClosed && selectedYear === nextClosableYear;
+  const closeHint = !owner
+    ? 'Selecciona una empresa activa para cerrar períodos.'
+    : selectedClosed
+      ? `El año ${selectedYear} ya está cerrado.`
+      : selectedYear > nextClosableYear
+        ? `Debes cerrar primero el año ${nextClosableYear}.`
+        : `Puedes cerrar el año ${selectedYear}.`;
 
   const handleClosePeriod = () => {
     void run('closePeriod', { year: selectedYear })
@@ -36,18 +48,19 @@ export function PeriodsPanel() {
       .catch(() => {});
   };
 
-  const buttonClass = 'px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-gray-300 rounded-lg hover:bg-slate-50 disabled:opacity-60';
-
   return (
     <>
       <Card>
-        <CardHeader title="Cierre de períodos" />
+        <CardHeader
+          title="Cierre de períodos"
+          subtitle={owner ? `Próximo año cerrable: ${nextClosableYear}` : undefined}
+        />
         <CardBody>
           <p className="mb-3 text-xs text-slate-500">
             Un año cerrado no admite nuevos movimientos ni ediciones. El cierre es secuencial:
             debes cerrar primero los años anteriores.
           </p>
-          <div className="mb-4 flex flex-wrap gap-2">
+          <div className="mb-1 flex flex-wrap items-center gap-2">
             <select
               aria-label="Año del periodo"
               className={`${inputClass} w-28`}
@@ -60,13 +73,21 @@ export function PeriodsPanel() {
             </select>
             <button
               type="button"
-              disabled={busy || selectedClosed || !owner}
+              disabled={busy || !canClose || !owner}
               onClick={handleClosePeriod}
-              className="px-3 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-60"
+              className={systemPrimaryButton}
             >
               Cerrar año
             </button>
+            <span className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold uppercase ${
+              selectedClosed
+                ? 'border-slate-200 bg-slate-50 text-slate-500'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+            }`}>
+              {selectedClosed ? 'Cerrado' : 'Abierto'}
+            </span>
           </div>
+          <p className="mb-4 text-[11px] text-slate-500">{closeHint}</p>
           {closedPeriods.length === 0 ? (
             <p className="text-xs text-slate-500">No hay períodos cerrados para la empresa activa.</p>
           ) : (
@@ -97,14 +118,14 @@ export function PeriodsPanel() {
         onClose={() => setReopenTarget(null)}
         footer={
           <>
-            <button type="button" onClick={() => setReopenTarget(null)} className={buttonClass}>
+            <button type="button" onClick={() => setReopenTarget(null)} className={systemSecondaryButton}>
               Cancelar
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={handleReopenPeriod}
-              className="px-3 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-60"
+              className={systemPrimaryButton}
             >
               Confirmar reapertura
             </button>

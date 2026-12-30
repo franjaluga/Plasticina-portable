@@ -357,23 +357,28 @@ describe('recorrido de vistas de la aplicación', () => {
     await waitFor(() => expect(screen.queryByText('¿Qué configuración de región aplicarás?')).toBeNull());
   });
 
-  it('reabre la configuración de región desde configuración y cancelar no cambia nada', async () => {
+  it('aplica el país desde configuración con confirmación y cancelar no cambia nada', async () => {
     renderizar('/system/config?tab=modulos');
 
     await waitFor(() => expect(screen.getByText('Módulos habilitados')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a configurar región' }));
+    expect(screen.getByRole('button', { name: /^Chile\b/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Volver a configurar región' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Otro país/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar país' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: /^Chile\b/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(dialog.textContent).toContain('Se deshabilitarán');
+    expect(dialog.textContent).toContain('Centralización IVA');
+    expect(dialog.textContent).toContain('UTM por mes');
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect((servicio.getSnapshot() as Snapshot).settings.country).toBe('CL');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a configurar región' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar país' }));
     const dialogOtro = await screen.findByRole('dialog');
-    fireEvent.click(within(dialogOtro).getByRole('button', { name: /Otro país/ }));
-    fireEvent.click(within(dialogOtro).getByRole('button', { name: 'Confirmar y continuar' }));
+    fireEvent.click(within(dialogOtro).getByRole('button', { name: 'Confirmar y aplicar' }));
 
     await waitFor(() => {
       const actual = servicio.getSnapshot() as Snapshot;
@@ -386,9 +391,10 @@ describe('recorrido de vistas de la aplicación', () => {
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a configurar región' }));
+    fireEvent.click(screen.getByRole('button', { name: /Configuración manual/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar país' }));
     const dialogManual = await screen.findByRole('dialog');
-    fireEvent.click(within(dialogManual).getByRole('button', { name: /Prefiero configurar el sistema por mí mismo/ }));
+    fireEvent.click(within(dialogManual).getByRole('button', { name: 'Confirmar y aplicar' }));
 
     await waitFor(() => {
       const actual = servicio.getSnapshot() as Snapshot;
@@ -413,6 +419,9 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(aplicar.disabled).toBe(false);
     fireEvent.click(aplicar);
 
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar y aplicar' }));
+
     await waitFor(() => {
       const actual = servicio.getSnapshot() as Snapshot;
       expect(actual.settings.country).toBe('other');
@@ -429,6 +438,7 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('Empresa activa');
     expect(container.textContent).toContain('Año de trabajo');
     fireEvent.click(screen.getByRole('checkbox', { name: /Libro de Caja 14D/ }));
+    expect(screen.getByText(/Cambios sin guardar/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar módulos' }));
 
     await waitFor(() => {
@@ -441,17 +451,37 @@ describe('recorrido de vistas de la aplicación', () => {
     await waitFor(() => expect(screen.getByText('Módulo deshabilitado')).toBeTruthy());
   });
 
-  it('muestra las utilidades adicionales solo al habilitar ContaRJ', async () => {
+  it('muestra Compatibilidad bloqueada hasta habilitar ContaRJ y luego su panel', async () => {
     servicio.setEnabledModules({ modules: ['documents'] });
     const oculto = renderizar('/system/config?tab=compatibilidad');
-    await waitFor(() => expect(screen.getByText('Módulos habilitados')).toBeTruthy());
-    expect(screen.queryByRole('tab', { name: 'Utilidades adicionales' })).toBeNull();
+    await waitFor(() => expect(screen.getByText(/Compatibilidad está deshabilitada/)).toBeTruthy());
+    expect(screen.getByText('Módulos habilitados')).toBeTruthy();
+    const tabBloqueada = screen.getByRole('tab', { name: /Compatibilidad/ }) as HTMLButtonElement;
+    expect(tabBloqueada.disabled).toBe(true);
+    expect(tabBloqueada.getAttribute('aria-selected')).toBe('false');
+    expect(screen.queryByText('off')).toBeNull();
+    fireEvent.click(tabBloqueada);
+    expect(screen.getByText('Módulos habilitados')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cargar CSV de ContaRJ' })).toBeNull();
     oculto.unmount();
 
     servicio.setEnabledModules({ modules: ['documents', 'conta-rj-import'] });
     renderizar('/system/config?tab=compatibilidad');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cargar CSV de ContaRJ' })).toBeTruthy());
-    expect(screen.getByRole('tab', { name: 'Utilidades adicionales' })).toBeTruthy();
+    expect((screen.getByRole('tab', { name: /Compatibilidad/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('confirma antes de importar un respaldo y aísla la zona de peligro', async () => {
+    renderizar('/system/config?tab=utilidades');
+
+    await waitFor(() => expect(screen.getByText('Zona de peligro')).toBeTruthy());
+    expect(screen.getByText('Respaldos')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Importar SQLite' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Se reemplazará la base de datos actual');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('mantiene Asientos Rápidos disponible y filtra sus opciones por módulo', async () => {

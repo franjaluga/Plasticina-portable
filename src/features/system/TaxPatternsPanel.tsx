@@ -19,6 +19,7 @@ import { formatTaxPatternRate, taxRateBpFromText } from '../../lib/otherTaxes';
 import { accountsFor, activeOwner } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
 import type { TaxPattern } from '../../types/api';
+import { systemDangerButton, systemDangerOutlineButton, systemPrimaryButton, systemSecondaryButton } from './config/buttonClasses';
 
 const appliesOptions: SelectOption[] = [
   { value: 'both', label: 'Compras y ventas' },
@@ -42,6 +43,7 @@ export function TaxPatternsPanel() {
   const [appliesTo, setAppliesTo] = useState<'C' | 'V' | 'both'>('both');
   const [rate, setRate] = useState('');
   const [isActive, setIsActive] = useState(true);
+  const [restoreOpen, setRestoreOpen] = useState(false);
 
   if (!snapshot) return null;
 
@@ -53,10 +55,7 @@ export function TaxPatternsPanel() {
         title="Sin empresa activa"
         description="Activa una empresa para configurar los patrones de otros impuestos."
         action={
-          <Link
-            to="/owners"
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-          >
+          <Link to="/owners" className={`${systemPrimaryButton} inline-block`}>
             Ir a empresas
           </Link>
         }
@@ -130,7 +129,10 @@ export function TaxPatternsPanel() {
 
   const restore = () => {
     void run('restoreTaxPatterns')
-      .then(() => flash('success', 'Patrones propuestos restaurados.'))
+      .then(() => {
+        flash('success', 'Patrones propuestos restaurados.');
+        setRestoreOpen(false);
+      })
       .catch(() => {});
   };
 
@@ -216,28 +218,20 @@ export function TaxPatternsPanel() {
 
   return (
     <>
-      <div className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-800">
-        Los patrones relacionan el código y la tasa del impuesto con la cuenta contable usada al contabilizar.
-        Puedes usar el comodín * y definir reglas distintas para compras y ventas; deja la tasa vacía para cualquier tasa.
-      </div>
-
       <Card>
         <CardHeader
           title={`Patrones configurados (${patterns.length})`}
+          subtitle="Relacionan el código y la tasa del impuesto con la cuenta contable usada al contabilizar. Puedes usar el comodín * y definir reglas distintas para compras y ventas; deja la tasa vacía para cualquier tasa."
           actions={
             <>
-              <button
-                type="button"
-                onClick={openCreate}
-                className="inline-flex items-center rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
-              >
+              <button type="button" onClick={openCreate} className={systemPrimaryButton}>
                 + Nuevo patrón
               </button>
               <button
                 type="button"
                 disabled={busy}
-                onClick={restore}
-                className="inline-flex items-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-60"
+                onClick={() => setRestoreOpen(true)}
+                className={systemDangerOutlineButton}
               >
                 Restaurar propuesta
               </button>
@@ -253,6 +247,27 @@ export function TaxPatternsPanel() {
           />
         </CardBody>
       </Card>
+
+      <Modal
+        open={restoreOpen}
+        title="Restaurar propuesta"
+        onClose={() => setRestoreOpen(false)}
+        footer={
+          <>
+            <button type="button" onClick={() => setRestoreOpen(false)} className={systemSecondaryButton}>
+              Cancelar
+            </button>
+            <button type="button" disabled={busy} onClick={restore} className={systemDangerButton}>
+              Restaurar patrones
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-slate-700">
+          Se reemplazarán los patrones actuales por la propuesta por defecto. Los cambios que hayas hecho a los
+          patrones configurados se perderán. ¿Deseas continuar?
+        </p>
+      </Modal>
 
       <Modal
         open={modalOpen}

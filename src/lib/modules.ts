@@ -57,7 +57,7 @@ export const MODULE_GROUPS: AppModuleGroup[] = [
   },
   {
     id: 'utilidades',
-    label: 'Utilidades adicionales',
+    label: 'Compatibilidad',
     description: 'Conjunto de herramientas de compatibilidad de datos.',
   },
 ];
