@@ -83,6 +83,8 @@ export function FinancialRatiosPage() {
       headerIndex: 4,
       amountColumns: [3, ...years.map((_, index) => 5 + index)],
       ratioFormatColumn: 2,
+      orientation: 'landscape',
+      wrapText: true,
     }).catch(() => {});
   };
 

@@ -399,6 +399,44 @@ describe('generación de PDF ultraligera', () => {
     expect(texto).not.toContain('(0.35)');
   });
 
+  it('el PDF de ratios no abrevia ni trunca ningún elemento', () => {
+    const filas: Array<Array<string | number>> = [
+      ['Ratios financieros (Especiales financieros)'],
+      ['Empresa', 'ACME SpA'],
+      ['RUT', '77.123.456-7'],
+      [],
+      ['Grupo', 'Ratio', 'Formato', 'Fórmula', 'Reemplazo 2027',
+        '2027 · ESF al 31/12/2027 · ERR 01/01/2027 al 31/12/2027',
+        '2026 · ESF al 31/12/2026 · ERR 01/01/2026 al 31/12/2026'],
+      ['Liquidez', 'Razón corriente', 'veces', 'Activos corrientes ÷ Pasivos corrientes', '$1.600.000 ÷ $800.000', 2, 2.5],
+      ['Liquidez', 'Capital de trabajo neto', 'dinero', 'Activos corrientes − Pasivos corrientes', '$987.654.321 − $1.234.567', 986419754, 900000000],
+      ['Cobertura', 'Cobertura de intereses', 'veces', '(Ganancias antes de impuesto + Costos financieros − Ingresos financieros) ÷ Costos financieros', '($987.654.321 + $12.345.678 − $1.234.567) ÷ $12.345.678', 80.9, 75],
+    ];
+    const texto = textoPdf(buildPdfReport(filas, 'Ratios financieros', {
+      headerIndex: 4,
+      amountColumns: [3, 5, 6],
+      ratioFormatColumn: 2,
+      orientation: 'landscape',
+      wrapText: true,
+    }));
+
+    expect(texto).not.toContain('\x85');
+    expect(texto).not.toContain('…');
+    const unido = streamsPdf(texto)
+      .flatMap((stream) => opsStream(stream).map((op) => op.texto))
+      .join(' ')
+      .replace(/\\([()\\])/g, '$1')
+      .replace(/\s+/g, ' ');
+    expect(unido).toContain('2027 · ESF al 31/12/2027 · ERR 01/01/2027 al 31/12/2027');
+    expect(unido).toContain('2026 · ESF al 31/12/2026 · ERR 01/01/2026 al 31/12/2026');
+    expect(unido).toContain('(Ganancias antes de impuesto + Costos financieros - Ingresos financieros) ÷ Costos financieros');
+    expect(unido).toContain('($987.654.321 + $12.345.678 - $1.234.567) ÷ $12.345.678');
+    expect(unido).toContain('$986.419.754');
+    expect(unido).toContain('2,00');
+    expect(unido).not.toContain('Liqui dez');
+    expect(unido).not.toContain('Form ato');
+  });
+
   it('el PDF del estado de situación financiera incluye los montos de exportRows', () => {
     const servicio = createService(createDatabase(':memory:'));
     const anio = servicio.getSnapshot().settings.workingYear as number;

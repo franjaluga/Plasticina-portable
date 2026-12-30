@@ -136,6 +136,7 @@ function columnWidths(
   protectedCols: boolean[],
   amountColumns?: number[],
   ratioFormatColumn?: number,
+  wrapText = false,
 ): number[] {
   const widths = Array.from({ length: cols }, () => 0);
   const textCols: Array<{ index: number; natural: number }> = [];
@@ -143,7 +144,10 @@ function columnWidths(
 
   for (let i = 0; i < cols; i += 1) {
     if (protectedCols[i]) {
-      let maxPt = approxTextWidth(cellText(rows[0]?.[i]), HEADER_FONT);
+      const headerText = cellText(rows[0]?.[i]);
+      let maxPt = wrapText
+        ? Math.min(headerText.length, 30) * HEADER_FONT * CHAR_W
+        : approxTextWidth(headerText, HEADER_FONT);
       for (let r = 1; r < rows.length; r += 1) {
         const value = rows[r]?.[i];
         if (esCeldaProtegida(value)) {
@@ -157,9 +161,10 @@ function columnWidths(
       let weight = cellText(rows[0]?.[i]).length;
       const sample = Math.min(rows.length, 201);
       for (let r = 1; r < sample; r += 1) {
-        weight = Math.max(weight, Math.min(cellText(rows[r]?.[i]).length, 40));
+        const cellLength = cellText(rows[r]?.[i]).length;
+        weight = Math.max(weight, wrapText ? cellLength : Math.min(cellLength, 40));
       }
-      const chars = Math.max(6, Math.min(42, weight || 6));
+      const chars = wrapText ? Math.max(6, weight || 6) : Math.max(6, Math.min(42, weight || 6));
       textCols.push({ index: i, natural: Math.max(24, chars * BODY_FONT * 0.58 + 8) });
     }
   }
@@ -182,6 +187,46 @@ function columnWidths(
   } else {
     const scale = remaining / currentNaturalTotal;
     for (const item of textCols) widths[item.index] = Math.max(minTextW, item.natural * scale);
+  }
+
+  if (wrapText) {
+    const sampleRows = Math.min(rows.length, 201);
+    const longestWordPt = (index: number, fontSize: number): number => {
+      let longest = 0;
+      for (let r = 0; r < sampleRows; r += 1) {
+        const text = r === 0 ? cellText(rows[0]?.[index]) : displayText(rows[r]?.[index], index, rows[r], amountColumns, ratioFormatColumn);
+        text.split(/\s+/).forEach((word) => {
+          longest = Math.max(longest, word.length);
+        });
+      }
+      return longest * fontSize * CHAR_W + 6;
+    };
+    const textMin = new Map<number, number>();
+    textCols.forEach((item) => {
+      const minPt = longestWordPt(item.index, BODY_FONT);
+      textMin.set(item.index, minPt);
+      widths[item.index] = Math.max(widths[item.index], minPt);
+    });
+    const shrinkAboveMins = (indexes: number[], mins: Map<number, number>) => {
+      for (let iter = 0; iter < 5; iter += 1) {
+        const total = widths.reduce((sum, w) => sum + w, 0);
+        const excess = total - usableW;
+        if (excess <= 0.5) return;
+        const slackTotal = indexes.reduce((sum, i) => sum + Math.max(0, widths[i] - (mins.get(i) ?? 0)), 0);
+        if (slackTotal <= 0) return;
+        indexes.forEach((i) => {
+          const slack = Math.max(0, widths[i] - (mins.get(i) ?? 0));
+          widths[i] -= Math.min(slack, excess * (slack / slackTotal));
+        });
+      }
+    };
+    const protectedIndexes = widths.map((_w, i) => i).filter((i) => protectedCols[i]);
+    const protectedMin = new Map<number, number>();
+    protectedIndexes.forEach((i) => {
+      protectedMin.set(i, Math.max(longestWordPt(i, BODY_FONT), 24));
+    });
+    shrinkAboveMins(protectedIndexes, protectedMin);
+    shrinkAboveMins(textCols.map((item) => item.index), textMin);
   }
 
   return widths;
@@ -425,7 +470,7 @@ export function buildPdfReport(
 
   const numeric = numericColumns(widthRows, cols);
   const protectedCols = protectedColumns(widthRows, cols);
-  const widths = columnWidths(widthRows, cols, usableW, protectedCols, amountColumns, ratioFormatColumn);
+  const widths = columnWidths(widthRows, cols, usableW, protectedCols, amountColumns, ratioFormatColumn, wrapText);
   const minNumericW = 52;
 
   if (grid) {
@@ -487,7 +532,13 @@ export function buildPdfReport(
   }, MARGIN);
 
   const hasGroups = columnGroups.length > 0;
-  const headerHeight = HEADER_H * (hasGroups ? 2 : 1);
+  const headerLinesByCol: string[][] = header.map((_cell, i) => {
+    if (!wrapText || hasGroups) return [''];
+    const fit = Math.max(1, Math.floor((widths[i] - 6) / (HEADER_FONT * CHAR_W)));
+    return wrapByChars(cellText(header[i]), fit);
+  });
+  const headerMaxLines = Math.max(1, ...headerLinesByCol.map((lines) => lines.length));
+  const headerHeight = HEADER_H * (hasGroups ? 2 : wrapText ? headerMaxLines : 1);
 
   const pageStreams: string[] = [];
   let stream = '';
@@ -515,11 +566,14 @@ export function buildPdfReport(
         cursorY -= 16;
       }
       const fit = Math.max(1, Math.floor((usableW - 6) / (8 * CHAR_W)));
-      preamble.forEach((line, index) => {
-        stream += textOp('F1', 8, MARGIN, cursorY - index * 13, truncate(line, fit));
+      const preambleLines = wrapText
+        ? preamble.flatMap((line) => wrapByChars(line, fit))
+        : preamble.map((line) => truncate(line, fit));
+      preambleLines.forEach((line, index) => {
+        stream += textOp('F1', 8, MARGIN, cursorY - index * 13, line);
       });
       const infoOffset = (subtitle ? 16 : 0) + (showGeneratedDate ? 16 : 0);
-      y -= 21 + infoOffset + preamble.length * 13;
+      y -= 21 + infoOffset + preambleLines.length * 13;
     }
 
     stream += `0.92 g ${num(MARGIN)} ${num(y - headerHeight)} ${num(usableW)} ${headerHeight} re f 0 g\n`;
@@ -577,6 +631,18 @@ export function buildPdfReport(
         else if (align === 'center') x = starts[i] + (widths[i] - textW) / 2;
         stream += textOp('F2', size, x, baseline, text);
       }
+    } else if (wrapText) {
+      for (let i = 0; i < cols; i += 1) {
+        const lines = headerLinesByCol[i] || [''];
+        lines.forEach((line, lineIndex) => {
+          if (!line) return;
+          let x = starts[i] + 3;
+          const textW = approxTextWidth(line, HEADER_FONT);
+          if (columnAlign?.[i] === 'right') x = starts[i] + widths[i] - 3 - textW;
+          else if (columnAlign?.[i] === 'center') x = starts[i] + (widths[i] - textW) / 2;
+          stream += textOp('F2', HEADER_FONT, x, y - 11 - lineIndex * ROW_H, line);
+        });
+      }
     } else {
       for (let i = 0; i < cols; i += 1) {
         const text = truncate(
@@ -587,7 +653,7 @@ export function buildPdfReport(
         let x = starts[i] + 3;
         const textW = approxTextWidth(text, HEADER_FONT);
         if (columnAlign?.[i] === 'right') x = starts[i] + widths[i] - 3 - textW;
-        else if (columnAlign?.[i] === 'center') x = starts[i] + (widths[i] - textW) / 2;
+        else if (columnAlign?.[i] === 'center') x = starts[i] + (widths[i] - 3 - textW) / 2 + 3;
         stream += textOp('F2', HEADER_FONT, x, y - 11, text);
       }
     }
