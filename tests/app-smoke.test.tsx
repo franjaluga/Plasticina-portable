@@ -1242,19 +1242,22 @@ describe('recorrido de vistas de la aplicación', () => {
     });
   });
 
-  it('muestra los ratios financieros con fuentes desde su contexto', async () => {
+  it('muestra los ratios financieros con reemplazo desde su contexto', async () => {
     const { container } = renderizar('/reports/financial-ratios/context');
     expect(await screen.findByRole('heading', { name: 'Ratios financieros' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Generar ratios financieros' }));
 
-    expect(await screen.findByRole('heading', { name: 'Detalle de cálculo y fuentes' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Notas metodológicas' })).toBeTruthy();
     expect(container.textContent).toContain('Razón corriente');
     expect(container.textContent).toContain('Prueba ácida');
     expect(container.textContent).toContain('Cobertura de intereses');
     expect(container.textContent).toContain('Sin datos');
-    expect(container.textContent).toContain('Estado de situación financiera NIIF Pyme');
-    expect(container.textContent).toContain('Estado de resultados por función NIIF Pyme');
+    expect(container.textContent).toContain('Reemplazo');
+    expect(container.textContent).toContain('$0 ÷ $0');
+    expect(container.textContent).not.toContain('Detalle de cálculo y fuentes');
+    expect(container.textContent).not.toContain('Estado de situación financiera NIIF Pyme');
+    expect(container.textContent).not.toContain('Estado de resultados por función NIIF Pyme');
     expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
   });
 

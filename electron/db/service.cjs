@@ -5067,18 +5067,15 @@ function createService(db) {
 
     const reports = years.map((reportYear) => compute(reportYear));
     const yearHeaders = reports.map((report) => `${report.year} · ESF al ${report.fechaCierre} · ERR 01/01/${report.year} al ${report.fechaCierre}`);
-    const sourceFor = (inputIds) => reports
-      .map((report) => `${report.year}: ${inputIds.map((id) => report.inputs[id].source).join(' | ')}`)
-      .join(' || ');
     const rows = [
       ['Ratios financieros (Especiales financieros)'],
       ['Empresa', owner ? owner.name : 'Sin Empresa'],
       ['RUT', owner ? owner.rut : 'N/A'],
       [],
-      ['Grupo', 'Ratio', 'Formato', 'Fórmula', `Reemplazo ${year}`, ...yearHeaders, 'Fuente'],
+      ['Grupo', 'Ratio', 'Formato', 'Fórmula', `Reemplazo ${year}`, ...yearHeaders],
     ];
     defs.forEach((def) => {
-      const [group, label, format, formula, inputIds] = def;
+      const [group, label, format, formula] = def;
       rows.push([
         group,
         label,
@@ -5089,25 +5086,7 @@ function createService(db) {
           const value = report.values[label];
           return value === null || value === undefined ? '' : utils.round2(value);
         }),
-        sourceFor(inputIds),
       ]);
-    });
-    rows.push([]);
-    rows.push(['Detalle de cálculo']);
-    rows.push(['Ratio', 'Concepto', 'Fuente', ...yearHeaders]);
-    defs.forEach((def) => {
-      const [group, label, format, formula, inputIds] = def;
-      void group;
-      void format;
-      void formula;
-      inputIds.forEach((inputId) => {
-        rows.push([
-          label,
-          reports[0].inputs[inputId].label,
-          reports.map((report) => `${report.year}: ${report.inputs[inputId].source}`).join(' || '),
-          ...reports.map((report) => utils.round2(report.inputs[inputId].amount)),
-        ]);
-      });
     });
     rows.push([]);
     rows.push(['Notas metodológicas']);
