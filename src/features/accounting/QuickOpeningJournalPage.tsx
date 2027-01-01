@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, CardBody, CardHeader, EmptyState, Modal, PageHeader } from '../../components';
-import { date as formatDate, money } from '../../lib/format';
+import { currentYear, date as formatDate, money, yearOptions } from '../../lib/format';
 import { isModuleEnabled } from '../../lib/modules';
 import { activeOwner, accountsFor } from '../../lib/selectors';
 import { useApp } from '../../state/AppContext';
@@ -81,9 +81,17 @@ export function QuickOpeningJournalPage() {
   const { snapshot, run, busy, flash } = useApp();
   const [preview, setPreview] = useState<OpeningJournalPreview | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [year, setYear] = useState<number | null>(null);
 
   const owner = snapshot ? activeOwner(snapshot) : null;
   const moduleEnabled = snapshot ? isModuleEnabled(snapshot.settings, 'quick-journals') : true;
+  const selectedYear = year ?? currentYear();
+  const minYear = owner ? owner.startYear + 1 : selectedYear;
+  const effectiveYear = Math.max(selectedYear, minYear);
+
+  useEffect(() => {
+    setYear(null);
+  }, [owner?.id]);
 
   useEffect(() => {
     if (!owner || !moduleEnabled) {
@@ -91,7 +99,8 @@ export function QuickOpeningJournalPage() {
       return;
     }
     let cancelled = false;
-    run('previewOpeningJournal')
+    setPreview(null);
+    run('previewOpeningJournal', { year: effectiveYear })
       .then((next) => {
         if (!cancelled) setPreview(next);
       })
@@ -99,7 +108,7 @@ export function QuickOpeningJournalPage() {
     return () => {
       cancelled = true;
     };
-  }, [owner?.id, moduleEnabled]);
+  }, [owner?.id, moduleEnabled, effectiveYear]);
 
   if (!snapshot) return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
 
@@ -122,19 +131,36 @@ export function QuickOpeningJournalPage() {
     );
   }
 
+  let lastClosedYear: number | null = null;
+  if (owner) {
+    (snapshot.periods ?? []).forEach((period) => {
+      if (period.ownerId === owner.id && period.reopenedAt === null) {
+        lastClosedYear = Math.max(lastClosedYear ?? period.year, period.year);
+      }
+    });
+  }
+  const suggestedOpeningYear = lastClosedYear === null ? null : lastClosedYear + 1;
+  const maxYear = Math.max(
+    effectiveYear,
+    snapshot.settings.workingYear,
+    currentYear() + 1,
+    minYear,
+    suggestedOpeningYear ?? effectiveYear,
+  );
+  const years = yearOptions(minYear, maxYear).reverse();
+
   const accountNames = new Map(accountsFor(snapshot).map((account) => [account.code, account.name]));
   const destinationName = preview?.destinationCode
     ? accountNames.get(preview.destinationCode) ?? ''
     : '';
 
   const executeGenerate = () => {
-    void run('createOpeningJournal')
+    const openingYear = preview?.openingYear ?? effectiveYear;
+    void run('createOpeningJournal', { year: openingYear })
       .then(async () => {
         setConfirmOpen(false);
-        flash('success', preview
-          ? `Asiento de apertura ${preview.openingYear} generado correctamente.`
-          : 'Asiento de apertura generado correctamente.');
-        const next = await run('previewOpeningJournal');
+        flash('success', `Asiento de apertura ${openingYear} generado correctamente.`);
+        const next = await run('previewOpeningJournal', { year: openingYear });
         setPreview(next);
       })
       .catch(() => {});
@@ -144,9 +170,39 @@ export function QuickOpeningJournalPage() {
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
       <PageHeader
         title="Asiento de apertura"
-        subtitle="Saldos al cierre del año anterior al 01/01 del año en curso"
+        subtitle={`Saldos al cierre del año anterior al 01/01/${effectiveYear}`}
         backHref="/accounting/quick-journals"
       />
+
+      {owner && (
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Año de apertura
+            <select
+              aria-label="Año del asiento de apertura"
+              className="mt-1 block w-32 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800"
+              value={effectiveYear}
+              disabled={busy}
+              onChange={(event) => {
+                const nextYear = Number(event.currentTarget.value);
+                if (!Number.isInteger(nextYear)) return;
+                setYear(nextYear);
+                setPreview(null);
+                setConfirmOpen(false);
+              }}
+            >
+              {years.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          {suggestedOpeningYear !== null && suggestedOpeningYear !== effectiveYear && (
+            <p className="text-xs text-slate-500">
+              El último año cerrado es {lastClosedYear}; la apertura generable es al 01/01/{suggestedOpeningYear}.
+            </p>
+          )}
+        </div>
+      )}
 
       {!owner && (
         <EmptyState

@@ -555,8 +555,8 @@ export interface PlasticinaApi {
   createQuickJournal(payload: { slug: string; year: number; month: number }): Promise<Snapshot>;
   regenerateQuickJournal(payload: { id: number }): Promise<Snapshot>;
   deleteQuickJournal(payload: { id: number }): Promise<Snapshot>;
-  previewOpeningJournal(): Promise<OpeningJournalPreview>;
-  createOpeningJournal(): Promise<Snapshot>;
+  previewOpeningJournal(payload?: { year?: number }): Promise<OpeningJournalPreview>;
+  createOpeningJournal(payload?: { year?: number }): Promise<Snapshot>;
   setNiifEsfMapping(payload: { mapping: NiifEsfMapping }): Promise<Snapshot>;
   setNiifErrMapping(payload: { kind: 'funcion' | 'naturaleza'; mapping: NiifErrMapping }): Promise<Snapshot>;
   createOwner(payload: {

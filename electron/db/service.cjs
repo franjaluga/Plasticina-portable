@@ -2293,8 +2293,16 @@ function createService(db) {
     return snapshot();
   }
 
-  function buildOpeningPlan(owner) {
-    const openingYear = new Date().getFullYear();
+  function readOpeningYear(payload) {
+    const source = payload || {};
+    if (source.year === undefined || source.year === null || source.year === '') return systemRepo.currentYear();
+    const errors = [];
+    const year = readInteger(source.year, 'Año de apertura', 2000, maxWorkingYear() + 1, errors);
+    if (errors.length) throw new Error(errors[0]);
+    return year;
+  }
+
+  function buildOpeningPlan(owner, openingYear) {
     const originYear = openingYear - 1;
     const cutoffDate = `${originYear}-12-31`;
     const openingDate = `${openingYear}-01-01`;
@@ -2304,55 +2312,45 @@ function createService(db) {
     const accountsByCode = new Map(
       snap.accounts.filter((account) => account.ownerId === owner.id).map((account) => [account.code, account]),
     );
-    const journalsById = new Map(snap.journals.map((journal) => [journal.id, journal]));
-    const totals = new Map();
-    snap.journalEntries.forEach((entry) => {
-      const journal = journalsById.get(entry.journalId);
-      if (!journal || journal.ownerId !== owner.id || journal.year > originYear) return;
-      const date = closingDate(journal, snap);
-      if (!date || date > cutoffDate) return;
-      const row = totals.get(entry.accountCode) || { debit: 0, credit: 0 };
-      row.debit += entry.debit;
-      row.credit += entry.credit;
-      totals.set(entry.accountCode, row);
-    });
+    const { rows: balanceRows } = taxBalanceTotals(snap, owner, originYear, 12);
     const missingAccounts = new Set();
     const resultDetail = [];
     let resultAccountsAmount = 0;
+    let previousPnlBalance = 0;
     const openingEntries = [];
-    [...totals.keys()].sort().forEach((code) => {
-      const account = accountsByCode.get(code);
-      const row = totals.get(code);
-      const netDebit = row.debit - row.credit;
+    balanceRows.forEach((row) => {
+      const account = row.account;
       if (!account) {
-        missingAccounts.add(code);
+        missingAccounts.add(row.code);
         return;
       }
-      if (code === OPENING_PNL_ACCOUNT) return;
+      if (row.code === OPENING_PNL_ACCOUNT) {
+        previousPnlBalance = row.sumCredit - row.sumDebit;
+        return;
+      }
       if (account.category === 'ganancia' || account.category === 'perdida') {
-        resultAccountsAmount += -netDebit;
+        const netCredit = row.sumCredit - row.sumDebit;
+        resultAccountsAmount += netCredit;
         resultDetail.push({
-          accountCode: code,
+          accountCode: row.code,
           accountName: account.name,
           category: account.category,
-          debit: row.debit,
-          credit: row.credit,
-          netCredit: -netDebit,
+          debit: row.sumDebit,
+          credit: row.sumCredit,
+          netCredit,
         });
         return;
       }
-      if (netDebit === 0) return;
+      if (!row.balanceDebit && !row.balanceCredit) return;
       openingEntries.push({
-        accountCode: code,
+        accountCode: row.code,
         accountName: account.name,
         category: account.category,
         componentName: 'manual',
-        debit: netDebit > 0 ? netDebit : 0,
-        credit: netDebit < 0 ? -netDebit : 0,
+        debit: row.balanceDebit,
+        credit: row.balanceCredit,
       });
     });
-    const pnlRow = totals.get(OPENING_PNL_ACCOUNT);
-    const previousPnlBalance = pnlRow ? pnlRow.credit - pnlRow.debit : 0;
     const resultAmount = resultAccountsAmount + previousPnlBalance;
     const transferEntries = [];
     if (resultAmount !== 0) {
@@ -2460,14 +2458,14 @@ function createService(db) {
     };
   }
 
-  function previewOpeningJournal() {
+  function previewOpeningJournal(payload) {
     const owner = requireActiveOwner();
-    return buildOpeningPlan(owner);
+    return buildOpeningPlan(owner, readOpeningYear(payload));
   }
 
-  function createOpeningJournal() {
+  function createOpeningJournal(payload) {
     const owner = requireActiveOwner();
-    const plan = buildOpeningPlan(owner);
+    const plan = buildOpeningPlan(owner, readOpeningYear(payload));
     utils.assert(plan.canGenerate, plan.blockedReason || 'No se puede generar el asiento de apertura.');
     const opening = normalizeEntries(plan.openingEntries, 'manual', owner.id);
     const transfer = plan.transferEntries.length
@@ -4353,12 +4351,7 @@ function createService(db) {
     return rows;
   }
 
-  function taxBalanceRows(snap, params) {
-    const owner = activeOwnerFrom(snap);
-    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
-    const year = Number(param(params, ['year'], snap.settings.workingYear));
-    const rawWithArt100 = param(params, ['withArt100', 'includeArt100'], true);
-    const withArt100 = !(rawWithArt100 === false || rawWithArt100 === 0 || rawWithArt100 === 'false' || rawWithArt100 === '0');
+  function taxBalanceTotals(snap, owner, year, month) {
     const dateFrom = `${year}-01-01`;
     const dateTo = utils.monthEnd(year, month) || `${year}-12-31`;
     const totals = {};
@@ -4383,9 +4376,9 @@ function createService(db) {
       sumSd: 0, sumSc: 0, sumBd: 0, sumBc: 0,
       activo: 0, pasivo: 0, perdida: 0, ganancia: 0,
     };
-    const dataRows = Object.keys(totals).sort().map((code) => {
+    const balanceRows = Object.keys(totals).sort().map((code) => {
       const row = totals[code];
-      const account = snap.accounts.find((item) => item.ownerId === owner.id && item.code === code);
+      const account = snap.accounts.find((item) => item.ownerId === owner.id && item.code === code) || null;
       const category = account ? account.category : (code.startsWith('1') ? 'activo' : (code.startsWith('2') ? 'pasivo' : (code.startsWith('3') ? 'patrimonio' : null)));
       const difference = row.sumDebit - row.sumCredit;
       const balanceDebit = difference > 0 ? difference : 0;
@@ -4407,19 +4400,40 @@ function createService(db) {
       figures.sumSc += row.sumCredit;
       figures.sumBd += balanceDebit;
       figures.sumBc += balanceCredit;
-      return [
+      return {
         code,
-        row.name,
-        utils.round2(row.sumDebit),
-        utils.round2(row.sumCredit),
-        utils.round2(balanceDebit),
-        utils.round2(balanceCredit),
-        utils.round2(values.activo),
-        utils.round2(values.pasivo),
-        utils.round2(values.perdida),
-        utils.round2(values.ganancia),
-      ];
+        name: row.name,
+        account,
+        category,
+        sumDebit: row.sumDebit,
+        sumCredit: row.sumCredit,
+        balanceDebit,
+        balanceCredit,
+        values,
+      };
     });
+    return { rows: balanceRows, figures, dateTo };
+  }
+
+  function taxBalanceRows(snap, params) {
+    const owner = activeOwnerFrom(snap);
+    const month = Number(param(params, ['month'], new Date().getMonth() + 1));
+    const year = Number(param(params, ['year'], snap.settings.workingYear));
+    const rawWithArt100 = param(params, ['withArt100', 'includeArt100'], true);
+    const withArt100 = !(rawWithArt100 === false || rawWithArt100 === 0 || rawWithArt100 === 'false' || rawWithArt100 === '0');
+    const { rows: balanceRows, figures, dateTo } = taxBalanceTotals(snap, owner, year, month);
+    const dataRows = balanceRows.map((row) => [
+      row.code,
+      row.name,
+      utils.round2(row.sumDebit),
+      utils.round2(row.sumCredit),
+      utils.round2(row.balanceDebit),
+      utils.round2(row.balanceCredit),
+      utils.round2(row.values.activo),
+      utils.round2(row.values.pasivo),
+      utils.round2(row.values.perdida),
+      utils.round2(row.values.ganancia),
+    ]);
     const rows = [
       ['Empresa', owner ? owner.name : 'Sin Empresa'],
       ['RUT', owner ? owner.rut : 'N/A'],

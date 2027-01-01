@@ -765,6 +765,15 @@ describe('recorrido de vistas de la aplicación', () => {
     expect(container.textContent).toContain('Utilidad $400');
     expect(container.textContent).toContain('3020200');
 
+    const selectorAnio = screen.getByRole('combobox', { name: 'Año del asiento de apertura' }) as HTMLSelectElement;
+    expect(selectorAnio.value).toBe(String(anioActual));
+    fireEvent.change(selectorAnio, { target: { value: String(anioActual + 1) } });
+    await waitFor(() => expect(container.textContent).toContain(`Debes cerrar primero el año ${anioActual}`));
+    expect(container.textContent).toContain(`la apertura generable es al 01/01/${anioActual}`);
+    expect((screen.getByRole('button', { name: 'Generar asiento de apertura' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(selectorAnio, { target: { value: String(anioActual) } });
+    await waitFor(() => expect(container.textContent).toContain(`Asiento de apertura ${anioActual}`));
+
     const generar = screen.getByRole('button', { name: 'Generar asiento de apertura' }) as HTMLButtonElement;
     await waitFor(() => expect(generar.disabled).toBe(false));
     fireEvent.click(generar);
