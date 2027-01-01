@@ -433,6 +433,42 @@ describe('selectores de documentos y contabilidad', () => {
     expect(saldo.reduce((sum, fila) => sum + fila.profit, 0)).toBe(700);
   });
 
+  it('lleva al inventario el patrimonio por prefijo 3 aunque la categoría guardada sea otra', () => {
+    const captura = instantanea({
+      accounts: [
+        cuenta('1010101', 'activo', 'Caja'),
+        cuenta('2010201', 'pasivo', 'Proveedores'),
+        cuenta('3010100', 'activo', 'CAPITAL'),
+        cuenta('3020100', 'ganancia', 'PERDIDAS ACUMULADAS'),
+        cuenta('4010110', 'ganancia', 'Ventas'),
+        cuenta('4010210', 'perdida', 'COSTO VENTAS AFECTAS'),
+      ],
+      journals: [asiento(1, { date: '2025-03-31' })],
+      journalEntries: [
+        partida(1, 1, '1010101', 1200, 0),
+        partida(2, 1, '4010210', 300, 0),
+        partida(3, 1, '2010201', 0, 300),
+        partida(4, 1, '3010100', 0, 500),
+        partida(5, 1, '4010110', 0, 700),
+        partida(6, 1, '3020100', 50, 0),
+        partida(7, 1, '1010101', 0, 50),
+      ],
+    });
+
+    const saldo = taxBalance(captura, 2025, 3);
+    const porCodigo = new Map(saldo.map((fila) => [fila.code, fila]));
+    expect(porCodigo.get('3010100')).toMatchObject({
+      category: 'patrimonio', balance: 500, asset: 0, liability: 500, loss: 0, profit: 0,
+    });
+    expect(porCodigo.get('3020100')).toMatchObject({
+      category: 'patrimonio', balance: 50, asset: 50, liability: 0, loss: 0, profit: 0,
+    });
+    expect(saldo.reduce((sum, fila) => sum + fila.asset, 0)).toBe(1200);
+    expect(saldo.reduce((sum, fila) => sum + fila.liability, 0)).toBe(800);
+    expect(saldo.reduce((sum, fila) => sum + fila.loss, 0)).toBe(300);
+    expect(saldo.reduce((sum, fila) => sum + fila.profit, 0)).toBe(700);
+  });
+
   it('voltea los saldos contrarios a la naturaleza en pasivo, ganancia y pérdida', () => {
     const captura = instantanea({
       accounts: [

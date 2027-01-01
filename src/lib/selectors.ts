@@ -301,11 +301,11 @@ export function ledgerRows(
 }
 
 function categoryFor(account: Account | undefined, code: string): Category | null {
+  if (code.charAt(0) === '3') return 'patrimonio';
   if (account) return account.category;
   const first = code.charAt(0);
   if (first === '1') return 'activo';
   if (first === '2') return 'pasivo';
-  if (first === '3') return 'patrimonio';
   return null;
 }
 

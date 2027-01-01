@@ -4379,7 +4379,7 @@ function createService(db) {
     const balanceRows = Object.keys(totals).sort().map((code) => {
       const row = totals[code];
       const account = snap.accounts.find((item) => item.ownerId === owner.id && item.code === code) || null;
-      const category = account ? account.category : (code.startsWith('1') ? 'activo' : (code.startsWith('2') ? 'pasivo' : (code.startsWith('3') ? 'patrimonio' : null)));
+      const category = code.startsWith('3') ? 'patrimonio' : (account ? account.category : (code.startsWith('1') ? 'activo' : (code.startsWith('2') ? 'pasivo' : null)));
       const difference = row.sumDebit - row.sumCredit;
       const balanceDebit = difference > 0 ? difference : 0;
       const balanceCredit = difference < 0 ? Math.abs(difference) : 0;
@@ -4392,6 +4392,7 @@ function createService(db) {
         if (values[key] < 0) {
           const other = key === 'activo' ? 'pasivo' : (key === 'pasivo' ? 'activo' : (key === 'ganancia' ? 'perdida' : 'ganancia'));
           figures[other] += Math.abs(values[key]);
+          values[other] += Math.abs(values[key]);
           values[key] = 0;
         }
         figures[key] += values[key];

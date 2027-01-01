@@ -378,6 +378,37 @@ describe('servicio de base de datos', () => {
     expect(conGlosa).toContain('Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.');
   });
 
+  it('exporta en el inventario las cuentas 3xxxx aunque su categoría guardada no sea patrimonio', () => {
+    const anio = inicial.settings.workingYear;
+    const ownerId = inicial.owners[0].id;
+    servicio.createAccount({ ownerId, code: '3090100', name: 'CAPITAL EXTRA', category: 'activo' });
+    servicio.createAccount({ ownerId, code: '3090200', name: 'RETIROS EXTRA', category: 'ganancia' });
+    servicio.createManualJournal({
+      date: `${anio}-03-31`,
+      description: 'Ejemplo patrimonio por prefijo en inventario',
+      entries: [
+        { accountCode: '1010101', debit: 1200, credit: 0 },
+        { accountCode: '3090200', debit: 50, credit: 0 },
+        { accountCode: '2010201', debit: 0, credit: 300 },
+        { accountCode: '3090100', debit: 0, credit: 500 },
+        { accountCode: '4010110', debit: 0, credit: 450 },
+      ],
+    });
+
+    const texto = servicio.exportCsv({
+      kind: 'tax-balance', params: { month: 3, year: anio, withArt100: false },
+    }) as string;
+    const lineas = texto.replace(/^\uFEFF/, '').split('\r\n').map((linea) => linea.split(';'));
+    const filaPorCodigo = (codigo: string) => lineas.find((linea) => linea[0] === codigo)!;
+    const filaPorEtiqueta = (etiqueta: string) => lineas.find((linea) => linea[0] === etiqueta)!;
+
+    expect(filaPorCodigo('3090100').slice(2).map(Number)).toEqual([0, 500, 0, 500, 0, 500, 0, 0]);
+    expect(filaPorCodigo('3090200').slice(2).map(Number)).toEqual([50, 0, 50, 0, 50, 0, 0, 0]);
+    expect(filaPorEtiqueta('Sumas').slice(2).map(Number)).toEqual([1250, 1250, 1250, 1250, 1250, 800, 0, 450]);
+    expect(filaPorEtiqueta('Resultado del Ejercicio (Utilidad)').slice(6).map(Number)).toEqual([0, 450, 450, 0]);
+    expect(filaPorEtiqueta('Sumas Iguales').slice(2).map(Number)).toEqual([1250, 1250, 1250, 1250, 1250, 1250, 450, 450]);
+  });
+
   it('genera la apertura con utilidad: saldos al cierre, pérdidas y ganancias y traspaso a acumuladas', () => {
     const anioActual = new Date().getFullYear();
     const origen = anioActual - 1;
