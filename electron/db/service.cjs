@@ -4391,10 +4391,11 @@ function createService(db) {
       Object.keys(values).forEach((key) => {
         if (values[key] < 0) {
           const other = key === 'activo' ? 'pasivo' : (key === 'pasivo' ? 'activo' : (key === 'ganancia' ? 'perdida' : 'ganancia'));
-          figures[other] += Math.abs(values[key]);
           values[other] += Math.abs(values[key]);
           values[key] = 0;
         }
+      });
+      Object.keys(values).forEach((key) => {
         figures[key] += values[key];
       });
       figures.sumSd += row.sumDebit;

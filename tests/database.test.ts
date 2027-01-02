@@ -378,6 +378,39 @@ describe('servicio de base de datos', () => {
     expect(conGlosa).toContain('Art. 100 del Código Tributario, los antecedentes fueron presentados ante mí como fidedignos.');
   });
 
+  it('suma cada columna del balance de 8 columnas sin duplicar las complementarias volteadas', () => {
+    const anio = inicial.settings.workingYear;
+    servicio.createManualJournal({
+      date: `${anio}-03-31`,
+      description: 'Complementarias y saldos contrarios en balance 8 columnas',
+      entries: [
+        { accountCode: '1020810', debit: 1000, credit: 0 },
+        { accountCode: '1020811', debit: 0, credit: 200 },
+        { accountCode: '2010201', debit: 80, credit: 0 },
+        { accountCode: '3010100', debit: 0, credit: 490 },
+        { accountCode: '4010110', debit: 0, credit: 700 },
+        { accountCode: '4010120', debit: 30, credit: 0 },
+        { accountCode: '4010210', debit: 0, credit: 20 },
+        { accountCode: '4010220', debit: 300, credit: 0 },
+      ],
+    });
+
+    const texto = servicio.exportCsv({
+      kind: 'tax-balance', params: { month: 3, year: anio, withArt100: false },
+    }) as string;
+    const lineas = texto.replace(/^\uFEFF/, '').split('\r\n').map((linea) => linea.split(';'));
+    const filaPorCodigo = (codigo: string) => lineas.find((linea) => linea[0] === codigo)!;
+    const filaPorEtiqueta = (etiqueta: string) => lineas.find((linea) => linea[0] === etiqueta)!;
+
+    expect(filaPorCodigo('1020811').slice(6).map(Number)).toEqual([0, 200, 0, 0]);
+    expect(filaPorCodigo('2010201').slice(6).map(Number)).toEqual([80, 0, 0, 0]);
+    expect(filaPorCodigo('4010120').slice(6).map(Number)).toEqual([0, 0, 30, 0]);
+    expect(filaPorCodigo('4010210').slice(6).map(Number)).toEqual([0, 0, 0, 20]);
+    expect(filaPorEtiqueta('Sumas').slice(2).map(Number)).toEqual([1410, 1410, 1410, 1410, 1080, 690, 330, 720]);
+    expect(filaPorEtiqueta('Resultado del Ejercicio (Utilidad)').slice(6).map(Number)).toEqual([0, 390, 390, 0]);
+    expect(filaPorEtiqueta('Sumas Iguales').slice(2).map(Number)).toEqual([1410, 1410, 1410, 1410, 1080, 1080, 720, 720]);
+  });
+
   it('exporta en el inventario las cuentas 3xxxx aunque su categoría guardada no sea patrimonio', () => {
     const anio = inicial.settings.workingYear;
     const ownerId = inicial.owners[0].id;
